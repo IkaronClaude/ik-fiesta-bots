@@ -124,8 +124,9 @@ function offText(r?: string): string {
 function stonesOf(s: GameState): GameState['stones'] {
   if (s.stones) return s.stones;
   const st: GameState['stones'] = {};
-  if (s.self.hpStones != null) st.hp = { count: s.self.hpStones, cdEnd: 0, cdMs: 0 };
-  if (s.self.spStones != null) st.sp = { count: s.self.spStones, cdEnd: 0, cdMs: 0 };
+  const me = s.self;
+  if (me.hpStones != null) st.hp = { count: me.hpStones, max: me.maxHpStones, cdEnd: me.hpStoneCdEnd ?? 0, cdMs: me.hpStoneCdMs ?? 0 };
+  if (me.spStones != null) st.sp = { count: me.spStones, max: me.maxSpStones, cdEnd: me.spStoneCdEnd ?? 0, cdMs: me.spStoneCdMs ?? 0 };
   return st;
 }
 
@@ -173,11 +174,20 @@ const Hud = memo(function Hud({ s: st, onTip }: { s: GameState; onTip: (t: Tip |
 function TargetLine({ state }: { state: GameState }) {
   useStaticVersion();
   const t = state.self.target >= 0 ? state.ents[String(state.self.target)] : undefined;
-  const onUs = Object.values(state.ents).filter(e => e.aggro).length;
+  const onUs = Object.entries(state.ents).filter(([, e]) => e.aggro && !e.dead);
+  const others = onUs.filter(([h]) => h !== String(state.self.target));
   return (
     <div className="target-line small">
       <span>target: {t ? <><strong>{entName(t)}</strong>{t.lvl ? ` Lv ${t.lvl}` : ''}{t.hpPct != null && <span className="tbar"><span style={{ width: `${t.hpPct}%` }} /></span>}{t.hpPct != null ? `${t.hpPct}%` : ''}</> : <span className="muted">none</span>}</span>
-      <span className={onUs ? 'bad-text' : 'muted'}>{onUs} aggro on us</span>
+      <span className="aggro-list">
+        <span className={onUs.length ? 'bad-text' : 'muted'}>{onUs.length} on us</span>
+        {others.map(([h, e]) => (
+          <span key={h} className="aggro-chip" title={`${entName(e)}${e.lvl ? ` Lv ${e.lvl}` : ''} - attacking us${e.hpPct != null ? `, ${e.hpPct}% HP` : ''}`}>
+            {entName(e)}{e.lvl ? <span className="muted"> {e.lvl}</span> : null}
+            {e.hpPct != null && <span className="tbar mini"><span style={{ width: `${e.hpPct}%` }} /></span>}
+          </span>
+        ))}
+      </span>
     </div>
   );
 }
@@ -202,7 +212,7 @@ const SkillTile = memo(function SkillTile({ s, onTip }: { s: GameSkill; onTip: (
 const StoneTile = memo(function StoneTile({ which, s, onTip }: { which: string; s: GameStone; onTip: (t: Tip | null, ev?: any) => void }) {
   return (
     <div className={'tile stone ' + which + (s.count ? '' : ' out')} data-end={s.cdEnd} data-dur={s.cdMs} onMouseMove={e => onTip({ kind: 'stone', which, s }, e)} onMouseLeave={() => onTip(null)}>
-      <span className="ic-fallback">{which.toUpperCase()}</span><span className="cnt">{s.count}</span>
+      <span className="stone-gem" aria-hidden /><span className="stone-l">{which.toUpperCase()}</span><span className="cnt">{s.count}</span>
       <div className="sweep" /><span className="cd-text" />
     </div>
   );

@@ -9,6 +9,9 @@ export interface GameSelf {
   /** move segment: at server time `at` we stood at (x, y), walking to (tx, ty) at spd u/s (0 = standing) */
   tx?: number; ty?: number; spd?: number; at?: number;
   stats?: Record<string, number>; freeStatPoints?: number; fame?: number; hpStones?: number; spStones?: number;
+  maxHpStones?: number; maxSpStones?: number;
+  /** soul stone cooldowns: end (unix ms, 0 none running) and length (ms, 0 not measured yet) */
+  hpStoneCdEnd?: number; hpStoneCdMs?: number; spStoneCdEnd?: number; spStoneCdMs?: number;
 }
 export interface GameEnt {
   k: 'mob' | 'npc' | 'player' | 'gate' | 'drop' | string; id?: number | null; name?: string | null;

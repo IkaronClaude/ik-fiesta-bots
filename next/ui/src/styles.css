@@ -317,6 +317,9 @@ td.best { color: var(--accent); font-weight: 600; }
 .target-line { display: flex; justify-content: space-between; gap: 8px; padding: 0 2px; align-items: center; }
 .tbar { display: inline-block; width: 70px; height: 5px; background: #222c30; border-radius: 3px; margin: 0 5px; vertical-align: middle; overflow: hidden; }
 .tbar > span { display: block; height: 100%; background: #d65c5c; }
+.tbar.mini { width: 34px; height: 4px; margin: 0 0 0 4px; }
+.aggro-list { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px 6px; min-width: 0; }
+.aggro-chip { display: inline-flex; align-items: center; padding: 0 5px; border: 1px solid rgba(214,92,92,.55); border-radius: 9px; color: #f0c0c0; white-space: nowrap; }
 .buffs { display: flex; flex-wrap: wrap; gap: 3px; min-height: 26px; }
 .buff { position: relative; width: 26px; height: 26px; border: 1px solid #2f6b4e; border-radius: 3px; overflow: hidden; background: #0d1517; display: flex; align-items: center; justify-content: center; }
 .buff.debuff { border-color: #8a3434; }
@@ -340,6 +343,12 @@ td.best { color: var(--accent); font-weight: 600; }
 .tile:not(.cooling) { box-shadow: inset 0 0 0 1px rgba(55,178,154,.35); }
 .tile .cd-text { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 700 11px var(--mono); color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; pointer-events: none; }
 .tile.stone.hp { border-color: #7a3030; } .tile.stone.sp { border-color: #2f5aa8; } .tile.stone.out { opacity: .45; }
+/* soul stones have no item icon: a bright gem, so the dark cooldown sweep over it reads */
+.tile.stone { background: #16191c; }
+.stone-gem { width: 22px; height: 22px; transform: rotate(45deg); border-radius: 4px; box-shadow: 0 0 6px rgba(255,255,255,.25), inset -3px -3px 6px rgba(0,0,0,.35), inset 3px 3px 6px rgba(255,255,255,.45); }
+.tile.stone.hp .stone-gem { background: linear-gradient(135deg, #ff9a9a, #e53b3b 55%, #8e1616); }
+.tile.stone.sp .stone-gem { background: linear-gradient(135deg, #9ac4ff, #3b7de5 55%, #163f8e); }
+.stone-l { position: absolute; left: 2px; top: 1px; font: 700 8px var(--mono); color: #fff; text-shadow: 0 0 2px #000, 0 0 2px #000; }
 .tile .cnt, .slot .cnt { position: absolute; right: 2px; bottom: 0; font: 700 10px var(--mono); color: #fff; text-shadow: 0 0 3px #000, 0 0 2px #000; }
 .ic-fallback { font-size: 8.5px; line-height: 1.05; color: #9fb0b6; text-align: center; padding: 1px; word-break: break-word; }
 .bag-tabs { margin-left: auto; display: inline-flex; gap: 2px; }
