@@ -128,6 +128,9 @@ public sealed record QuestDef(int Id, string Name, int MinLevel, int MaxLevel, b
     public int QType { get; init; }
     /// <summary>The item that starts the quest (QuestData ItemID; 0 none).</summary>
     public int StartItem { get; init; }
+    /// <summary>The level the hand-in needs (QuestData EndLevel; 0 none): below it the hand-in NPC only says "come back
+    /// when you're level N" (dialog 8941 for quest 121 at level 29).</summary>
+    public int EndLevel { get; init; }
     /// <summary>The scenario (instance) the quest's start script runs (`SCENARIO n` in [SCRIPT_START]), -1 none. Such
     /// a quest is played inside that instance and entered again from its giver while it is active.</summary>
     public int Scenario => _scenario ??= ParseScenario();
@@ -537,7 +540,7 @@ public sealed class ClientData : IClientData
             d[id] = new QuestDef(id, name, I("LvlStart"), I("LvlEnd"), I("RepeatType") != 0, I("NPCID"),
                 obj.TryGetValue(id, out var o) ? o : Array.Empty<QuestObjectiveDef>(), exp.GetValueOrDefault(id), I("PrevQuestID"),
                 I("StartClassID"), I("EndClassID"), t.Str(r, "Script") ?? "")
-            { Rewards = rewards.TryGetValue(id, out var rr) ? rr : [], QType = I("Q_TYPE"), StartItem = I("ItemID") };
+            { Rewards = rewards.TryGetValue(id, out var rr) ? rr : [], QType = I("Q_TYPE"), StartItem = I("ItemID"), EndLevel = I("EndLevel") };
         }
         return d;
     }

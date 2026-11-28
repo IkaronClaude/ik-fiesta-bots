@@ -986,34 +986,40 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public bool IsActive(int q) => Q.IsActive(q);
     /// <summary>Done?</summary>
     [LuaFn] public bool IsDone(int q) => Q.IsDone(q);
-    /// <summary>All objectives met.</summary>
+    /// <summary>All objectives met and our level enough for the hand-in.</summary>
     [LuaFn]
-    public bool Ready(int q)
+    public bool Ready(int q) => IsReady(Ctx, q);
+    /// <summary>The level the hand-in needs (0 none).</summary>
+    [LuaFn] public int EndLevel(int q) => Ctx.Data.Quest(q)?.EndLevel ?? 0;
+
+    /// <summary>Ready to hand in (the planner and the quest API alike).</summary>
+    public static bool IsReady(AgentContext ctx, int q)
     {
+        var Q = ctx.World.Quests;
         if (!Q.IsActive(q)) return false;
+        var def = ctx.Data.Quest(q);
+        // the hand-in NPC refuses below the quest's EndLevel ("Come back when you're level 30!"): NextA walked to quest
+        // 121's NPC at 29, was told so, and gave the quest up for 810 min (15:08)
+        if (def is not null && def.EndLevel > 0 && ctx.World.Self.Level < def.EndLevel) return false;
         if (Q.Status(q) == 8) return true;   // the server's own "reward" state: every objective met
-        var def = Ctx.Data.Quest(q);
         if (def is null || def.Objectives.Count == 0) return Q.Status(q) >= 2;
-        var handin = HandinNpc(q);
+        var handin = HandinNpcOf(def);
         for (var i = 0; i < def.Objectives.Count && i < 5; i++)
         {
             var o = def.Objectives[i];
-            // a quest of talks only: the talk to the hand-in NPC is the hand-in itself and never blocks readiness (60016 "Road to promotion!",
-            // one talk to GrandMasterShone, sat 'not ready' at status 6 and the job change was never planned). A talk that
-            // does not complete the quest is caught by the brain's give-up (talk resolved without the quest changing).
-            if (o.Kind == QuestObjectiveKind.Talk && o.MobId == handin && IsLastTalk(def, i) && OnlyTalks(def)) continue;
-            var have = o.Kind == QuestObjectiveKind.Collect ? Ctx.World.Bag.Count(o.ItemId) : Q.Have(q, def.CounterOf(i));
+            // the talk to the hand-in NPC is the hand-in itself and never blocks readiness. Only talk-only quests were
+            // excused before (60016 "Road to promotion!"), so every quest with items AND a hand-in talk waited for status 8,
+            // which the server never sends during play (the status comes only in the login list, and stays 6 until the
+            // hand-in - World00_Character.tQuest, NextA 2026-11-28): New Spell 2 sat with 5/5 items, hunted on for hours.
+            // A talk that does not complete the quest is caught by the brain's give-up (talk resolved, quest unchanged).
+            if (o.Kind == QuestObjectiveKind.Talk && o.MobId == handin && IsLastTalk(def, i)) continue;
+            var have = o.Kind == QuestObjectiveKind.Collect ? ctx.World.Bag.Count(o.ItemId) : Q.Have(q, def.CounterOf(i));
             if (o.Kind != QuestObjectiveKind.Talk && have < o.Need) return false;
             // a talk objective is met when the server says so (its reward state 8), not by assumption: NextA 'handed in'
             // Hopeless James 2 and Reward for Perseverance and Passion again and again (status 6, the server ran their
             // [SCRIPT_DOING] each time: 01:02, 01:04)
             if (o.Kind == QuestObjectiveKind.Talk && Q.Status(q) >= 0) return false;
         }
-        return true;
-    }
-    private static bool OnlyTalks(QuestDef d)
-    {
-        foreach (var o in d.Objectives) if (o.Kind != QuestObjectiveKind.Talk) return false;
         return true;
     }
     private static bool IsLastTalk(QuestDef d, int i)
@@ -1141,9 +1147,9 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
 
     /// <summary>The NPC (MobInfo id) a quest is handed in to: its last talk objective, else its giver; -1 unknown.</summary>
     [LuaFn]
-    public int HandinNpc(int q)
+    public int HandinNpc(int q) => Ctx.Data.Quest(q) is { } d ? HandinNpcOf(d) : -1;
+    private static int HandinNpcOf(QuestDef d)
     {
-        if (Ctx.Data.Quest(q) is not { } d) return -1;
         for (var i = d.Objectives.Count - 1; i >= 0; i--) if (d.Objectives[i].Kind == QuestObjectiveKind.Talk && d.Objectives[i].MobId > 0) return d.Objectives[i].MobId;
         return d.StartNpc;
     }
