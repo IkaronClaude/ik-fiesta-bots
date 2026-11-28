@@ -105,7 +105,7 @@ return M
     {
         string Arg(string k, string d) { var i = Array.IndexOf(args, k); return i >= 0 && i + 1 < args.Length ? args[i + 1] : d; }
         var bots = int.Parse(Arg("--bots", "100")); var ticks = int.Parse(Arg("--ticks", "2000"));
-        var dataDir = Arg("--data-dir", Environment.GetEnvironmentVariable("CLIENT_DATA_DIR") ?? "Z:/Client2026patched_10_6_6/ressystem");
+        var dataDir = Arg("--data-dir", Environment.GetEnvironmentVariable("CLIENT_DATA_DIR") ?? "") is { Length: > 0 } dd0 ? dd0 : throw new InvalidOperationException("pass --data-dir or set CLIENT_DATA_DIR");
         var r = Run(bots, ticks, Directory.Exists(dataDir) ? new ClientData(dataDir) : null);
         Console.WriteLine(r);
         return Task.FromResult(0);

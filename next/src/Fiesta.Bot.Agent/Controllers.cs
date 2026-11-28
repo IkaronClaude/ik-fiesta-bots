@@ -653,6 +653,9 @@ public static class GameRules
 {
     /// <summary>A player's body size.</summary>
     public const double PlayerBody = 50;
+    /// <summary>A soul stone's cooldown (HP and SP alike): always exactly 7 s - player knowledge from the operator
+    /// (2026-11-28); no client table or ack carries it.</summary>
+    public const long SoulStoneCooldownMs = 7000;
     // ---- the game client's range rules (its GetSkillableDistance / GetAttackableDistance and their callers):
     //   skill: a mob target adds its body (MobInfo AbsoluteSize * 50 / 1000) to the skill's Range, a character target 50,
     //   no target nothing, no skill row 50; it is cast while Range + 50 exceeds the distance, else walked to Range - 1.

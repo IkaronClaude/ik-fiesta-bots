@@ -134,7 +134,7 @@ public sealed class GameStream(string bot, GameTap tap)
         ("maxHpStones", false, c => c.MaxHpStones), ("maxSpStones", false, c => c.MaxSpStones), ("dead", true, c => c.Dead ? 1 : 0),
         ("hpStoneCdEnd", false, c => c.HpStoneCdEnd), ("hpStoneCdMs", false, c => c.HpStoneCdMs),
         ("spStoneCdEnd", false, c => c.SpStoneCdEnd), ("spStoneCdMs", false, c => c.SpStoneCdMs),
-        ("battle", true, c => c.Battle ? 1 : 0), ("mounted", true, c => c.Mounted ? 1 : 0), ("dir", false, c => c.Dir), ("mapId", false, c => c.MapId),
+        ("battle", true, c => c.Battle ? 1 : 0), ("mounted", true, c => c.Mounted ? 1 : 0), ("tented", true, c => c.Tented ? 1 : 0), ("dir", false, c => c.Dir), ("mapId", false, c => c.MapId),
     ];
 
     private string _name = "";

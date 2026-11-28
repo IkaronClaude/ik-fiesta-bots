@@ -26,7 +26,7 @@ public sealed class GameCapture
     /// <summary>Soul stone cooldowns: end (unix ms, 0 none) and length (ms, 0 unknown) for HP and SP.</summary>
     public long HpStoneCdEnd, HpStoneCdMs, SpStoneCdEnd, SpStoneCdMs;
     /// <summary>Self flags.</summary>
-    public bool Dead, Battle, Mounted;
+    public bool Dead, Battle, Mounted, Tented;
     /// <summary>Stats 0..15 (-1 unknown).</summary>
     public readonly long[] Stats = new long[16];
     /// <summary>Abstate wire ids.</summary>
@@ -75,8 +75,10 @@ public sealed class GameCapture
     // a stone cooldown as the view shows it: (end unix ms, length ms); (0, 0) when none is running or none was measured
     private static (long End, long Ms) StoneCd(WorldState w, int k, long now)
     {
-        long at = w.StoneUsedAt[k], gap = w.StoneGapMs[k];
-        if (at < 0 || gap <= 0 || now - at >= gap) return (0, gap > 0 ? gap : 0);
+        // the stone cooldown is always 7 s (the shortest gap seen overstated it: the bot rarely takes two stones back to
+        // back, so its first gaps were 12 s and more)
+        long at = w.StoneUsedAt[k], gap = GameRules.SoulStoneCooldownMs;
+        if (at < 0 || now - at >= gap) return (0, gap);
         return (SystemClock.UnixMs(at + gap), gap);
     }
     public void Fill(AgentContext c, int session)
@@ -95,7 +97,7 @@ public sealed class GameCapture
         (HpStoneCdEnd, HpStoneCdMs) = StoneCd(w, 0, now);
         (SpStoneCdEnd, SpStoneCdMs) = StoneCd(w, 1, now);
         Hp = (long)self.Hp; MaxHp = (long)self.MaxHp; Sp = (long)self.Sp; MaxSp = (long)self.MaxSp;
-        Dead = self.Dead; Battle = self.BattleMode; Mounted = self.Mounted;
+        Dead = self.Dead; Battle = self.BattleMode; Mounted = self.Mounted; Tented = self.TentPitched;
         for (var i = 0; i < 16; i++) Stats[i] = (long)self.Stat(i);
 
         AbN = 0;

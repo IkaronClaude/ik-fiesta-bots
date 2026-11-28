@@ -30,8 +30,9 @@ public sealed class CombatStats
     public double CastSpacing { get; private set; } = -1;
     /// <summary>HP a soul stone restored (only uncapped samples: a heal that reached max HP is not counted).</summary>
     public RunningStat StoneHeal;
-    /// <summary>The shortest gap seen between two accepted HP stones (ms), -1 none yet.</summary>
-    public double StoneGap { get; private set; } = -1;
+    /// <summary>The HP stone cooldown (ms): <see cref="GameRules.SoulStoneCooldownMs"/>. The shortest gap seen used before
+    /// over-stated it (it only converges from above) and kept the burst decision from counting a stone that was ready.</summary>
+    public double StoneGap => GameRules.SoulStoneCooldownMs;
     /// <summary>When the last accepted HP stone was taken (ms), -1 none.</summary>
     public long LastStoneAt { get; private set; } = -1;
     private long _lastCastAt = -1, _lastSwingAt = -1; private int _lastSwingTarget = -1;
@@ -61,7 +62,6 @@ public sealed class CombatStats
     }
     internal void StoneAccepted(double hp, long now)
     {
-        if (LastStoneAt >= 0) { var gap = now - LastStoneAt; if (gap > 0 && (StoneGap < 0 || gap < StoneGap)) StoneGap = gap; }
         LastStoneAt = now; _stoneAt = now; _stoneHpBefore = hp;
     }
     internal void HpChanged(double hp, double maxHp, long now)

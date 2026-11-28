@@ -416,8 +416,14 @@ public sealed class Inventory
 
     /// <summary>Create.</summary>
     public Inventory() { Array.Fill(_bag, -1); Array.Fill(_equip, -1); Array.Fill(_store, -1); }
-    /// <summary>Bag pages (the base bag is two pages; expansions arrive as charged buffs, not decoded yet).</summary>
-    public int Pages { get; set; } = 2;
+    /// <summary>Bag pages: the base two plus the charged bag expansions (<see cref="ChargedPages"/>), or more when the
+    /// server has put an item on a later page.</summary>
+    public int Pages { get => Math.Max(_seenPages, BasePages + ChargedPages); set => _seenPages = value; }
+    private int _seenPages = BasePages;
+    /// <summary>The bag's own pages, without expansions.</summary>
+    public const int BasePages = 2;
+    /// <summary>Pages the active bag expansions add (charged buffs whose ChargedEffect is an inventory row).</summary>
+    public int ChargedPages { get; set; }
     /// <summary>Item id and lot at a slot ((-1,0) empty; item id 0 is real).</summary>
     public (int ItemId, int Lot) At(int slot) => (uint)slot < 256 && _bag[slot] >= 0 ? (_bag[slot], _lot[slot]) : (-1, 0);
     /// <summary>Total count of an item id.</summary>
@@ -751,6 +757,10 @@ public sealed class WorldState
     public EntityTable Entities { get; } = new();
     /// <summary>Spatial index over entities.</summary>
     public SpatialGrid Grid { get; } = new();
+    /// <summary>The mob whose run at us in the move just applied made it aggro (it was not on us before); -1 none.</summary>
+    public int NewChaser { get; private set; } = -1;
+    /// <summary>That mob's distance from us where its chase leg started.</summary>
+    public double NewChaserDist { get; private set; }
     /// <summary>Bag and equipment.</summary>
     public Inventory Bag { get; } = new();
     /// <summary>Skills.</summary>
@@ -761,13 +771,13 @@ public sealed class WorldState
     public PartyState Party { get; } = new();
     /// <summary>Trade.</summary>
     public TradeState Trade { get; } = new();
-    /// <summary>Exp, money, stone spend and deaths over the last hour.</summary>
     /// <summary>What our fighting measures (damage per skill, swings, cast spacing, stone heals).</summary>
     public CombatStats Fight { get; } = new();
+    /// <summary>Active charged buffs: key -> ChargedEffect handle (from the login list).</summary>
+    public readonly Dictionary<long, int> ChargedBuffs = new();
     /// <summary>When the last HP (0) / SP (1) soul stone was taken (monotonic ms), -1 none.</summary>
     public readonly long[] StoneUsedAt = [-1, -1];
-    /// <summary>The shortest gap seen between two HP (0) / SP (1) stones (ms): their cooldown, -1 not seen yet.</summary>
-    public readonly long[] StoneGapMs = [-1, -1];
+    /// <summary>Exp, money, stone spend and deaths over the last hour.</summary>
     public Economy Economy { get; } = new();
     /// <summary>Instance scenario state.</summary>
     public ScenarioState Scenario { get; } = new();
@@ -859,6 +869,27 @@ public sealed class WorldState
                 if (e.Handle == me) break;
                 var s = Entities.SlotOf(e.Handle);
                 if (s < 0) break;
+                NewChaser = -1;
+                // A mob that has picked us runs at us in short legs, each ending on our position (capture 2026-11-28,
+                // AggroAndHerbs: a Fire Nix's RUN legs ended 4-10 u from the player, then STOP, SWING_START, the hit).
+                // That is aggro seconds before the first swing: a bot that only counted hits dragged a tail of chasers
+                // through Marlone Clan's Hideout and met them all at once.
+                if (e.Handle2 == 1 && me >= 0 && Entities.Mob[s] >= 0 && !Entities.IsDead(s))
+                {
+                    var dSelf = Math.Min(Math.Sqrt((e.X - Self.Pos.X) * (e.X - Self.Pos.X) + (e.Y - Self.Pos.Y) * (e.Y - Self.Pos.Y)),
+                                         Math.Sqrt(((double)e.X - Self.ServerPos.X) * ((double)e.X - Self.ServerPos.X) + ((double)e.Y - Self.ServerPos.Y) * ((double)e.Y - Self.ServerPos.Y)));
+                    if (dSelf <= GameRules.PlayerBody)
+                    {
+                        var wasOnUs = (KindOf(s, now) & EntityKind.Aggro) != 0;
+                        Entities.TargetH[s] = me; Entities.TargetAt[s] = now;
+                        if (!wasOnUs)
+                        {
+                            NewChaser = e.Handle;
+                            NewChaserDist = Math.Sqrt((e.A - Self.Pos.X) * (e.A - Self.Pos.X) + (e.B - Self.Pos.Y) * (e.B - Self.Pos.Y));
+                            ev.Raise(EventKind.AggroGained, e.Handle);
+                        }
+                    }
+                }
                 Entities.Move(s, e.A, e.B, e.X, e.Y, e.C > 0 ? e.C : 100, now);
                 Grid.Update(s, e.A, e.B);
                 break;
@@ -1084,12 +1115,22 @@ public sealed class WorldState
                 Bag.Stones = (Self.HpStones, Self.SpStones);
                 Bump(WorldComponent.Self);
                 break;
+            case InboundKind.ChargedBuff:
+                if (e.A < 0) { ChargedBuffs.Clear(); }
+                else ChargedBuffs[e.A] = (int)e.B;
+                {
+                    var pages = 0;
+                    foreach (var id in ChargedBuffs.Values)
+                        if (Data?.ChargedEffect(id) is { Effect: IClientData.ChargedEffectInventory } ce) pages += ce.Value;
+                    Bag.ChargedPages = pages;
+                }
+                Bump(WorldComponent.Bag);
+                break;
             case InboundKind.StoneUse:
                 if (e.A is 0 or 1)
                 {
-                    // the stone's cooldown for the view: the last use and the shortest gap seen between two (per kind)
+                    // the stone's cooldown for the view runs from the last use (GameRules.SoulStoneCooldownMs)
                     var k = (int)e.A;
-                    if (StoneUsedAt[k] >= 0) { var gap = now - StoneUsedAt[k]; if (gap > 0 && (StoneGapMs[k] < 0 || gap < StoneGapMs[k])) StoneGapMs[k] = gap; }
                     StoneUsedAt[k] = now;
                     Bump(WorldComponent.Self);
                 }
