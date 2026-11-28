@@ -5,7 +5,7 @@ export interface GameSelf {
   exp: number; expNext: number; expPrev?: number;
   hp: number; maxHp: number; sp: number; maxSp: number; lp?: number | null; maxLp?: number | null;
   money: number; mapId: number; map?: string; x: number; y: number; f: number;
-  moving?: boolean; mounted?: boolean; dead?: boolean; inCombat?: boolean; runSpeed?: number; target: number;
+  moving?: boolean; mounted?: boolean; tented?: boolean | number; dead?: boolean; inCombat?: boolean; runSpeed?: number; target: number;
   /** move segment: at server time `at` we stood at (x, y), walking to (tx, ty) at spd u/s (0 = standing) */
   tx?: number; ty?: number; spd?: number; at?: number;
   stats?: Record<string, number>; freeStatPoints?: number; fame?: number; hpStones?: number; spStones?: number;
