@@ -894,13 +894,16 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Does using the item summon a mount (named by the client's MoverItem / Riding tables)?</summary>
     [LuaFn] public bool IsMount(int itemId) => (Ctx.Data as ClientData)?.IsMountItem(itemId) == true;
     private List<(int Npc, int Item)>? _mountOffers;
-    /// <summary>Mounts on sale in the shop lists seen (host-wide catalogue): how many; read each with
+    /// <summary>The NPC's shop refused this item for lack of coins (0x020F): remembered host-wide and across restarts,
+    /// left out of <see cref="MountOffers"/>.</summary>
+    [LuaFn] public void MarkCoinPriced(int itemId, int npcId) { if (Ctx.Knowledge is KnowledgeStore ks) ks.ShopCoinPriced(npcId, itemId); }
+    /// <summary>Mounts on sale for cen in the shop lists seen (host-wide catalogue): how many; read each with
     /// <see cref="MountOfferAt"/>. Rebuilt on each call (rare: a buy decision).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.On)] public int MountOffers()
     {
         _mountOffers = new();
         if (Ctx.Knowledge is KnowledgeStore ks && Ctx.Data is ClientData cd)
-            foreach (var o in ks.ShopOffers()) if (cd.Mount(o.ItemId) is not null) _mountOffers.Add((o.NpcId, o.ItemId));
+            foreach (var o in ks.ShopOffers()) if (cd.Mount(o.ItemId) is not null && !ks.IsCoinPriced(o.NpcId, o.ItemId)) _mountOffers.Add((o.NpcId, o.ItemId));
         return _mountOffers.Count;
     }
     /// <summary>The i-th mount offer (0-based) of the last <see cref="MountOffers"/>: item, seller npc id, price (ItemInfo
