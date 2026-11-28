@@ -341,11 +341,24 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     public bool InAggroShape(int h, double x, double y)
     {
         var sl = W.Entities.SlotOf(h); if (sl < 0) return false;
+        if (Ctx.Knowledge.Mob(W.Entities.MobId(sl), MobFact.DetectRadius).Samples == 0) return false;
+        var (cx, cy, r) = DetectCircle(sl);
+        return MoveController.Dist(cx, cy, x, y) < r;
+    }
+    /// <summary>The prior detect radius of a mob type not measured yet.</summary>
+    public const double DetectPrior = 300;
+    /// <summary>Share of the detect radius the circle's centre sits ahead of the mob along its facing (the game's sight
+    /// centre: a cone-like view, ~1.4 r ahead, ~0.6 r behind).</summary>
+    public const double SightAhead = 0.4;
+    // a mob's detect circle: radius r (learned, else the prior) centred SightAhead * r ahead along its facing; with the
+    // facing unknown, a circle of (1 + SightAhead) r round the mob, which holds the shape for every facing
+    private (double Cx, double Cy, double R) DetectCircle(int sl)
+    {
         var det = Ctx.Knowledge.Mob(W.Entities.MobId(sl), MobFact.DetectRadius);
-        if (det.Samples == 0) return false;
+        var r = det.Samples > 0 ? det.Value : DetectPrior;
         var (mx, my) = W.Entities.Pos(sl, Ctx.Now);
-        var f = W.Entities.Facing(sl) ?? (0, 0);
-        return MoveController.Dist(mx + f.Item1 * 0.4 * det.Value, my + f.Item2 * 0.4 * det.Value, x, y) < det.Value;
+        if (W.Entities.Facing(sl) is not { } f) return (mx, my, (1 + SightAhead) * r);
+        return (mx + f.Item1 * SightAhead * r, my + f.Item2 * SightAhead * r, r);
     }
     /// <summary>Detect radius estimate, -1 unknown.</summary>
     [LuaFn] public double DetectRadius(int h) { var sl = W.Entities.SlotOf(h); return sl < 0 ? -1 : Ctx.Knowledge.Mob(W.Entities.MobId(sl), MobFact.DetectRadius).Value; }
@@ -361,32 +374,76 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>Family assist radius, -1 unknown.</summary>
     [LuaFn] public double AssistRadius(int h) => -1;
-    /// <summary>A walkable point within r with no known aggro shape covering it (ring search); -1,-1 none.</summary>
+    /// <summary>A point within r that we can walk to (a path exists and is at most <see cref="SafeDetour"/> times the
+    /// straight distance) with no known aggro shape covering it (ring search, nearest ring first); -1,-1 none.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
     public (double X, double Y) SafeSpot(double r)
     {
-        var layer = Ctx.Nav.Layer(W.Map.MapName);
+        // the spot used to be checked walkable at its end only: NextA's flee targets were refused "goal not near walkable
+        // ground" / "no path" by the pathfinder and it stood 26 s under two skeletons until it died (RouTemDn01 17:27).
+        // Now: the spot's region must be in our connected component of the nav mesh (O(1)), and the first few such
+        // spots get a real path search, taken only when the walk is not a long detour round a wall.
+        var mesh = Ctx.Nav.Mesh(W.Map.MapName);
+        if (mesh is null) return (-1, -1);
         var (px, py) = W.Self.Pos;
+        var (ptx, pty) = BlockLayer.ToTile(px, py);
+        var ours = mesh.RegionAt(ptx, pty);
+        if (ours < 0) return (-1, -1);
+        var comp = mesh.Component[ours];
         var s = Ctx.Scratch(1024);
         var n = W.Grid.Query(px, py, r + 800, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
+        var searches = 0;
         for (var ring = 1; ring <= 4; ring++)
             for (var k = 0; k < 16; k++)
             {
                 var a = k * Math.PI / 8; var d = r * ring / 4;
                 double x = px + Math.Cos(a) * d, y = py + Math.Sin(a) * d;
-                if (layer is not null && !layer.WalkableWorld(x, y)) continue;
+                var (tx, ty) = BlockLayer.ToTile(x, y);
+                var reg = mesh.RegionAt(tx, ty);
+                if (reg < 0 || mesh.Component[reg] != comp) continue;
                 var ok = true;
                 for (var i = 0; i < n && ok; i++)
                 {
-                    var det = Ctx.Knowledge.Mob(W.Entities.MobId(s[i]), MobFact.DetectRadius);
-                    var rad = det.Samples > 0 ? det.Value : 300;
-                    var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
-                    if (MoveController.Dist(mx, my, x, y) < rad) ok = false;
+                    var (cx, cy, rad) = DetectCircle(s[i]);
+                    if (MoveController.Dist(cx, cy, x, y) < rad) ok = false;
                 }
-                if (ok) return (x, y);
+                if (!ok) continue;
+                if (searches++ >= SafeSpotSearches) return (-1, -1);
+                var path = PathSearch.Find(mesh, px, py, x, y);
+                if (path.Status != PathStatus.Ready || path.Partial || path.Length > SafeDetour * d) continue;
+                if (PathWakesMobs(path, px, py, s, n)) continue;
+                return (x, y);
             }
         return (-1, -1);
     }
+    // does the walk pass inside the detect radius of a mob that is not on us yet? (the ones on us are what we run from;
+    // running past a fresh one drags it along too - operator: the escape must not run through other enemies)
+    private bool PathWakesMobs(PathResult path, double px, double py, Span<int> mobs, int n)
+    {
+        double ax = px, ay = py;
+        foreach (var (wx, wy) in path.Waypoints)
+        {
+            for (var i = 0; i < n; i++)
+            {
+                if ((W.KindOf(mobs[i], Ctx.Now) & EntityKind.Aggro) != 0) continue;
+                var (cx, cy, rad) = DetectCircle(mobs[i]);
+                if (SegmentDist(cx, cy, ax, ay, wx, wy) < rad) return true;
+            }
+            ax = wx; ay = wy;
+        }
+        return false;
+    }
+    private static double SegmentDist(double px, double py, double ax, double ay, double bx, double by)
+    {
+        double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        var t = l2 <= 0 ? 0 : Math.Clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
+        return MoveController.Dist(px, py, ax + t * dx, ay + t * dy);
+    }
+    /// <summary>A safe spot is no escape when the walk to it is longer than this times the straight distance: the escape
+    /// runs nearly straight (operator), not round a wall or back through the pack.</summary>
+    public const double SafeDetour = 1.25;
+    /// <summary>Path searches one safe-spot query may spend (a flee is rare; each search is one A* over the regions).</summary>
+    public const int SafeSpotSearches = 6;
 }
 
 /// <summary>Lua module `combat`.</summary>
