@@ -115,8 +115,10 @@ public sealed class MoveController
         }
         ctx.Overlay.OnMap(ctx.World.Map.MapName);   // the blocks learned on this map (kept across visits)
         var (sx, sy) = ctx.World.Self.Pos;
+        // the walk bends round the sight of mobs that would pick us (snapshot now; the job reads only the snapshot)
         _ticket = ctx.Nav.RequestPath(ctx.BotIndex, ctx.World.Map.MapName, ctx.Overlay.Count > 0 ? ctx.Overlay.SnapshotBlocked(ctx.Now) : null,
-            (uint)sx, (uint)sy, (uint)o.X, (uint)o.Y, (_, ok) => { _jobOk = ok; _jobDone = true; ctx.PostJobDone(_ticket, ok); });
+            (uint)sx, (uint)sy, (uint)o.X, (uint)o.Y, (_, ok) => { _jobOk = ok; _jobDone = true; ctx.PostJobDone(_ticket, ok); },
+            MobSight.ForWalk(ctx, sx, sy, o.X, o.Y));
         if (_ticket.Value < 0) Fail(ctx, LocalRefusal.NoPath, "path queue full");
     }
 
@@ -174,6 +176,7 @@ public sealed class MoveController
             if (r is null || r.Status != PathStatus.Ready || !_jobOk) { Fail(ctx, LocalRefusal.NoPath, r?.FailReason ?? "path job failed"); return; }
             _path.Clear();
             foreach (var p in r.Waypoints) _path.Add(p);
+            if (r.Note is { } note) ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"path to ({_order.Value.X:0},{_order.Value.Y:0}): {note}");
             if (ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Debug))
                 ctx.Log.Log(LogCategory.Nav, LogLevel.Debug, $"path to ({_order.Value.X:0},{_order.Value.Y:0}): {_path.Count} waypoints, {r.Length:0} u{(r.Partial ? " (partial: goal not reachable, walking to the nearest point)" : "")}");
         }
@@ -649,8 +652,73 @@ public enum CanUseReason : byte
 public enum WeaponClass : byte { Melee, Bow, Crossbow, Staff, Wand, None }
 
 /// <summary>The game's rules in one tested place (REVIEW section 5; each stated as measured behaviour).</summary>
+/// <summary>A mob's sight (aggro shape): a circle of its detect radius centred <see cref="SightAhead"/> r ahead along its
+/// facing; mobs ignore a player more than <see cref="GameRules.MobIgnoresLevelGap"/> levels above them.</summary>
+public static class MobSight
+{
+    /// <summary>The prior detect radius of a mob type not measured yet.</summary>
+    public const double DetectPrior = 300;
+    /// <summary>Share of the radius the centre sits ahead of the mob (~1.4 r ahead, ~0.6 r behind).</summary>
+    public const double SightAhead = 0.4;
+    /// <summary>The circle; with the facing unknown (or anyFacing, for a walk that passes later when the mob may have
+    /// turned) a circle of (1 + SightAhead) r round the mob, which holds the shape for every facing.</summary>
+    public static (double Cx, double Cy, double R) Circle(AgentContext ctx, int sl, bool anyFacing = false)
+    {
+        var w = ctx.World;
+        var det = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.DetectRadius);
+        var r = det.Samples > 0 ? det.Value : DetectPrior;
+        var (mx, my) = w.Entities.Pos(sl, ctx.Now);
+        if (anyFacing || w.Entities.Facing(sl) is not { } f) return (mx, my, (1 + SightAhead) * r);
+        return (mx + f.Item1 * SightAhead * r, my + f.Item2 * SightAhead * r, r);
+    }
+    /// <summary>Would the mob pick us at all (level gap)?</summary>
+    public static bool Notices(AgentContext ctx, int sl) => ctx.World.Entities.Level(sl) + GameRules.MobIgnoresLevelGap >= ctx.World.Self.Level;
+
+    /// <summary>Walks shorter than this are not bent round sight circles (a step to a target, a loot hop).</summary>
+    public const double AvoidMinWalk = 300;
+    /// <summary>How far beside the straight line a mob is still considered for a walk.</summary>
+    public const double AvoidMargin = 1200;
+    /// <summary>At most this many circles go to a path search (the nearest to the line).</summary>
+    public const int AvoidMax = 48;
+
+    /// <summary>The sight circles a walk from (fx,fy) to (tx,ty) should stay out of: live mobs that would notice us and
+    /// are not on us already (those we run from or fight), weighted 1 plus the levels they have over us - waking a
+    /// stronger mob costs more. Null when there are none or the walk is short.</summary>
+    public static List<PathAvoid>? ForWalk(AgentContext ctx, double fx, double fy, double tx, double ty)
+    {
+        var len = MoveController.Dist(fx, fy, tx, ty);
+        if (len < AvoidMinWalk) return null;
+        var w = ctx.World;
+        var s = ctx.Scratch(1024);
+        var n = w.Grid.Query((fx + tx) / 2, (fy + ty) / 2, len / 2 + AvoidMargin, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
+        List<PathAvoid>? list = null;
+        for (var i = 0; i < n; i++)
+        {
+            var sl = s[i];
+            if ((w.KindOf(sl, ctx.Now) & EntityKind.Aggro) != 0 || !Notices(ctx, sl)) continue;
+            var (cx, cy, r) = Circle(ctx, sl, anyFacing: true);
+            if (SegDist(cx, cy, fx, fy, tx, ty) > r + AvoidMargin) continue;
+            (list ??= new()).Add(new PathAvoid(cx, cy, r, 1 + Math.Max(0, w.Entities.Level(sl) - w.Self.Level)));
+        }
+        if (list is { Count: > AvoidMax })
+        {
+            list.Sort((a, b) => SegDist(a.X, a.Y, fx, fy, tx, ty).CompareTo(SegDist(b.X, b.Y, fx, fy, tx, ty)));
+            list.RemoveRange(AvoidMax, list.Count - AvoidMax);
+        }
+        return list;
+    }
+    private static double SegDist(double px, double py, double ax, double ay, double bx, double by)
+    {
+        double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        var t = l2 <= 0 ? 0 : Math.Clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
+        return MoveController.Dist(px, py, ax + t * dx, ay + t * dy);
+    }
+}
+
 public static class GameRules
 {
+    /// <summary>A mob ignores a player more than this many levels above it (observed: lv-17 mobs never turn on a lv-29).</summary>
+    public const int MobIgnoresLevelGap = 10;
     /// <summary>A player's body size.</summary>
     public const double PlayerBody = 50;
     /// <summary>A soul stone's cooldown (HP and SP alike): always exactly 7 s - player knowledge from the operator
@@ -880,11 +948,17 @@ public sealed class AggroLearner : ILearner
     public void Observe(in InboundEvent e, AgentContext ctx)
     {
         if (e.Kind != InboundKind.EntityMoved || e.Handle2 != 1) return;
-        var w = ctx.World; var s = w.Entities.SlotOf(e.Handle);
+        var w = ctx.World;
+        // first contact only (the world marked it a new chaser this event): a mob already chasing runs its next leg from
+        // anywhere, and a pack mate answering an assist while we fight runs from its family's call - neither is its sight
+        // (a MasicStaff 'detected' us from 1175 u after a revive, and its circle covered half of RouTemDn02)
+        if (w.NewChaser != e.Handle || w.Self.InCombat(ctx.Now)) return;
+        var s = w.Entities.SlotOf(e.Handle);
         if (s < 0 || w.Entities.MobId(s) < 0 || w.Entities.LastHitUsAt(s) >= 0 || w.Entities.DamageByUs[s] > 0) return;
         var (px, py) = w.Self.Pos;
         double d0 = MoveController.Dist(e.A, e.B, px, py), d1 = MoveController.Dist(e.X, e.Y, px, py);
-        if (d1 < d0 - 50 && d1 < 200) ctx.Knowledge.ObserveAtLeast(w.Entities.MobId(s), MobFact.DetectRadius, d0);
+        // the sight circle sits 0.4 r ahead of the mob: one that saw us from d has r >= d / 1.4 (its facing then unknown)
+        if (d1 < d0 - 50 && d1 < 200) ctx.Knowledge.ObserveAtLeast(w.Entities.MobId(s), MobFact.DetectRadius, d0 / (1 + MobSight.SightAhead));
     }
 }
 

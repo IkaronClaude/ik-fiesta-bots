@@ -346,20 +346,13 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         return MoveController.Dist(cx, cy, x, y) < r;
     }
     /// <summary>The prior detect radius of a mob type not measured yet.</summary>
-    public const double DetectPrior = 300;
+    public const double DetectPrior = MobSight.DetectPrior;
     /// <summary>Share of the detect radius the circle's centre sits ahead of the mob along its facing (the game's sight
     /// centre: a cone-like view, ~1.4 r ahead, ~0.6 r behind).</summary>
-    public const double SightAhead = 0.4;
+    public const double SightAhead = MobSight.SightAhead;
     // a mob's detect circle: radius r (learned, else the prior) centred SightAhead * r ahead along its facing; with the
     // facing unknown, a circle of (1 + SightAhead) r round the mob, which holds the shape for every facing
-    private (double Cx, double Cy, double R) DetectCircle(int sl)
-    {
-        var det = Ctx.Knowledge.Mob(W.Entities.MobId(sl), MobFact.DetectRadius);
-        var r = det.Samples > 0 ? det.Value : DetectPrior;
-        var (mx, my) = W.Entities.Pos(sl, Ctx.Now);
-        if (W.Entities.Facing(sl) is not { } f) return (mx, my, (1 + SightAhead) * r);
-        return (mx + f.Item1 * SightAhead * r, my + f.Item2 * SightAhead * r, r);
-    }
+    private (double Cx, double Cy, double R) DetectCircle(int sl) => MobSight.Circle(Ctx, sl);
     /// <summary>Detect radius estimate, -1 unknown.</summary>
     [LuaFn] public double DetectRadius(int h) { var sl = W.Entities.SlotOf(h); return sl < 0 ? -1 : Ctx.Knowledge.Mob(W.Entities.MobId(sl), MobFact.DetectRadius).Value; }
     /// <summary>Distance until h gives up the chase, -1 unknown.</summary>

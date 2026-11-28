@@ -261,7 +261,14 @@ public sealed class NavMesh
 public enum PathStatus : byte { Pending, Ready, Failed }
 
 /// <summary>A finished path (waypoints in world units, the start excluded).</summary>
-public sealed record PathResult(PathStatus Status, IReadOnlyList<(uint X, uint Y)> Waypoints, double Length, string? FailReason, bool Partial = false);
+public sealed record PathResult(PathStatus Status, IReadOnlyList<(uint X, uint Y)> Waypoints, double Length, string? FailReason, bool Partial = false)
+{
+    /// <summary>How the route was bent round sight circles (null: not bent).</summary>
+    public string? Note { get; init; }
+}
+
+/// <summary>A circle a walk should stay out of (a mob's sight, world units), weighted by how bad waking it is.</summary>
+public readonly record struct PathAvoid(double X, double Y, double R, double Weight);
 
 /// <summary>Corridor A* over regions + funnel + corner nudge + goal snapping (ported from fiesta-godot; see
 /// docs/NAVMESH_PATH_IMPROVEMENT.md). Works in tile units; the caller converts.</summary>
@@ -427,6 +434,108 @@ public static class PathSearch
         return new PathResult(PathStatus.Ready, pts, len, null, partial);
     }
 
+    /// <summary>A route longer than this times the plain one is not worth the circles it skirts.</summary>
+    public const double AvoidDetour = 1.6;
+    /// <summary>Path searches one avoiding route may spend.</summary>
+    public const int AvoidSearches = 24;
+
+    /// <summary>The plain path, then bent round the circles it crosses (a mob's sight): each round takes the first circle
+    /// the route enters and tries a waypoint beside it on either side; a bend is kept when it lowers the weight of the
+    /// circles crossed and the whole route stays within <see cref="AvoidDetour"/> of the plain length. Circles holding the
+    /// start or the goal are ignored (we are in it already, or must go there). The rectangle mesh cannot carry the
+    /// circles itself: the funnel only bends at its portals, so a circle in the middle of open ground was walked
+    /// straight through (NextA through RouTemDn02's MasicStaffs, 7 deaths 23:26-23:42).</summary>
+    public static PathResult FindAvoiding(NavMesh mesh, double fx, double fy, double tx, double ty, Func<int, int, bool>? extraBlocked, IReadOnlyList<PathAvoid>? avoid)
+    {
+        var plain = Find(mesh, fx, fy, tx, ty, extraBlocked);
+        if (avoid is not { Count: > 0 } || plain.Status != PathStatus.Ready || plain.Partial) return plain;
+        var act = new List<PathAvoid>();
+        foreach (var c in avoid)
+            if (Hyp(c.X - fx, c.Y - fy) > c.R && Hyp(c.X - tx, c.Y - ty) > c.R) act.Add(c);
+        if (act.Count == 0) return plain;
+        double Cost(IReadOnlyList<(uint X, uint Y)> w)
+        {
+            double sum = 0;
+            foreach (var c in act)
+            {
+                double ax = fx, ay = fy;
+                foreach (var (bx, by) in w)
+                {
+                    if (SegDist(c.X, c.Y, ax, ay, bx, by) < c.R) { sum += c.Weight; break; }
+                    ax = bx; ay = by;
+                }
+            }
+            return sum;
+        }
+        var best = plain; var bestCost = Cost(plain.Waypoints);
+        var limit = plain.Length * AvoidDetour + 200;
+        var vias = new List<(double X, double Y)>();
+        var searches = 1;
+        for (var round = 0; round < 4 && bestCost > 0 && searches < AvoidSearches; round++)
+        {
+            // the first circle the route enters, and the leg's direction there
+            PathAvoid? first = null; double ldx = 0, ldy = 0;
+            {
+                double ax = fx, ay = fy;
+                foreach (var (bx, by) in best.Waypoints)
+                {
+                    double bt = double.MaxValue;
+                    foreach (var c in act)
+                    {
+                        if (SegDist(c.X, c.Y, ax, ay, bx, by) >= c.R) continue;
+                        var t = Hyp(c.X - ax, c.Y - ay);
+                        if (t < bt) { bt = t; first = c; }
+                    }
+                    if (first is not null) { var l = Math.Max(1e-6, Hyp(bx - ax, by - ay)); ldx = (bx - ax) / l; ldy = (by - ay) / l; break; }
+                    ax = bx; ay = by;
+                }
+            }
+            if (first is not { } fc) break;
+            PathResult? pick = null; double pickCost = bestCost; (double, double) pickVia = default;
+            foreach (var side in (ReadOnlySpan<int>)[1, -1])
+                foreach (var m in (ReadOnlySpan<double>)[1.2, 1.6])
+                {
+                    if (searches >= AvoidSearches) break;
+                    double vx = fc.X - ldy * side * fc.R * m, vy = fc.Y + ldx * side * fc.R * m;
+                    if (vx < 0 || vy < 0) continue;
+                    var chain = Chain(mesh, fx, fy, tx, ty, extraBlocked, vias, (vx, vy), limit, ref searches);
+                    if (chain is null) continue;
+                    var cost = Cost(chain.Waypoints);
+                    if (cost < pickCost || (cost == pickCost && pick is not null && chain.Length < pick.Length))
+                    { pick = chain; pickCost = cost; pickVia = (vx, vy); }
+                }
+            if (pick is null) break;
+            vias.Add(pickVia); best = pick; bestCost = pickCost;
+        }
+        if (vias.Count == 0) return plain;
+        return best with { Note = $"bent round mob sight ({vias.Count} bend(s)): weight {Cost(plain.Waypoints):0.#} -> {bestCost:0.#}, {plain.Length:0} -> {best.Length:0} u" };
+    }
+
+    // start -> each via -> the new via -> goal, every piece a complete path; null when one is not or it runs too long
+    private static PathResult? Chain(NavMesh mesh, double fx, double fy, double tx, double ty, Func<int, int, bool>? extraBlocked,
+        List<(double X, double Y)> vias, (double X, double Y) extra, double limit, ref int searches)
+    {
+        var pts = new List<(uint, uint)>(); double len = 0, ax = fx, ay = fy;
+        for (var i = 0; i <= vias.Count + 1; i++)
+        {
+            var (bx, by) = i < vias.Count ? vias[i] : i == vias.Count ? extra : (tx, ty);
+            searches++;
+            var p = Find(mesh, ax, ay, bx, by, extraBlocked);
+            if (p.Status != PathStatus.Ready || p.Partial) return null;
+            pts.AddRange(p.Waypoints); len += p.Length;
+            if (len > limit) return null;
+            ax = bx; ay = by;
+        }
+        return new PathResult(PathStatus.Ready, pts, len, null, false);
+    }
+
+    private static double SegDist(double px, double py, double ax, double ay, double bx, double by)
+    {
+        double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        var t = l2 <= 0 ? 0 : Math.Clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
+        return Hyp(px - (ax + t * dx), py - (ay + t * dy));
+    }
+
     private static double Hyp(double a, double b) => Math.Sqrt(a * a + b * b);
 
     /// <summary>Snap a tile to the nearest free tile, ring search outward (the client's behaviour for a blocked click).</summary>
@@ -459,7 +568,7 @@ public interface INavService
     /// <summary>Mesh for a map (built once, shared), null when no layer.</summary>
     NavMesh? Mesh(string mapName);
     /// <summary>Queue a path search; <paramref name="done"/> runs on the job thread when it finishes.</summary>
-    JobTicket RequestPath(int botIndex, string mapName, HashSet<long>? overlay, uint fx, uint fy, uint tx, uint ty, Action<JobTicket, bool>? done);
+    JobTicket RequestPath(int botIndex, string mapName, HashSet<long>? overlay, uint fx, uint fy, uint tx, uint ty, Action<JobTicket, bool>? done, IReadOnlyList<PathAvoid>? avoid = null);
     /// <summary>Read a finished path.</summary>
     PathResult? Result(JobTicket ticket);
     /// <summary>Is a map's mesh ready (built)? Building is a job; the first request for a map starts it.</summary>
@@ -518,14 +627,14 @@ public sealed class NavService(string clientRoot, IJobScheduler jobs, Func<strin
     }
 
     /// <inheritdoc/>
-    public JobTicket RequestPath(int botIndex, string mapName, HashSet<long>? overlay, uint fx, uint fy, uint tx, uint ty, Action<JobTicket, bool>? done)
+    public JobTicket RequestPath(int botIndex, string mapName, HashSet<long>? overlay, uint fx, uint fy, uint tx, uint ty, Action<JobTicket, bool>? done, IReadOnlyList<PathAvoid>? avoid = null)
         => jobs.Submit(botIndex, JobKind.Path, _ =>
         {
             var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             var mesh = Get(mapName).M;
             PathResult r = mesh is null
                 ? new PathResult(PathStatus.Failed, [], 0, $"no block data for {mapName}")
-                : PathSearch.Find(mesh, fx, fy, tx, ty, overlay is { Count: > 0 } o ? (x, y) => o.Contains(((long)x << 32) | (uint)y) : null);
+                : PathSearch.FindAvoiding(mesh, fx, fy, tx, ty, overlay is { Count: > 0 } o ? (x, y) => o.Contains(((long)x << 32) | (uint)y) : null, avoid);
             Interlocked.Increment(ref Paths);
             Interlocked.Add(ref PathMicros, (long)System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMicroseconds);
             return r;
