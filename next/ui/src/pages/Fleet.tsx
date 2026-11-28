@@ -45,7 +45,7 @@ export function FleetPage() {
                   <td><StateBadge state={b.paused ? 'Paused' : b.state} /></td>
                   <td><span className="badge wire">{b.wire ?? '?'}</span></td>
                   <td>{b.level || '-'}</td>
-                  <td>{b.map ?? '-'}</td>
+                  <td>{b.map ?? '-'}{b.vitals?.tented && <> <span className="badge" title="resting in a pitched tent">tent</span></>}</td>
                   {layers.map(l => (
                     <td key={l} className="mono small">
                       {b.layerStates?.[l] ?? '-'}

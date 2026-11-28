@@ -16,6 +16,8 @@ export interface HostInfo {
 export interface Vitals {
   hp: number; maxHp: number; sp: number; maxSp: number; exp: number; expPrev?: number; expNext: number; money: number;
   bagFree: number; bagSize: number; x: number; y: number;
+  /** resting in a pitched tent (the server acked the pitch) */
+  tented?: boolean;
 }
 
 export interface BotSummary {

@@ -145,7 +145,7 @@ const Hud = memo(function Hud({ s: st, onTip }: { s: GameState; onTip: (t: Tip |
   const map = useStatic<MapInfo>('maps', s.mapId);
   const span = s.expNext - (s.expPrev ?? 0);
   const expPct = span > 0 ? ((s.exp - (s.expPrev ?? 0)) / span) * 100 : 0;
-  const flags = [s.dead && 'DEAD', s.inCombat && 'combat', s.mounted && 'mounted', s.moving && 'moving'].filter(Boolean) as string[];
+  const flags = [s.dead && 'DEAD', s.inCombat && 'combat', s.mounted && 'mounted', s.tented && 'tent', s.moving && 'moving'].filter(Boolean) as string[];
   return (
     <div className="hud">
       <div className="hud-id">
