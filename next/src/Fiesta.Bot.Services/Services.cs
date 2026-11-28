@@ -894,6 +894,14 @@ public sealed class KnowledgeStore : IKnowledgeStore
     public void ShopOpened(int npcId, string map, uint x, uint y) => _shops[npcId] = (map, x, y, new HashSet<int>());
     /// <summary>One item of the NPC's opened list.</summary>
     public void ShopSells(int npcId, int itemId) { if (_shops.TryGetValue(npcId, out var s)) lock (s.Items) s.Items.Add(itemId); }
+    // items a shop refused to sell for cen (0x020F "lack of coins": a coin currency), kept apart from the opened lists
+    // so a reopened list does not bring them back; persisted with the catalogue (NextM travelled to Rou for the same
+    // coin-priced mount after every host restart: the mark lived in the brain's session state)
+    private readonly ConcurrentDictionary<(int Npc, int Item), byte> _coinPriced = new();
+    /// <summary>The NPC's shop refused this item for lack of coins: it is not sold for cen.</summary>
+    public void ShopCoinPriced(int npcId, int itemId) => _coinPriced[(npcId, itemId)] = 1;
+    /// <summary>Is this item at this NPC known to be sold for coins only?</summary>
+    public bool IsCoinPriced(int npcId, int itemId) => _coinPriced.ContainsKey((npcId, itemId));
     /// <summary>Every (npc, map, x, y, item) a seen shop sells.</summary>
     public IEnumerable<(int NpcId, string Map, uint X, uint Y, int ItemId)> ShopOffers()
     {
@@ -904,15 +912,19 @@ public sealed class KnowledgeStore : IKnowledgeStore
         }
     }
     /// <summary>Serialise the shop catalogue (JSON).</summary>
-    public string ExportShops() => System.Text.Json.JsonSerializer.Serialize(_shops.Select(k => { lock (k.Value.Items) return new { npc = k.Key, map = k.Value.Map, x = k.Value.X, y = k.Value.Y, items = k.Value.Items.ToArray() }; }));
+    public string ExportShops() => System.Text.Json.JsonSerializer.Serialize(_shops.Select(k => { lock (k.Value.Items) return new { npc = k.Key, map = k.Value.Map, x = k.Value.X, y = k.Value.Y, items = k.Value.Items.ToArray(), coins = _coinPriced.Keys.Where(c => c.Npc == k.Key).Select(c => c.Item).ToArray() }; }));
     /// <summary>Load the shop catalogue (JSON from <see cref="ExportShops"/>).</summary>
     public void ImportShops(string json)
     {
         try
         {
             foreach (var e in System.Text.Json.JsonDocument.Parse(json).RootElement.EnumerateArray())
-                _shops[e.GetProperty("npc").GetInt32()] = (e.GetProperty("map").GetString() ?? "", e.GetProperty("x").GetUInt32(), e.GetProperty("y").GetUInt32(),
+            {
+                var npc = e.GetProperty("npc").GetInt32();
+                _shops[npc] = (e.GetProperty("map").GetString() ?? "", e.GetProperty("x").GetUInt32(), e.GetProperty("y").GetUInt32(),
                     e.GetProperty("items").EnumerateArray().Select(i => i.GetInt32()).ToHashSet());
+                if (e.TryGetProperty("coins", out var coins)) foreach (var c in coins.EnumerateArray()) _coinPriced[(npc, c.GetInt32())] = 1;
+            }
         }
         catch (System.Text.Json.JsonException) { }
     }
