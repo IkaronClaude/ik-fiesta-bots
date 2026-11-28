@@ -517,6 +517,18 @@ public sealed class BotAgent
             case InboundKind.MapLoginAck:
                 log.Log(LogCategory.Core, LogLevel.Note, $"in the world: {Context.World.Self.Name} handle {e.Handle} on {Context.World.Map.MapName} ({Context.World.Map.MapId}) at ({e.X},{e.Y}) lv {Context.World.Self.Level} hp {Context.World.Self.Hp}/{e.A} money {Context.World.Self.Money}");
                 break;
+            case InboundKind.EntityMoved when e.Handle >= 0 && Context.World.NewChaser == e.Handle:
+            {
+                var w = Context.World; var cs = w.Entities.SlotOf(e.Handle);
+                log.Log(LogCategory.Combat, LogLevel.Note, $"AGGRO: {(cs >= 0 ? w.Entities.NameOf(cs) : null) ?? "?"} ({e.Handle}, lv {(cs >= 0 ? w.Entities.Level(cs) : -1)}) runs at us from {w.NewChaserDist:0} u - on us before any hit");
+                break;
+            }
+            case InboundKind.ChargedBuff when e.A >= 0:
+            {
+                var ce = Context.Data?.ChargedEffect((int)e.B);
+                log.Log(LogCategory.Item, LogLevel.Info, $"charged buff {ce?.Inx ?? "?"} (id {e.B}, key {e.A}): effect {ce?.Effect ?? -1} value {ce?.Value ?? -1} - bag {Context.World.Bag.Pages} pages ({Context.World.Bag.Size} slots, {Context.World.Bag.ChargedPages} from expansions)");
+                break;
+            }
             case InboundKind.MapLoginFail:
                 log.Log(LogCategory.Core, LogLevel.Crit, $"MAP_LOGINFAIL err={e.A} data file index {e.B}: the client data does not match the server's");
                 break;

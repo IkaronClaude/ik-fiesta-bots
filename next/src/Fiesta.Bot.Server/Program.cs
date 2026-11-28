@@ -28,8 +28,12 @@ builder.Services.ConfigureHttpJsonOptions(o =>
     o.SerializerOptions.NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals;
 });
 var xor = XorTableLoader.FromEnvironment() ?? throw new InvalidOperationException("set XOR_TABLE_PATH or XOR_TABLE_HEX (the BYO cipher table)");
-var res = Environment.GetEnvironmentVariable("CLIENT_DATA_DIR") ?? "Z:/Client2026patched_10_6_6/ressystem";
+// no default client: a missing or moved one used to start the host anyway, with the tables read before the move cached
+// and every map entered after it without walkability or minimap (NextA stood frozen on RouCos02, 2026-11-28)
+var res = Environment.GetEnvironmentVariable("CLIENT_DATA_DIR") is { Length: > 0 } cdd ? cdd : throw new InvalidOperationException("set CLIENT_DATA_DIR (the 2026 client's ressystem directory)");
+if (!Directory.Exists(res)) throw new DirectoryNotFoundException($"CLIENT_DATA_DIR {res} does not exist");
 var root = Environment.GetEnvironmentVariable("CLIENT_ROOT") ?? Path.GetDirectoryName(res.TrimEnd('/', '\\'))!;
+if (!Directory.Exists(root)) throw new DirectoryNotFoundException($"the client root {root} (CLIENT_ROOT) does not exist");
 var dataDir = Environment.GetEnvironmentVariable("BOT_DATA_DIR") ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "fiesta-bot-next");
 var login = (Environment.GetEnvironmentVariable("DEFAULT_LOGIN") ?? "127.0.0.1:9010").Split(':');
 var host = new HostServices

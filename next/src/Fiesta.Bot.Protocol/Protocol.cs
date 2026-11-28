@@ -204,6 +204,9 @@ public enum InboundKind : ushort
     /// <summary>The answer to a town portal request (MAP_TOWNPORTAL_ACK 0x181B): A the code (0x19C1 = going; a refusal
     /// otherwise: 0x19C2 not in a state to travel, 0x19C3 no such portal, 0x19C4 below the destination's level).</summary>
     TownPortalAck,
+    /// <summary>A charged buff (CHAR_CHARGEDBUFF_CMD 0x104A, the login list: bag expansions, exp boosts...): A the buff
+    /// key, B its ChargedEffect handle. A = -1 opens a fresh list (the ones before it are gone).</summary>
+    ChargedBuff,
 }
 
 /// <summary>One decoded inbound event stored in rings. Variable text lives in <see cref="Text"/> (rare kinds only).</summary>
@@ -669,7 +672,7 @@ public sealed class ItemDecoder : IPacketDecoder
 
     /// <inheritdoc/>
     public IReadOnlyList<ushort> Opcodes { get; } =
-        [0x1047, 0x3001, 0x3002, 0x3016, 0x3004, 0x3005, 0x5003, 0x5004, 0x5005, 0x5006, 0x5008, 0x500A, 0x300A, 0x0700, 0x3C07, 0x3C08, 0x300C, 0x300E, 0x304B, 0x3018];
+        [0x1047, 0x104A, 0x3001, 0x3002, 0x3016, 0x3004, 0x3005, 0x5003, 0x5004, 0x5005, 0x5006, 0x5008, 0x500A, 0x300A, 0x0700, 0x3C07, 0x3C08, 0x300C, 0x300E, 0x304B, 0x3018];
 
     /// <summary>The storage box id in item locations.</summary>
     public const int StorageBox = 6;
@@ -687,6 +690,21 @@ public sealed class ItemDecoder : IPacketDecoder
                 var clear = InboundEvent.Of(InboundKind.ItemCell, op, at); clear.A = p[1]; clear.B = -1; clear.C = -1;
                 sink.TryWrite(clear);
                 Records(op, p, 3, p[0], at, sink);
+                return;
+            }
+            case 0x104A:   // CHAR_CHARGEDBUFF_CMD (canonical) {n u16, n x {key u32, id u16, use time u32, end time u32}}
+            {
+                if (p.Length < 2) return;
+                int n = Rd.U16(p, 0);
+                if (p.Length < 2 + 14 * n) return;
+                var reset = InboundEvent.Of(InboundKind.ChargedBuff, op, at); reset.A = -1; reset.B = n;
+                sink.TryWrite(reset);
+                for (var i = 0; i < n; i++)
+                {
+                    var b = InboundEvent.Of(InboundKind.ChargedBuff, op, at);
+                    b.A = Rd.U32(p, 2 + 14 * i); b.B = Rd.U16(p, 6 + 14 * i);
+                    sink.TryWrite(b);
+                }
                 return;
             }
             case 0x3C08:   // MENU_OPENSTORAGE_CMD (canonical) {cen u64, maxpage u8, curpage u8, opentype u8, count u8, records}

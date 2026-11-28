@@ -168,6 +168,11 @@ public enum QuestObjectiveKind : byte { Kill, Collect, Talk, ReachLevel, Other }
 /// <summary>Read-only client data (ressystem SHN), loaded once and shared.</summary>
 public interface IClientData
 {
+    /// <summary>A ChargedEffect row by its handle (the id a charged buff names): its InxName, EffectEnum and EffectValue;
+    /// null when absent. Inventory rows (<see cref="ChargedEffectInventory"/>) add EffectValue bag pages.</summary>
+    (string Inx, int Effect, int Value)? ChargedEffect(int handle) => null;
+    /// <summary>The ChargedEffect EffectEnum of the bag expansions (AddInventory01_* add 1 page, AddInventory02_* 2).</summary>
+    const int ChargedEffectInventory = 2;
     /// <summary>MobInfo by id, null if absent (0 is a valid id).</summary>
     MobInfoRow? Mob(int id);
     /// <summary>ActiveSkill by id.</summary>
@@ -223,6 +228,20 @@ public sealed class ClientData : IClientData
         _mountItems = new(LoadMountItems);
         _mountRows = new(LoadMountRows);
         _produce = new(LoadProduce);
+    }
+
+    private Dictionary<int, (string Inx, int Effect, int Value)>? _charged;
+    /// <inheritdoc/>
+    public (string Inx, int Effect, int Value)? ChargedEffect(int handle)
+    {
+        if (_charged is null)
+        {
+            var d = new Dictionary<int, (string, int, int)>();
+            if (T("ChargedEffect") is { } t)
+                for (var r = 0; r < t.RowCount; r++) d.TryAdd((int)t.Num(r, "Handle"), (t.Str(r, "ItemID") ?? "", (int)t.Num(r, "EffectEnum"), (int)t.Num(r, "EffectValue")));
+            _charged = d;
+        }
+        return _charged.TryGetValue(handle, out var v) ? v : null;
     }
 
     private readonly Lazy<Dictionary<int, ProduceRow>> _produce;

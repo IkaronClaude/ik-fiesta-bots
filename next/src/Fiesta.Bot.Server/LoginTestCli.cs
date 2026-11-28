@@ -14,7 +14,7 @@ public static class LoginTestCli
         var host = Arg("--host", "127.0.0.1"); var port = int.Parse(Arg("--port", "9010"));
         var user = Arg("--user", "r_nextbot1"); var pass = Arg("--pass", "nextbot1");
         var chr = Arg("--char", ""); var cls = Arg("--class", "");
-        var data = Arg("--data-dir", Environment.GetEnvironmentVariable("CLIENT_DATA_DIR") ?? "Z:/Client2026patched_10_6_6/ressystem");
+        var data = Arg("--data-dir", Environment.GetEnvironmentVariable("CLIENT_DATA_DIR") ?? "") is { Length: > 0 } dd0 ? dd0 : throw new InvalidOperationException("pass --data-dir or set CLIENT_DATA_DIR");
         var hold = int.Parse(Arg("--hold", "10"));
         var xor = XorTableLoader.FromEnvironment() ?? throw new InvalidOperationException("set XOR_TABLE_PATH");
         void Log(string s) => Console.WriteLine($"{DateTime.UtcNow:HH:mm:ss.fff} {s}");
