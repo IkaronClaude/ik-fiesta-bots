@@ -1007,6 +1007,9 @@ public sealed class GateHopProcedure(int gateHandle, string? destMap) : Procedur
     private ActionId _move = ActionId.None;
     private bool _clicked;
     private int _mapAtStart = -1;
+    private int _walkIns;
+    /// <summary>Walk-ins that may end out of the click range before the hop fails.</summary>
+    public const int MaxWalkIns = 3;
     /// <summary>Distance at which the gate answers a click.</summary>
     public const double ClickRange = 150;
     /// <summary>The action budget: the walk to the gate at run speed plus the click and link (callers pass it to Start).</summary>
@@ -1039,10 +1042,10 @@ public sealed class GateHopProcedure(int gateHandle, string? destMap) : Procedur
             var d = Dist(ctx.World.Self.Pos, (gx, gy));
             if (d >= Camp.NpcReach)
             {
-                // the client's click walk: to NpcWalkShort short of the gate, clicked when the walk ends
-                var k = Camp.NpcWalkShort / d;
-                var (px, py) = ctx.World.Self.Pos;
-                _move = ctx.Move.Order(new MoveOrder(gx + (px - gx) * k, gy + (py - gy) * k, true, 10, ActionId.None), ctx, 0);
+                // the client's click walk: to NpcWalkShort short of the gate (or round it when a wall is in the way),
+                // clicked when the walk ends
+                var (wx, wy) = Camp.WalkInSpot(ctx, gx, gy);
+                _move = ctx.Move.Order(new MoveOrder(wx, wy, true, 10, ActionId.None), ctx, 0);
                 Go("walk", ctx, 60000);
             }
             else Go("click", ctx, 0);
@@ -1078,6 +1081,8 @@ public sealed class GateHopProcedure(int gateHandle, string? destMap) : Procedur
             if (Dist(((double)sp.X, (double)sp.Y), (gx, gy)) > ClickRange)
             {
                 ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"gate: the game holds us at ({sp.X},{sp.Y}), {Dist(((double)sp.X, (double)sp.Y), (gx, gy)):0} from the gate: re-syncing to it and walking in again");
+                // a walk-in that keeps ending out of reach is a failure to report, never a loop (it ran 10 min at 1.6 Hz)
+                if (++_walkIns > MaxWalkIns) { Fail($"gate out of reach: {MaxWalkIns} walk-ins ended {Dist(((double)sp.X, (double)sp.Y), (gx, gy)):0} from it"); return; }
                 ctx.World.Self.Pos = (sp.X, sp.Y);   // our belief was wrong: walk from where the game has us
                 Go("start", ctx, 0);
                 return;
@@ -1306,6 +1311,40 @@ public static class Camp
     public const double NpcReach = 150;
     /// <summary>The client's walk toward a clicked NPC ends this far short of it (on our side).</summary>
     public const double NpcWalkShort = 99;
+    /// <summary>Path searches one walk-in spot may spend.</summary>
+    public const int WalkInSearches = 8;
+
+    /// <summary>Where to walk before clicking an NPC / gate at (nx,ny): the client's point (NpcWalkShort short of it on
+    /// our side) when we can walk there; otherwise the free spot round it (NpcWalkShort, then 60) in our part of the
+    /// nav mesh with the shortest complete path. The client's point alone failed when a wall stands between: it was
+    /// inside the wall, the path snapped it to a tile on our side 159-171 u from the gate, and NextA walked 50 u to and
+    /// fro below the RouTemDn01 -> RouTemDn02 gate for 10 min (19:41) - the reachable side was round the wall.</summary>
+    public static (double X, double Y) WalkInSpot(AgentContext ctx, double nx, double ny)
+    {
+        var (px, py) = ctx.World.Self.Pos;
+        var d = Math.Max(1, MoveController.Dist(px, py, nx, ny));
+        double cx = nx + (px - nx) * NpcWalkShort / d, cy = ny + (py - ny) * NpcWalkShort / d;
+        var mesh = ctx.Nav.Mesh(ctx.World.Map.MapName);
+        if (mesh is null) return (cx, cy);
+        var (ptx, pty) = BlockLayer.ToTile(px, py);
+        var ours = mesh.RegionAt(ptx, pty);
+        if (ours < 0) return (cx, cy);
+        var comp = mesh.Component[ours];
+        bool Ours(double x, double y) { var (tx, ty) = BlockLayer.ToTile(x, y); var r = mesh.RegionAt(tx, ty); return r >= 0 && mesh.Component[r] == comp; }
+        if (Ours(cx, cy)) return (cx, cy);
+        double bx = cx, by = cy, best = double.MaxValue; var searches = 0;
+        foreach (var rad in new[] { NpcWalkShort, 60.0 })
+            for (var k = 0; k < 16 && searches < WalkInSearches; k++)
+            {
+                var a = k * Math.PI / 8;
+                double x = nx + Math.Cos(a) * rad, y = ny + Math.Sin(a) * rad;
+                if (!Ours(x, y)) continue;
+                searches++;
+                var path = PathSearch.Find(mesh, px, py, x, y);
+                if (path.Status == PathStatus.Ready && !path.Partial && path.Length < best) { best = path.Length; bx = x; by = y; }
+            }
+        return (bx, by);
+    }
 
     /// <summary>Before a click, as the client: within <see cref="NpcReach"/> (and no walk started) true at once; farther,
     /// walk to <see cref="NpcWalkShort"/> short of the NPC and true when the walk ends (the move kept in
@@ -1331,8 +1370,8 @@ public static class Camp
             if (ctx.Move.Moving) ctx.Move.Stop(ctx);
             return true;
         }
-        var k = NpcWalkShort / d;
-        move = ctx.Move.Order(new MoveOrder(nx + (px - nx) * k, ny + (py - ny) * k, true, 10, ActionId.None), ctx, 0);
+        var (wx, wy) = WalkInSpot(ctx, nx, ny);
+        move = ctx.Move.Order(new MoveOrder(wx, wy, true, 10, ActionId.None), ctx, 0);
         if (move.Value <= 0) { fail = $"walk to npc {npcHandle} refused"; return false; }
         if (ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Info))
             ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"npc {npcHandle}: {d:0} away (over the client reach {NpcReach:0}), walking to {NpcWalkShort:0} short of it before the click");
