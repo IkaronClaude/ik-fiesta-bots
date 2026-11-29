@@ -757,8 +757,18 @@ public static class MobSight
         var vb = w.Self.RunSpeed;
         var vm = ctx.Data.Mob(w.Entities.MobId(sl)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
         if (vb <= 0 || vm <= 0) return double.MaxValue;
-        var reach = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.Reach) is { Samples: > 0 } re ? re.Value : ReachPrior;
+        var reach = Reach(ctx, w.Entities.MobId(sl));
         return CatchRadius(vm / vb, sight, reach);
+    }
+    /// <summary>How far a mob type hits from: the farther of its swing reach and its spell reach (learned), else
+    /// <see cref="ReachPrior"/>. Outrunning a caster does not take us out of its spells: NextA rode past two MasicStaffs
+    /// (swing reach 10 u) that hit it for 330 each from range, 1124 HP gone in 2.5 s (EldCem01 11:20:41-44).</summary>
+    public static double Reach(AgentContext ctx, int mobId)
+    {
+        var swing = ctx.Knowledge.Mob(mobId, MobFact.Reach) is { Samples: > 0 } re ? re.Value : -1;
+        var spell = ctx.Knowledge.Mob(mobId, MobFact.SpellReach) is { Samples: > 0 } sp ? sp.Value : -1;
+        var r = Math.Max(swing, spell);
+        return r >= 0 ? r : ReachPrior;
     }
     /// <summary>The catch radius for speed ratio k (mob over us), sight radius and reach (double.MaxValue: not outrun).</summary>
     public static double CatchRadius(double k, double sight, double reach)

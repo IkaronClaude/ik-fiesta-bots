@@ -777,6 +777,9 @@ public enum MobFact : byte
     /// <summary>Ms after our own map entry during which our casts are refused (0x0FC1 "Cannot use the skill right after
     /// logging in."): the ages of refused casts, kept under mob id -1 (a fact about us, not a mob).</summary>
     LoginRefused,
+    /// <summary>How far from us a mob's skill hit us (lower bounds): a caster mob's spell range - its melee
+    /// <see cref="Reach"/> says nothing of it (MasicStaff: reach 10 u, yet two of them hit a rider for 330 each from range).</summary>
+    SpellReach,
 }
 
 /// <summary>Host-wide learned knowledge (server-only facts estimated from the wire), persisted and shared.</summary>
