@@ -835,6 +835,28 @@ public sealed class KnowledgeStore : IKnowledgeStore
     private sealed class Acc
     {
         public double Lo = double.NaN, Hi = double.NaN, Sum; public int N, Bounds;
+        /// <summary>The latest lower-bound observations (a ring of <see cref="ObsCap"/>): Lo is the largest of them that is
+        /// not an outlier, so one bad reading does not hold the bound for good. A Zombie 'saw' NextA from 1145 u (a
+        /// chaser kept after a revive, its run starting 1604 u off) while its other sightings sat under 300 u, and every
+        /// Zombie of EldCem01 then counted as joining any pull: each one a BACK OFF, the quest given up (07:32-08:01).</summary>
+        public double[]? Obs; public int ObsN, ObsAt;
+        public const int ObsCap = 64;
+        public void AddLow(double v)
+        {
+            Obs ??= new double[ObsCap];
+            Obs[ObsAt] = v; ObsAt = (ObsAt + 1) % ObsCap; if (ObsN < ObsCap) ObsN++;
+            Lo = FencedMax(Obs, ObsN);
+        }
+        /// <summary>The largest of the first n values inside Tukey's upper fence (Q3 + 1.5 IQR); with fewer than four
+        /// there is no spread to judge by and the largest stands.</summary>
+        public static double FencedMax(double[] o, int n)
+        {
+            var s = new double[n]; Array.Copy(o, s, n); Array.Sort(s);
+            if (n < 4) return s[n - 1];
+            double q1 = s[n / 4], q3 = s[3 * n / 4], fence = q3 + 1.5 * (q3 - q1);
+            for (var i = n - 1; i >= 0; i--) if (s[i] <= fence) return s[i];
+            return s[0];
+        }
         public Estimate Get()
         {
             if (N == 0 && Bounds == 0) return Estimate.Unknown;
@@ -857,7 +879,12 @@ public sealed class KnowledgeStore : IKnowledgeStore
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         var sb = new System.Text.StringBuilder();
         foreach (var ((mob, fact), a) in _mob)
-            lock (a) sb.Append(string.Create(inv, $"{mob}\t{fact}\t{a.Lo:R}\t{a.Hi:R}\t{a.Sum:R}\t{a.N}\t{a.Bounds}\n"));
+            lock (a)
+            {
+                sb.Append(string.Create(inv, $"{mob}\t{fact}\t{a.Lo:R}\t{a.Hi:R}\t{a.Sum:R}\t{a.N}\t{a.Bounds}\t"));
+                for (var i = 0; i < a.ObsN; i++) { if (i > 0) sb.Append(';'); sb.Append(a.Obs![i].ToString("R", inv)); }
+                sb.Append('\n');
+            }
         return sb.ToString();
     }
     /// <summary>Load facts written by <see cref="ExportMobs"/> (unknown fact names and bad lines are skipped).</summary>
@@ -870,14 +897,19 @@ public sealed class KnowledgeStore : IKnowledgeStore
             if (p.Length < 7 || !int.TryParse(p[0], out var mob) || !Enum.TryParse<MobFact>(p[1], out var f)) continue;
             if (!double.TryParse(p[2], System.Globalization.NumberStyles.Float, inv, out var lo) || !double.TryParse(p[3], System.Globalization.NumberStyles.Float, inv, out var hi)
                 || !double.TryParse(p[4], System.Globalization.NumberStyles.Float, inv, out var sum) || !int.TryParse(p[5], out var n) || !int.TryParse(p[6], out var b)) continue;
-            _mob[(mob, f)] = new Acc { Lo = lo, Hi = hi, Sum = sum, N = n, Bounds = b };
+            var acc = new Acc { Lo = lo, Hi = hi, Sum = sum, N = n, Bounds = b };
+            // the lower-bound observations (older files have none: their Lo stands until new observations come in)
+            if (p.Length > 7 && p[7].Length > 0)
+                foreach (var o in p[7].Split(';'))
+                    if (double.TryParse(o, System.Globalization.NumberStyles.Float, inv, out var ov)) acc.AddLow(ov);
+            _mob[(mob, f)] = acc;
         }
     }
     /// <inheritdoc/>
     public void ObserveAtLeast(int mobId, MobFact fact, double value)
     {
         var a = _mob.GetOrAdd((mobId, fact), _ => new Acc());
-        lock (a) { a.Lo = double.IsNaN(a.Lo) ? value : Math.Max(a.Lo, value); a.Bounds++; }
+        lock (a) { a.AddLow(value); a.Bounds++; }
     }
     /// <inheritdoc/>
     public void ObserveAtMost(int mobId, MobFact fact, double value)

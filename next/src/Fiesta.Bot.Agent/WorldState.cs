@@ -160,6 +160,8 @@ public sealed class EntityTable
     internal readonly double[] X = new double[Cap], Y = new double[Cap];
     internal readonly double[] ToX = new double[Cap], ToY = new double[Cap], Spd = new double[Cap];
     internal readonly long[] MoveAt = new long[Cap];
+    /// <summary>The entity's last leg was a run (a chase or a run home), not a walk or a stop.</summary>
+    internal readonly bool[] Ran = new bool[Cap];
     internal readonly double[] FaceX = new double[Cap], FaceY = new double[Cap];
     internal readonly bool[] HasFace = new bool[Cap];
     internal readonly int[] TargetH = new int[Cap];
@@ -285,7 +287,7 @@ public sealed class EntityTable
             HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1;
             LastSwingAt[s] = -1; HitDist[s] = -1; AbN[s] = 0;
         }
-        Kinds[s] = kind; Mob[s] = mob; X[s] = x; Y[s] = y; ToX[s] = x; ToY[s] = y; Spd[s] = 0; MoveAt[s] = now;
+        Kinds[s] = kind; Mob[s] = mob; X[s] = x; Y[s] = y; ToX[s] = x; ToY[s] = y; Spd[s] = 0; MoveAt[s] = now; Ran[s] = false;
         return s;
     }
 
@@ -300,14 +302,15 @@ public sealed class EntityTable
         Name[s] = null;
     }
 
-    internal void Move(int slot, double fx, double fy, double tx, double ty, double speed, long now)
+    internal void Move(int slot, double fx, double fy, double tx, double ty, double speed, long now, bool run = false)
     {
+        Ran[slot] = run;
         X[slot] = fx; Y[slot] = fy; ToX[slot] = tx; ToY[slot] = ty; Spd[slot] = speed; MoveAt[slot] = now;
         double dx = tx - fx, dy = ty - fy; var d = Math.Sqrt(dx * dx + dy * dy);
         if (d > 1e-6) { FaceX[slot] = dx / d; FaceY[slot] = dy / d; HasFace[slot] = true; }
     }
 
-    internal void Stop(int slot, double x, double y, long now) { X[slot] = x; Y[slot] = y; ToX[slot] = x; ToY[slot] = y; Spd[slot] = 0; MoveAt[slot] = now; }
+    internal void Stop(int slot, double x, double y, long now) { X[slot] = x; Y[slot] = y; ToX[slot] = x; ToY[slot] = y; Spd[slot] = 0; MoveAt[slot] = now; Ran[slot] = false; }
 
     /// <summary>Remove everything (map change).</summary>
     public void Clear() { while (LiveN > 0) Remove(Handle[Live[LiveN - 1]]); }
@@ -761,6 +764,9 @@ public sealed class WorldState
     public int NewChaser { get; private set; } = -1;
     /// <summary>That mob's distance from us where its chase leg started.</summary>
     public double NewChaserDist { get; private set; }
+    /// <summary>The new chaser's leg before this one was a run already: it was chasing (us before a death or a revive,
+    /// someone else) or running home - its run is no first sight of us.</summary>
+    public bool NewChaserRan { get; private set; }
     /// <summary>Bag and equipment.</summary>
     public Inventory Bag { get; } = new();
     /// <summary>Skills.</summary>
@@ -885,12 +891,13 @@ public sealed class WorldState
                         if (!wasOnUs)
                         {
                             NewChaser = e.Handle;
+                            NewChaserRan = Entities.Ran[s];
                             NewChaserDist = Math.Sqrt((e.A - Self.Pos.X) * (e.A - Self.Pos.X) + (e.B - Self.Pos.Y) * (e.B - Self.Pos.Y));
                             ev.Raise(EventKind.AggroGained, e.Handle);
                         }
                     }
                 }
-                Entities.Move(s, e.A, e.B, e.X, e.Y, e.C > 0 ? e.C : 100, now);
+                Entities.Move(s, e.A, e.B, e.X, e.Y, e.C > 0 ? e.C : 100, now, e.Handle2 == 1);
                 Grid.Update(s, e.A, e.B);
                 break;
             }
