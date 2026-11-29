@@ -509,6 +509,9 @@ public abstract class ProcedureBase : IProcedure
     public ProcedureStatus Status { get; protected set; }
     /// <inheritdoc/>
     public string? FailReason { get; protected set; }
+    /// <summary>The procedure ended because another layer took what it needed (its walk was cancelled: a fight, the mount,
+    /// a rest), not because the game refused it - a caller counting failures does not count this one.</summary>
+    public bool Interrupted { get; protected set; }
     /// <inheritdoc/>
     public long StepSince { get; private set; }
     /// <inheritdoc/>
@@ -946,7 +949,7 @@ public sealed class PortalHopProcedure(int portalIndex, double spotX, double spo
                 if (Step == "walkSpot" && FindPortal(ctx) >= 0 && r.Pending) { ctx.Move.Stop(ctx, resolveCancelled: true); Go("start", ctx, 0); return; }
                 if (r.Id != 0 && !r.Pending)
                 {
-                    if (r.State != ActionState.Acked) { Fail($"could not reach the portal: {r.State} {ErrorCodes.Describe(r.Code)}"); return; }
+                    if (r.State != ActionState.Acked) { Interrupted = r.State == ActionState.Cancelled; Fail($"could not reach the portal: {r.State} {ErrorCodes.Describe(r.Code)}"); return; }
                     if (Step == "walkSpot" && FindPortal(ctx) < 0) { Missing = true; Fail($"no portal stands at ({spotX:0},{spotY:0}) on {ctx.World.Map.MapName}"); return; }
                     Go(Step == "walk" ? "click" : "start", ctx, 0);
                 }
@@ -1063,7 +1066,7 @@ public sealed class GateHopProcedure(int gateHandle, string? destMap) : Procedur
             if (r.Id != 0 && !r.Pending)
             {
                 if (r.State == ActionState.Acked) Go("click", ctx, 0);
-                else Fail($"could not reach the gate: {r.State} {ErrorCodes.Describe(r.Code)}");
+                else { Interrupted = r.State == ActionState.Cancelled; Fail($"could not reach the gate: {r.State} {ErrorCodes.Describe(r.Code)}"); }
             }
             else if (Expired(ctx)) Fail("walk to gate timed out");
             return;
