@@ -1077,11 +1077,32 @@ public sealed class AggroLearner : ILearner
     }
 }
 
-/// <summary>Chase distance: not learned yet (needs the turn-back moment; open item).</summary>
+/// <summary>Chase distance: a mob chasing us that starts a leg heading away from us and back toward where it was first
+/// seen has given up the chase; how far it got from where the chase began is a sample of its chase distance (Note
+/// 'LEASH: ...'). A faster rider sheds a chaser only by staying ahead until that distance runs out: NextM fled mounted
+/// from spot to spot inside RouVal02's Marlone camp, each stop let the chasers catch up, and died under 9 (09:20:45-09:21:04).</summary>
 public sealed class LeashLearner : ILearner
 {
     /// <inheritdoc/>
-    public void Observe(in InboundEvent evt, AgentContext ctx) { }
+    public void Observe(in InboundEvent e, AgentContext ctx)
+    {
+        if (e.Kind != InboundKind.EntityMoved) return;
+        var w = ctx.World; var en = w.Entities;
+        var s = en.SlotOf(e.Handle);
+        if (s < 0 || en.MobId(s) < 0 || en.IsDead(s) || en.ChaseFromX[s] < 0 || w.Self.Dead) return;
+        var (px, py) = w.Self.Pos;
+        double lx = e.X - e.A, ly = e.Y - e.B;
+        // heading away from us ...
+        if (lx * (px - e.A) + ly * (py - e.B) >= 0) return;
+        // ... and toward where it was first seen
+        var (hx, hy) = en.SpawnPos(s);
+        if (MoveController.Dist(e.X, e.Y, hx, hy) >= MoveController.Dist(e.A, e.B, hx, hy)) return;
+        var chased = MoveController.Dist(en.ChaseFromX[s], en.ChaseFromY[s], e.A, e.B);
+        en.ChaseFromX[s] = -1; en.ChaseFromY[s] = -1;
+        var mob = en.MobId(s);
+        ctx.Knowledge.Sample(mob, MobFact.ChaseDistance, chased);
+        ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"LEASH: {en.NameOf(s) ?? "?"} ({e.Handle}) turned back after chasing {chased:0} u (its chase distance now {ctx.Knowledge.Mob(mob, MobFact.ChaseDistance).Value:0} u over {ctx.Knowledge.Mob(mob, MobFact.ChaseDistance).Samples})");
+    }
 }
 
 /// <summary>Mob reach and swing interval are sampled in WorldState's damage handling (same events, no second pass).</summary>

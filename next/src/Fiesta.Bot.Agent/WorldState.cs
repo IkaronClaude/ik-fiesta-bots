@@ -173,6 +173,8 @@ public sealed class EntityTable
     /// switched target) sends nothing, so its last target would otherwise count forever while it stays in view.</summary>
     public const long AggroWindowMs = 10000;
     internal readonly double[] HitPosX = new double[Cap], HitPosY = new double[Cap], SpawnX = new double[Cap], SpawnY = new double[Cap];
+    /// <summary>Where the entity was when its chase of us began (its first run leg at us, or its first hit), -1 none.</summary>
+    internal readonly double[] ChaseFromX = new double[Cap], ChaseFromY = new double[Cap];
     internal readonly bool[] Dead = new bool[Cap];
     internal readonly long[] DamageByUs = new long[Cap];
     internal readonly long[] FirstHitByUsAt = new long[Cap];
@@ -271,6 +273,8 @@ public sealed class EntityTable
     public long LastHitUsAt(int slot) => HitUsAt[slot];
     /// <summary>Where it was last damaged (leash origin), null never.</summary>
     public (double X, double Y)? LastHitPos(int slot) => DamagedAt[slot] >= 0 ? (HitPosX[slot], HitPosY[slot]) : null;
+    /// <summary>Where its chase of us began (its first run leg at us, or its first hit), null when not chasing.</summary>
+    public (double X, double Y)? ChaseFrom(int slot) => ChaseFromX[slot] >= 0 ? (ChaseFromX[slot], ChaseFromY[slot]) : null;
     /// <summary>When it appeared through its spawn in our view (ms), -1 when it came into view already spawned.</summary>
     public long SpawnedAt(int slot) => SpawnAt[slot];
     /// <summary>First position seen.</summary>
@@ -286,7 +290,7 @@ public sealed class EntityTable
             _slotOf[handle] = (short)s;
             _livePos[s] = LiveN; Live[LiveN++] = s;
             Handle[s] = handle; HpV[s] = -1; MaxHpV[s] = -1; Lvl[s] = -1; TargetH[s] = -1; TargetAt[s] = -1; HitUsAt[s] = -1; DamagedAt[s] = -1;
-            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1;
+            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
             LastSwingAt[s] = -1; SwingStartAt[s] = -1; HitDist[s] = -1; AbN[s] = 0;
         }
         Kinds[s] = kind; Mob[s] = mob; X[s] = x; Y[s] = y; ToX[s] = x; ToY[s] = y; Spd[s] = 0; MoveAt[s] = now; Ran[s] = false;
@@ -893,6 +897,7 @@ public sealed class WorldState
                         if (!wasOnUs)
                         {
                             NewChaser = e.Handle;
+                            if (Entities.ChaseFromX[s] < 0) { Entities.ChaseFromX[s] = e.A; Entities.ChaseFromY[s] = e.B; }
                             NewChaserRan = Entities.Ran[s];
                             NewChaserDist = Math.Sqrt((e.A - Self.Pos.X) * (e.A - Self.Pos.X) + (e.B - Self.Pos.Y) * (e.B - Self.Pos.Y));
                             ev.Raise(EventKind.AggroGained, e.Handle);
@@ -1061,6 +1066,7 @@ public sealed class WorldState
                             kk.Sample(Entities.Mob[s], MobFact.HitAvg, dmg);
                             if (e.Kind == InboundKind.Damage) kk.ObserveAtLeast(Entities.Mob[s], MobFact.Reach, Math.Max(0, d - GameRules.PlayerBody));
                         }
+                        if (first && Entities.ChaseFromX[s] < 0) { Entities.ChaseFromX[s] = mx; Entities.ChaseFromY[s] = my; }
                         if (first) ev.Raise(EventKind.AggroGained, e.Handle);
                     }
                     ev.Raise(EventKind.Damaged, e.Handle, dmg);
