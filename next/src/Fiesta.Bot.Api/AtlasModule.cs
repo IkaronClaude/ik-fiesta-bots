@@ -183,6 +183,15 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     }
     private readonly Dictionary<(int, int), ((string Map, double X, double Y, int NpcId) Spot, long At)> _svc = new();
 
+    /// <summary>Is an NPC with a role in the mask known on the map we stand on (no trip to reach it; no route priced)?</summary>
+    [LuaFn]
+    public bool ServiceOnThisMap(int roleMask)
+    {
+        // stones.need asked serviceSpot for "on this map?" and paid its route pricing (8.8 ms, NextM 20:33) in a 2 ms
+        // condition each time its 10 s answer ran out: the steady overruns at stones.planned/need, 19:40-20:20
+        return !Ctx.Refused(W.Map.MapId) && Ctx.Knowledge.KnownNpc(roleMask, W.Map.MapId) is not null;
+    }
+
     /// <summary>Is an NPC with a role in the mask known on a map we can reach (no route priced: whether to go at all, not
     /// where - <c>serviceSpot</c> prices the few nearest when the trip is made)?</summary>
     [LuaFn]

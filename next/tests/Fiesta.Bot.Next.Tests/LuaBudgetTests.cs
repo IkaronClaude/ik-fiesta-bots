@@ -91,3 +91,23 @@ return M
         Assert.True(e.HeapBytes < 200L << 20, $"heap {e.HeapBytes >> 20} MB: the steps keep up");
     }
 }
+
+/// <summary>"Is the healer on this map?" is a lookup, not a route search: stones.need asked serviceSpot and paid its
+/// route pricing (8.8 ms) inside a 2 ms condition each time its 10 s answer ran out (NextM 20:33).</summary>
+public class ServiceOnThisMapTests
+{
+    [Fact]
+    public void A_service_npc_on_our_map_is_found_without_a_route_and_one_elsewhere_is_not()
+    {
+        using var t = new TestBot();
+        t.Tick(5);
+        var atlas = new Fiesta.Bot.Api.AtlasModule(t.Ctx);
+        var here = t.Ctx.World.Map.MapId;
+        Assert.False(atlas.ServiceOnThisMap(4));
+        t.Ctx.Knowledge.LearnNpcRole(77, 4, here + 1, 100, 100);
+        Assert.False(atlas.ServiceOnThisMap(4));
+        t.Ctx.Knowledge.LearnNpcRole(78, 4 | 8, here, 100, 100);
+        Assert.True(atlas.ServiceOnThisMap(4));
+        Assert.False(atlas.ServiceOnThisMap(16));
+    }
+}
