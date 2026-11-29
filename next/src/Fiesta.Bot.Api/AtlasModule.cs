@@ -182,6 +182,19 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         return spot;
     }
     private readonly Dictionary<(int, int), ((string Map, double X, double Y, int NpcId) Spot, long At)> _svc = new();
+
+    /// <summary>Is an NPC with a role in the mask known on a map we can reach (no route priced: whether to go at all, not
+    /// where - <c>serviceSpot</c> prices the few nearest when the trip is made)?</summary>
+    [LuaFn]
+    public bool ServiceKnown(int roleMask)
+    {
+        // the upkeep asked serviceSpot of five roles in one condition: when their 10 s answers ran out together the call
+        // priced ~20 routes and ran over its 2 ms (NextM, 'services.wantDiscover', every minute 18:37-19:06)
+        if (Ctx.Knowledge is not Fiesta.Bot.Services.KnowledgeStore ks) return false;
+        foreach (var (_, mask, map, x, y) in ks.KnownNpcs())
+            if ((mask & roleMask) != 0 && !Ctx.Refused(map) && !double.IsPositiveInfinity(CostTo(map, x, y))) return true;
+        return false;
+    }
     /// <summary>How many of the nearest service NPCs (by map hops) are priced by their full route (bot behaviour: one
     /// route search each, every 10 s at most).</summary>
     public const int ServiceCandidates = 4;
