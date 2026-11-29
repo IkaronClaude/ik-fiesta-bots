@@ -1050,6 +1050,9 @@ public sealed class AggroLearner : ILearner
         // anywhere, and a pack mate answering an assist while we fight runs from its family's call - neither is its sight
         // (a MasicStaff 'detected' us from 1175 u after a revive, and its circle covered half of RouTemDn02)
         if (w.NewChaser != e.Handle || w.Self.InCombat(ctx.Now)) return;
+        // ... and not a mob that was running already (chasing, or running home): a Zombie kept chasing NextA after its
+        // revive and 'saw' it from 1604 u (EldCem01 06:19)
+        if (w.NewChaserRan) return;
         var s = w.Entities.SlotOf(e.Handle);
         if (s < 0 || w.Entities.MobId(s) < 0 || w.Entities.LastHitUsAt(s) >= 0 || w.Entities.DamageByUs[s] > 0) return;
         var (px, py) = w.Self.Pos;
