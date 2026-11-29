@@ -55,6 +55,9 @@ public sealed class SelfState
     public bool MoneyKnown { get; internal set; }
     /// <summary>Run speed (units/s).</summary>
     public double RunSpeed { get; internal set; } = 120;
+    /// <summary>Run speed on foot (units/s): the last self speed seen while not riding. A fight dismounts, so how fast we
+    /// close on a mob is this, not the mount's.</summary>
+    public double FootRunSpeed { get; internal set; } = 120;
     /// <summary>Walk speed (units/s).</summary>
     public double WalkSpeed { get; internal set; } = 33;
     /// <summary>Mounted.</summary>
@@ -1024,6 +1027,7 @@ public sealed class WorldState
                 // the self speed packet carries raw values; 127 raw = 120 u/s (measured on a capture)
                 if (e.B > 0) Self.RunSpeed = e.B * 120.0 / 127.0;
                 if (e.A > 0) Self.WalkSpeed = e.A * 120.0 / 127.0;
+                if (e.B > 0 && !Self.Mounted) Self.FootRunSpeed = Self.RunSpeed;
                 break;
             case InboundKind.SelfAbstate:
                 // ours (no handle on the wire, or our own) or an entity in view (allies and enemies alike)

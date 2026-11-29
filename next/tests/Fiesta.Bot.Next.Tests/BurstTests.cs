@@ -96,6 +96,23 @@ public class BurstTests
     }
 
     [Fact]
+    public void A_mounted_bot_walks_in_at_its_foot_speed()
+    {
+        using var t = Fight(mobHp: 35, attackers: []);
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5700, y: 5000);   // 600+ u off
+        t.Ev(InboundKind.EntityHp, h: 2000, a: 35, b: 500);
+        t.Tick();
+        var foot = Burst.Decide(t.Ctx, 2000, swings: false).TtkS;
+        t.Ev(InboundKind.Mount, h: 9000, a: 1);
+        t.Ev(InboundKind.MountSpeed, h: 9000, a: 38, b: 355);
+        t.Tick();
+        Assert.True(t.Ctx.World.Self.RunSpeed > 300);
+        var mounted = Burst.Decide(t.Ctx, 2000, swings: false).TtkS;
+        Assert.True(foot > 2, $"on foot {foot}");
+        Assert.Equal(foot, mounted, 1);
+    }
+
+    [Fact]
     public void A_rare_big_hit_does_not_price_every_hit()
     {
         // NextA vs MasicStaff (13:19): mean 300, highest 700, a hit every 2.3 s against ~1000 HP read 'ttd 1.7 s' with
