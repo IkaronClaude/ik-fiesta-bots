@@ -1228,9 +1228,18 @@ public sealed class ProcedureRunner
     public ActionId Start(IProcedure procedure, ActionKind kind, byte layer, AgentContext ctx, int timeoutMs = -1)
     {
         var res = ActionCatalog.Get(kind)?.Resource ?? Resource.None;
+        // one procedure per resource: a lower layer's (a larger index) gives way to a higher one, as its plain actions do -
+        // a flee's gate hop was refused 'busy' behind the quest layer's trip and NextA died running instead (CemDn01 04:04)
         foreach (var p in _active)
-            if (p.Status == ProcedureStatus.Running && (ActionCatalog.Get(ctx.Actions.Get(p.Action).Kind)?.Resource ?? Resource.None) == res && res != Resource.None)
-                return ctx.Actions.Refuse(kind, layer, LocalRefusal.Busy);
+        {
+            if (p.Status != ProcedureStatus.Running || res == Resource.None) continue;
+            var held = ctx.Actions.Get(p.Action);
+            if ((ActionCatalog.Get(held.Kind)?.Resource ?? Resource.None) != res) continue;
+            if (held.Layer <= layer) return ctx.Actions.Refuse(kind, layer, LocalRefusal.Busy);
+            ctx.Log.Text(LogCategory.Core, LogLevel.Info, $"procedure {p.Kind} (layer {held.Layer}) gives way to {kind} (layer {layer})");
+            p.Cancel();
+        }
+        Settle(ctx);
         var id = ctx.Actions.Begin(kind, layer, 0, 0, timeoutMs);
         if (id.Value < 0) return id;
         procedure.Action = id;
