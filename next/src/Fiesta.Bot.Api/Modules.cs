@@ -756,6 +756,9 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public bool Cancel(int a) => Ctx.Actions.Cancel(new ActionId(a));
     /// <summary>Newest pending action of a kind (act.CAST ...), -1 none.</summary>
     [LuaFn] public int Pending(int kind) => Ctx.Actions.Pending((ActionKind)kind).Value;
+    /// <summary>Are the legs ours to use - no higher layer holds Movement now (a fight, a rest, a shop visit)? An action
+    /// needing them is refused as preempted otherwise.</summary>
+    [LuaFn] public bool LegsFree() => !Ctx.Actions.Preempted(CallingLayer, Resource.Movement);
     /// <summary>Why the last call returned -1.</summary>
     [LuaFn] public int LastRejection() => (int)Ctx.Actions.LastRejection;
 }
