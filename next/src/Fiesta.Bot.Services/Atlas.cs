@@ -329,10 +329,46 @@ public sealed class WorldAtlas
     /// <summary>Route from a spot to a map (and a spot on it when x/y are given): Dijkstra over the gate graph. Null
     /// when the maps are not connected; an empty hop list when already on the map.</summary>
     /// <param name="level">Our level: town portals to a destination above it are not used.</param>
+    /// <param name="hazard">A soft danger: a walk inside a map costs, on top of its length, the stretch through each spawn
+    /// area times that area's hazard (<see cref="SegmentHazard"/>) - mobs above our level make a road longer than it is, so a portal to the town and a
+    /// longer clean walk beat a short walk through them (NextA took the portal to Sand Hill and walked past lv 34-39
+    /// wolves and HobBs to Moonlight Tomb instead of Eld > Moonlight Tomb, 4 deaths in an hour).</param>
     public WorldRoute? Route(int fromMap, double fx, double fy, int toMap, double tx = double.NaN, double ty = double.NaN, Func<int, bool>? avoid = null,
-        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel)
+        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null)
     {
-        lock (_gate) return RouteLocked(fromMap, fx, fy, toMap, tx, ty, avoid, dangerous, level);
+        lock (_gate) return RouteLocked(fromMap, fx, fy, toMap, tx, ty, avoid, dangerous, level, hazard);
+    }
+
+    /// <summary>The extra cost of a straight walk: for each spawn area it passes, the stretch inside the area (its radius plus
+    /// margin) times the area's hazard - only the part of the road through the mobs, not the whole leg, so a long leg that
+    /// grazes one stronger spawn is not priced as if all of it ran through them. Areas sharing a centre and size (several
+    /// mob types of one spawn) count once, at the highest hazard.</summary>
+    public double SegmentHazard(int mapId, double ax, double ay, double bx, double by, Func<SpawnArea, double> hazard, double margin = 300)
+    {
+        double dx = bx - ax, dy = by - ay, len = Math.Sqrt(dx * dx + dy * dy);
+        if (len <= 0) return 0;
+        Dictionary<(int, int, int), double>? seen = null;
+        foreach (var a in SpawnsOn(mapId))
+        {
+            var h = hazard(a);
+            if (h <= 0) continue;
+            var r = Math.Max(a.HalfW, a.HalfH) + margin;
+            // the chord of the circle on the segment
+            double fx = ax - a.X, fy = ay - a.Y;
+            double b = (fx * dx + fy * dy) / len, c = fx * fx + fy * fy - r * r, disc = b * b - c;
+            if (disc <= 0) continue;
+            var sq = Math.Sqrt(disc);
+            double t0 = Math.Clamp(-b - sq, 0, len), t1 = Math.Clamp(-b + sq, 0, len);
+            if (t1 <= t0) continue;
+            var key = ((int)a.X, (int)a.Y, (int)r);
+            seen ??= new();
+            var cost = (t1 - t0) * h;
+            if (!seen.TryGetValue(key, out var old) || cost > old) seen[key] = cost;
+        }
+        if (seen is null) return 0;
+        double sum = 0;
+        foreach (var v in seen.Values) sum += v;
+        return sum;
     }
 
     /// <summary>Does the straight walk between two points of a map pass through (within margin of) a spawn area the
@@ -363,7 +399,7 @@ public sealed class WorldAtlas
     private readonly Dictionary<int, int> _easiest = new();
 
     private WorldRoute? RouteLocked(int fromMap, double fx, double fy, int toMap, double tx, double ty, Func<int, bool>? avoid = null,
-        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel)
+        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null)
     {
         if (fromMap == toMap) return new WorldRoute([], double.IsNaN(tx) ? 0 : Dist(fx, fy, tx, ty));
         if (!_nodesByMap.TryGetValue(fromMap, out var starts) || !_nodesByMap.ContainsKey(toMap)) return null;
@@ -393,6 +429,8 @@ public sealed class WorldAtlas
                 if (dangerous is not null && vm == _nodes[u].Map && vm != fromMap
                     && SegmentHitsDanger(vm, _nodes[u].X, _nodes[u].Y, _nodes[v].X, _nodes[v].Y, dangerous)) continue;
                 var nd = du + c;
+                if (hazard is not null && vm == _nodes[u].Map)
+                    nd = du + c + SegmentHazard(vm, _nodes[u].X, _nodes[u].Y, _nodes[v].X, _nodes[v].Y, hazard);
                 if (nd < dist[v]) { dist[v] = nd; prev[v] = u; pq.Enqueue(v, nd); }
             }
         }
