@@ -34,6 +34,32 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         return MarkCost * w;
     }
 
+    /// <summary>What a trip from here to a spot would cost, priced as the trip itself prices its route (the walk, the
+    /// stretches through stronger mobs' spawns, our danger marks; maps refused to us are no way through). Infinity when
+    /// no route is known. A choice between destinations (which healer) by map hops alone sent NextM from the Moonlight
+    /// Tomb revive point through lv 32-37 spawns to the Graveyard's healer and back, 12 deaths in 10 min (13:12-13:23),
+    /// with Elderine's healer one gate away on the safe side.</summary>
+    public static double RouteCost(AgentContext ctx, int toMap, double x, double y)
+    {
+        var w = ctx.World;
+        var (px, py) = w.Self.Pos;
+        if (ctx.Refused(toMap)) return double.PositiveInfinity;
+        var (avoid, hazard, marks) = Pricing(ctx);
+        var route = ctx.Atlas.Route(w.Map.MapId, px, py, toMap, x, y, avoid, null, w.Self.Level, hazard, marks);
+        return route?.Cost ?? double.PositiveInfinity;
+    }
+
+    // how a route is priced for this bot now (shared by the trip and the cost of a trip)
+    private static (Func<int, bool> Avoid, Func<SpawnArea, double> Hazard, Func<DangerMark, double> Marks) Pricing(AgentContext ctx)
+    {
+        var w = ctx.World;
+        var lv = w.Self.Level; var maxHp = w.Self.MaxHp; var speed = w.Self.RunSpeed;
+        return (m => ctx.Refused(m),
+            a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi && mi.Level > lv
+                ? RouteAboveCost * (mi.Level - lv) * (mi.Level - lv) : 0,
+            m => MarkWeight(m, lv, maxHp, speed));
+    }
+
     /// <summary>Target map name.</summary>
     public string TargetMap { get; } = targetMap;
     /// <inheritdoc/>
@@ -80,15 +106,11 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         if (++_replans > 40) { Fail("too many re-plans"); return; }
         // maps whose easiest hostile mob is above maxMobLevel are routed around (crossing them is how bots died)
         // (and maps our level may not enter: their level limit is in the client data)
-        Func<int, bool>? avoid = m => ctx.Refused(m);
         // the walk avoids the spawn areas of hostile mobs above maxMobLevel that lie on it
         Func<SpawnArea, bool>? danger = maxMobLevel == int.MaxValue ? null : a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi && mi.Level > maxMobLevel;
         if (ctx.Refused(target.Id)) { Fail($"{TargetMap} is avoided"); return; }
-        var lv = w.Self.Level;
-        Func<SpawnArea, double> hazard = a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi && mi.Level > lv
-            ? RouteAboveCost * (mi.Level - lv) * (mi.Level - lv) : 0;
-        var maxHp = w.Self.MaxHp; var speed = w.Self.RunSpeed;
-        var route = ctx.Atlas.Route(w.Map.MapId, px, py, target.Id, x, y, avoid, danger, lv, hazard, m => MarkWeight(m, lv, maxHp, speed));
+        var (avoid, hazard, marks) = Pricing(ctx);
+        var route = ctx.Atlas.Route(w.Map.MapId, px, py, target.Id, x, y, avoid, danger, w.Self.Level, hazard, marks);
         if (route is null || route.Hops.Count == 0)
         {
             // no known link from this map: walk to the nearest gate exit we have not explored, to learn where it leads

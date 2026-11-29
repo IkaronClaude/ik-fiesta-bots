@@ -182,16 +182,35 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         return spot;
     }
     private readonly Dictionary<(int, int), ((string Map, double X, double Y, int NpcId) Spot, long At)> _svc = new();
+    /// <summary>How many of the nearest service NPCs (by map hops) are priced by their full route (bot behaviour: one
+    /// route search each, every 10 s at most).</summary>
+    public const int ServiceCandidates = 4;
 
     private (string Map, double X, double Y, int NpcId) ServiceSpotScan(int roleMask)
     {
         if (Ctx.Knowledge is not Fiesta.Bot.Services.KnowledgeStore ks) return ("", -1, -1, -1);
-        (int Map, double X, double Y, int Id)? best = null; var bc = double.PositiveInfinity;
+        // the few nearest by map hops, then priced as the trip will be (the walk from where we stand, the stronger spawns
+        // and the danger marks on the way): hops alone sent NextM through lv 32-37 spawns to a healer one gate further
+        // than a safe one (see TravelProcedure.RouteCost)
+        Span<(double C, int Map, double X, double Y, int Id)> near = stackalloc (double, int, double, double, int)[ServiceCandidates];
+        var nn = 0;
         foreach (var (id, mask, map, x, y) in ks.KnownNpcs())
         {
             if ((mask & roleMask) == 0 || Ctx.Refused(map)) continue;
             var c = CostTo(map, x, y);
-            if (c < bc) { bc = c; best = (map, x, y, id); }
+            if (double.IsPositiveInfinity(c)) continue;
+            int at;
+            if (nn < near.Length) at = nn++;
+            else if (c < near[^1].C) at = near.Length - 1;
+            else continue;
+            near[at] = (c, map, x, y, id);
+            for (var i = at; i > 0 && near[i].C < near[i - 1].C; i--) (near[i], near[i - 1]) = (near[i - 1], near[i]);
+        }
+        (int Map, double X, double Y, int Id)? best = null; var bc = double.PositiveInfinity;
+        for (var i = 0; i < nn; i++)
+        {
+            var c = Fiesta.Bot.Agent.TravelProcedure.RouteCost(Ctx, near[i].Map, near[i].X, near[i].Y);
+            if (c < bc) { bc = c; best = (near[i].Map, near[i].X, near[i].Y, near[i].Id); }
         }
         return best is { } b ? (MapName(b.Map), b.X, b.Y, b.Id) : ("", -1, -1, -1);
     }

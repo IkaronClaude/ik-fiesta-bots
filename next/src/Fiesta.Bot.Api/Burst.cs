@@ -11,8 +11,9 @@ namespace Fiesta.Bot.Api;
 ///     between our casts), plus auto-attack swings for a melee fighter - until the damage reaches the mob's HP (wire);
 ///   * time to die: our HP (and a soul stone if one is ready) against the incoming damage of everything on us and the
 ///     target, per attacker from its measured hit and attack interval;
-///   * both on the pessimistic side of their measured spread (our damage minus <see cref="ConfidenceSd"/> sd, their hits
-///     plus it; the highest seen until their spread is known), so the margin comes from the spread, not a constant. Commit when time to kill is shorter.
+///   * both on the pessimistic side of their measured spread (our damage minus <see cref="ConfidenceSd"/> sd; their total
+///     damage plus ConfidenceSd sd of that total, which grows with the square root of the hits, not with each hit), so
+///     the margin comes from the spread, not a constant. Commit when time to kill is shorter.
 /// Damage per skill is measured (CombatStats); a skill never measured takes its data estimate scaled by how the measured
 /// skills compare with theirs.</summary>
 public static class Burst
@@ -150,12 +151,14 @@ public static class Burst
     // a skill's own damage from data (the prior before it is measured)
     private static double Estimate(IClientData d, int id) => d.Skill(id) is { } s ? (s.MinWc + s.MaxWc + s.MinMa + s.MaxMa) / 2.0 : 0;
 
-    /// <summary>Seconds until our HP is gone under everything on us and the target, at their highest seen hits and their
-    /// measured attack intervals, a ready soul stone included; attackers with no measured hit are counted as unknown.</summary>
+    /// <summary>Seconds until our HP is gone under everything on us and the target, a ready soul stone included: the time t
+    /// at which their damage, at their measured mean hits and attack intervals, plus <see cref="ConfidenceSd"/> standard
+    /// deviations of that sum reaches our HP - a t + b sqrt(t) = hp with a the mean damage per second and b the spread of
+    /// one second's damage. Attackers with no measured hit are counted as unknown (and as the strongest measured one).</summary>
     public static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot)
     {
         var w = ctx.World; var f = w.Fight;
-        double dps = 0, strongest = 0; var unknown = 0;
+        double dps = 0, dvar = 0, strongest = 0, strongestVar = 0; var unknown = 0;
         var s = ctx.Scratch(1024); var (x, y) = w.Self.Pos;
         var n = w.Grid.Query(x, y, 2500, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
         for (var i = 0; i <= n; i++)
@@ -180,21 +183,33 @@ public static class Burst
             if (!onUs) continue;
             var hit = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.HitAvg);
             if (hit.Samples == 0 || iv.Samples == 0) { unknown++; continue; }
-            // the pessimistic side of its measured spread, as our own damage is (mean + ConfidenceSd sd); the single
-            // highest hit ever seen (a crit: MasicStaff 700 against a mean of 300) made every pull a BACK OFF - NextA at
-            // 966 HP had 'ttd 1.3 s' against one MasicStaff and fled on foot from a mob as fast as it that kept casting,
-            // NextM 'ttd 2.2 s' at full HP against one PigBat (12:04, 09:58). Before the spread is known: the highest.
-            var worst = hit.Sd >= 0 ? hit.Value + ConfidenceSd * hit.Sd : hit.Samples > 1 ? Math.Max(hit.Value, hit.High) : hit.Value;
-            var one = worst / Math.Max(1e-3, iv.Value / 1000.0);
-            dps += one;
-            if (one > strongest) strongest = one;
+            // its mean hit and that hit's spread; the margin is taken on the SUM of the hits, as a fight is lost to the total:
+            // every hit at its worst (the highest ever seen, a crit: MasicStaff 700 against a mean of 300) made every pull a
+            // BACK OFF - NextA at 966 HP had 'ttd 1.7 s' against one MasicStaff that then needed 12 s to kill it as it fled
+            // on foot (13:19:29-41), NextM 'ttd 2.2 s' at full HP against one PigBat (09:58). Before the spread is kept, the
+            // gap to the highest seen stands in for it.
+            var sd = hit.Sd >= 0 ? hit.Sd : hit.Samples > 1 ? Math.Max(0, hit.High - hit.Value) : 0;
+            var rate = 1 / Math.Max(1e-3, iv.Value / 1000.0);
+            dps += hit.Value * rate;
+            dvar += sd * sd * rate;
+            if (hit.Value * rate > strongest) { strongest = hit.Value * rate; strongestVar = sd * sd * rate; }
         }
         // an attacker not measured yet hits like the strongest measured one in this fight, not for nothing (NextM COMMITs
         // on a Marlone pack with '4 attacker(s) not measured yet' and died, 01:23); still counted as unknown
-        dps += unknown * strongest;
+        dps += unknown * strongest; dvar += unknown * strongestVar;
         double hp = w.Self.Hp;
         var stoneReady = w.Self.HpStones > 0 && f.StoneHeal.N > 0 && (f.LastStoneAt < 0 || f.StoneGap < 0 || ctx.Now - f.LastStoneAt >= f.StoneGap);
         if (stoneReady) hp += Math.Max(0, f.StoneHeal.Mean - ConfidenceSd * f.StoneHeal.Sd);
-        return (dps > 0 ? hp / dps : double.PositiveInfinity, unknown);
+        return (DamageReaches(hp, dps, ConfidenceSd * Math.Sqrt(dvar)), unknown);
+    }
+
+    /// <summary>The time t at which damage of mean a per second, with b the spread of one second's damage, reaches hp:
+    /// a t + b sqrt(t) = hp (infinity when nothing hits).</summary>
+    public static double DamageReaches(double hp, double a, double b)
+    {
+        if (a <= 0) return b > 0 ? (hp / b) * (hp / b) : double.PositiveInfinity;
+        if (hp <= 0) return 0;
+        var r = (-b + Math.Sqrt(b * b + 4 * a * hp)) / (2 * a);
+        return r * r;
     }
 }
