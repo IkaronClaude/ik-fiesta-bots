@@ -106,6 +106,8 @@ public sealed class HostServices : IAsyncDisposable
         if (File.Exists(kn)) Knowledge.ImportNpcs(File.ReadAllText(kn));
         var ks = Path.Combine(DataDir, "knowledge-shops.json");
         if (File.Exists(ks)) Knowledge.ImportShops(File.ReadAllText(ks));
+        var kmob = Path.Combine(DataDir, "knowledge-mobs.tsv");
+        if (File.Exists(kmob)) Knowledge.ImportMobs(File.ReadAllText(kmob));
         LogRenderer.MobName = id => Data.Mob(id)?.Name;
         EntityDecoder.IsNpc = id => Data.Mob(id)?.IsNpc ?? false;
         PacketCapture.OpcodeName = op => FiestaLibReloaded.Networking.PacketRegistry.TryGetType(op, out var t) && t is not null ? t.Name : null;
@@ -127,6 +129,7 @@ public sealed class HostServices : IAsyncDisposable
         {
             File.WriteAllText(Path.Combine(DataDir, "knowledge-npcs.json"), Knowledge.ExportNpcs());
             File.WriteAllText(Path.Combine(DataDir, "knowledge-shops.json"), Knowledge.ExportShops());
+            File.WriteAllText(Path.Combine(DataDir, "knowledge-mobs.tsv"), Knowledge.ExportMobs());
         }
         Knowledge.Survey.SaveAll();
     }

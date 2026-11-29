@@ -155,7 +155,7 @@ public static class Burst
     public static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot)
     {
         var w = ctx.World; var f = w.Fight;
-        double dps = 0; var unknown = 0;
+        double dps = 0, strongest = 0; var unknown = 0;
         var s = ctx.Scratch(1024); var (x, y) = w.Self.Pos;
         var n = w.Grid.Query(x, y, 2500, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
         for (var i = 0; i <= n; i++)
@@ -181,8 +181,13 @@ public static class Burst
             var hit = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.HitAvg);
             if (hit.Samples == 0 || iv.Samples == 0) { unknown++; continue; }
             var worst = hit.Samples > 1 ? Math.Max(hit.Value, hit.High) : hit.Value;
-            dps += worst / Math.Max(1e-3, iv.Value / 1000.0);
+            var one = worst / Math.Max(1e-3, iv.Value / 1000.0);
+            dps += one;
+            if (one > strongest) strongest = one;
         }
+        // an attacker not measured yet hits like the strongest measured one in this fight, not for nothing (NextM COMMITs
+        // on a Marlone pack with '4 attacker(s) not measured yet' and died, 01:23); still counted as unknown
+        dps += unknown * strongest;
         double hp = w.Self.Hp;
         var stoneReady = w.Self.HpStones > 0 && f.StoneHeal.N > 0 && (f.LastStoneAt < 0 || f.StoneGap < 0 || ctx.Now - f.LastStoneAt >= f.StoneGap);
         if (stoneReady) hp += Math.Max(0, f.StoneHeal.Mean - ConfidenceSd * f.StoneHeal.Sd);

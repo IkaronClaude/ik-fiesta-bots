@@ -848,6 +848,31 @@ public sealed class KnowledgeStore : IKnowledgeStore
 
     /// <inheritdoc/>
     public Estimate Mob(int mobId, MobFact fact) => _mob.TryGetValue((mobId, fact), out var a) ? a.Get() : Estimate.Unknown;
+
+    /// <summary>The learned mob facts as TSV (mob, fact, lo, hi, sum, n, bounds): what each mob type hits for, how often,
+    /// how far it sees. Kept across restarts - each restart used to wipe them, and the bots relearned every hit by taking
+    /// it (NextM fought four Marlones 'not measured yet' and died, 01:23).</summary>
+    public string ExportMobs()
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        var sb = new System.Text.StringBuilder();
+        foreach (var ((mob, fact), a) in _mob)
+            lock (a) sb.Append(string.Create(inv, $"{mob}\t{fact}\t{a.Lo:R}\t{a.Hi:R}\t{a.Sum:R}\t{a.N}\t{a.Bounds}\n"));
+        return sb.ToString();
+    }
+    /// <summary>Load facts written by <see cref="ExportMobs"/> (unknown fact names and bad lines are skipped).</summary>
+    public void ImportMobs(string tsv)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        foreach (var line in tsv.Split('\n'))
+        {
+            var p = line.Trim('\r').Split('\t');
+            if (p.Length < 7 || !int.TryParse(p[0], out var mob) || !Enum.TryParse<MobFact>(p[1], out var f)) continue;
+            if (!double.TryParse(p[2], System.Globalization.NumberStyles.Float, inv, out var lo) || !double.TryParse(p[3], System.Globalization.NumberStyles.Float, inv, out var hi)
+                || !double.TryParse(p[4], System.Globalization.NumberStyles.Float, inv, out var sum) || !int.TryParse(p[5], out var n) || !int.TryParse(p[6], out var b)) continue;
+            _mob[(mob, f)] = new Acc { Lo = lo, Hi = hi, Sum = sum, N = n, Bounds = b };
+        }
+    }
     /// <inheritdoc/>
     public void ObserveAtLeast(int mobId, MobFact fact, double value)
     {
