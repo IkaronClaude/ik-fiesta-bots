@@ -200,6 +200,14 @@ public sealed class MoveController
             if (ctx.Now - _rootLoggedAt > 5000) { _rootLoggedAt = ctx.Now; ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: held - we are rooted (an abnormal state that stops movement)"); }
             return;
         }
+        // a mount's cast bar is running: any move cancels it (CANCELCASTBAR 0x2048 - NextA re-planned 0.45 s into the cast
+        // and never got on, 01:34): the leg waits for the mount to land
+        if (ctx.Actions.Pending(ActionKind.Mount).Value > 0)
+        {
+            _awaitRoot = true;
+            if (ctx.Now - _rootLoggedAt > 5000) { _rootLoggedAt = ctx.Now; ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: held - the mount is being summoned (a move would cancel its cast)"); }
+            return;
+        }
         _awaitRoot = false;
         var (fx, fy) = self.Pos;
         var (tx, ty) = (_path[_leg].X, (double)_path[_leg].Y);
