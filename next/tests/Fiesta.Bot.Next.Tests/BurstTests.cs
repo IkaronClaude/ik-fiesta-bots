@@ -87,6 +87,32 @@ public class BurstTests
     }
 
     [Fact]
+    public void Damage_reaches_hp_at_the_root_of_mean_plus_spread()
+    {
+        Assert.Equal(10, Burst.DamageReaches(100, 10, 0), 6);              // no spread: hp / dps
+        var t = Burst.DamageReaches(100, 10, 10);                          // 10 t + 10 sqrt t = 100
+        Assert.Equal(100, 10 * t + 10 * Math.Sqrt(t), 6);
+        Assert.True(double.IsPositiveInfinity(Burst.DamageReaches(100, 0, 0)));
+    }
+
+    [Fact]
+    public void A_rare_big_hit_does_not_price_every_hit()
+    {
+        // NextA vs MasicStaff (13:19): mean 300, highest 700, a hit every 2.3 s against ~1000 HP read 'ttd 1.7 s' with
+        // the highest on every hit; it took 12 s to kill it
+        using var t = Fight(mobHp: 5000, attackers: [2000]);
+        // the fixture's mob type hits 20 (x4); a spread around it now, and one crit far above
+        foreach (var v in new double[] { 10, 30, 10, 30, 20, 20, 10, 30, 70 }) t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, v);
+        var e = t.Ctx.Knowledge.Mob(1, MobFact.HitAvg);
+        var hp = t.Ctx.World.Self.Hp;
+        Assert.True(hp > 0 && e.Sd > 0 && e.High >= 70);
+        var (ttd, _) = Burst.TimeToDie(t.Ctx, t.Ctx.World.Entities.SlotOf(2000));
+        Assert.True(ttd > hp / (e.Value + e.Sd), $"ttd {ttd}: better than every hit at mean + sd ({hp / (e.Value + e.Sd)})");
+        Assert.True(ttd > 2 * hp / e.High, $"ttd {ttd}: far from every hit at the highest ({hp / e.High})");
+        Assert.True(ttd < hp / e.Value, $"ttd {ttd}: still short of the mean ({hp / e.Value})");
+    }
+
+    [Fact]
     public void Measured_damage_replaces_the_data_prior_and_its_spread_makes_the_plan_pessimistic()
     {
         using var t = Fight(mobHp: 35, attackers: [2000]);
