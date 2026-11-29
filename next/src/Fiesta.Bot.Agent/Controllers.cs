@@ -664,8 +664,19 @@ public enum WeaponClass : byte { Melee, Bow, Crossbow, Staff, Wand, None }
 /// facing; mobs ignore a player more than <see cref="GameRules.MobIgnoresLevelGap"/> levels above them.</summary>
 public static class MobSight
 {
-    /// <summary>The prior detect radius of a mob type not measured yet.</summary>
+    /// <summary>The detect radius before any mob has been measured (bot behaviour: the last fallback only).</summary>
     public const double DetectPrior = 300;
+    /// <summary>The mob id the knowledge store pools every mob's sightings under: most mob types see about as far as
+    /// each other (operator 2026-11-29), so a type not measured yet sees like the measured ones, not like nothing (the
+    /// pull judge skipped unmeasured mobs and NextA met 4 at once after the sight radii were relearned).</summary>
+    public const int PooledMob = -1;
+    /// <summary>Sight radius of a mob type: its own estimate once it has one, else the pooled one over all mobs, else
+    /// <see cref="DetectPrior"/>.</summary>
+    public static double Detect(AgentContext ctx, int mobId)
+    {
+        if (mobId >= 0 && ctx.Knowledge.Mob(mobId, MobFact.DetectRadius) is { Samples: > 0 } own) return own.Value;
+        return ctx.Knowledge.Mob(PooledMob, MobFact.DetectRadius) is { Samples: > 0 } all ? all.Value : DetectPrior;
+    }
     /// <summary>Share of the radius the centre sits ahead of the mob (~1.4 r ahead, ~0.6 r behind).</summary>
     public const double SightAhead = 0.4;
     /// <summary>The circle; with the facing unknown (or anyFacing, for a walk that passes later when the mob may have
@@ -673,8 +684,7 @@ public static class MobSight
     public static (double Cx, double Cy, double R) Circle(AgentContext ctx, int sl, bool anyFacing = false)
     {
         var w = ctx.World;
-        var det = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.DetectRadius);
-        var r = det.Samples > 0 ? det.Value : DetectPrior;
+        var r = Detect(ctx, w.Entities.MobId(sl));
         var (mx, my) = w.Entities.Pos(sl, ctx.Now);
         if (anyFacing || w.Entities.Facing(sl) is not { } f) return (mx, my, (1 + SightAhead) * r);
         return (mx + f.Item1 * SightAhead * r, my + f.Item2 * SightAhead * r, r);
@@ -1058,7 +1068,12 @@ public sealed class AggroLearner : ILearner
         var (px, py) = w.Self.Pos;
         double d0 = MoveController.Dist(e.A, e.B, px, py), d1 = MoveController.Dist(e.X, e.Y, px, py);
         // the sight circle sits 0.4 r ahead of the mob: one that saw us from d has r >= d / 1.4 (its facing then unknown)
-        if (d1 < d0 - 50 && d1 < 200) ctx.Knowledge.ObserveAtLeast(w.Entities.MobId(s), MobFact.DetectRadius, d0 / (1 + MobSight.SightAhead));
+        if (d1 < d0 - 50 && d1 < 200)
+        {
+            var r = d0 / (1 + MobSight.SightAhead);
+            ctx.Knowledge.ObserveAtLeast(w.Entities.MobId(s), MobFact.DetectRadius, r);
+            ctx.Knowledge.ObserveAtLeast(MobSight.PooledMob, MobFact.DetectRadius, r);
+        }
     }
 }
 

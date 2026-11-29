@@ -61,6 +61,23 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     }
     private readonly HashSet<(int, string)> _saidConflict = new();
 
+    /// <summary>The danger learned at a hunt area, in deaths for this bot: the danger marks (deaths and fights that took
+    /// most of our HP) within the area plus their radius, each weighed as routes weigh it for us now (a death 1, a
+    /// survived fight its HP share / 2, more with more mobs on us, halving per level gained, less with more max HP or
+    /// speed). The planner prices a quest's spot with it, so a spot that keeps killing us scores lower by itself and
+    /// comes back as we outgrow it: NextA kept picking q454 on Sand Hill where lv-34 DesertWolves ran at it four at a
+    /// time (operator: an automatic system should deprioritise such quests).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public double Danger(string map, double x, double y, double r)
+    {
+        if (Ctx.Data.Map(map ?? "") is not { } mi) return 0;
+        var lv = W.Self.Level; var hp = W.Self.MaxHp; var sp = W.Self.RunSpeed;
+        double sum = 0, reach = r + WorldAtlas.MarkRadius;
+        foreach (var m in Ctx.Atlas.MarksOn(mi.Id))
+            if (MoveController.Dist(m.X, m.Y, x, y) <= reach) sum += TravelProcedure.MarkWeight(m, lv, hp, sp) / TravelProcedure.MarkCost / 2;
+        return sum;
+    }
+
     /// <summary>A grind spot for a level band: the spawn area of hostile mobs with level in [minLv, maxLv] that has the
     /// most such areas on its map nearby, weighed against the route to it. Returns map, centre, radius, mob id.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.LuaString)]
