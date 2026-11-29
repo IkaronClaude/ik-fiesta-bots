@@ -189,8 +189,11 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
             ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"atlas: no town portal stands on {ctx.World.Map.MapName} (the client data has one): its portal links dropped");
         // a gate that did not answer is never avoided (it answers a real player every time: the fault is ours, logged
         // loudly by the hop); the hop is retried, re-checking its preconditions (walk in again, the game-held position)
+        // a hop whose walk was cancelled by another layer (a fight, mounting) did not fail: NextA's quest-76 trip was given
+        // up as 'gate hops keep failing' after the mount and a fight cancelled its walks to the gate (01:57)
+        var interrupted = _hop.Interrupted;
         _hop = null;
-        if (++_hopFails > 3) { Fail("gate hops keep failing"); return; }
+        if (!interrupted && ++_hopFails > 3) { Fail("gate hops keep failing"); return; }
         Go("start", ctx, 0);
     }
 
