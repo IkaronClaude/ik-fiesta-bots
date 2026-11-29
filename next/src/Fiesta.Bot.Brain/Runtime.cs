@@ -473,7 +473,12 @@ public sealed class BrainInstance : IBrainTicker, IDisposable
             for (var k = 0; k < EventKindCount; k++) lr.EventTotals[k] = ctx.Events.Total((EventKind)k);
             if (_suspended) break;
         }
+        // the Lua collector's share of the tick, after every layer ran: no layer's budget pays for it
+        _engine.CollectStep(GcStepMs);
     }
+
+    /// <summary>The Lua collector's time per tick (ms): it runs between ticks, in steps, never inside a layer's budget.</summary>
+    public const double GcStepMs = 1.0;
 
     private void CollectPath(LayerRuntime lr)
     {

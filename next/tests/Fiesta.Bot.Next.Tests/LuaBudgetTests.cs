@@ -49,3 +49,44 @@ public class ThreadCpuTests
         Assert.True(spun > 15 && spun < 45, $"a 30 ms spin read {spun} ms of cpu");
     }
 }
+
+/// <summary>Lua's collector runs inside whichever call allocates next: on a big heap its steps (and the atomic phase of
+/// each cycle) landed in 2 ms conditions that allocate a few bytes - 2.2-18 ms of CPU over ~1000 instructions at
+/// random lines (stones.planned, ride.hasMount, services.onThisMap) halted NextA's upkeep layer again (19:44).</summary>
+public class LuaGcBudgetTests
+{
+    [Fact]
+    public void A_small_call_on_a_big_heap_does_not_pay_for_the_collector()
+    {
+        using var e = new NativeLuaEngine();
+        e.SetSources(new Dictionary<string, string>
+        {
+            ["user/t/heap"] = @"local M = {}
+M.keep = {}
+function M.grow()
+  for i = 1, 20000 do M.keep[#M.keep + 1] = { i, tostring(i), { i } } end
+end
+function M.small()
+  local t = {}
+  for i = 1, 40 do t[i] = { i } end
+  return #t
+end
+return M
+",
+        });
+        Assert.Null(e.LoadModule("user/t/heap").Error);
+        var (grow, _) = e.Resolve("heap.grow");
+        var (small, _) = e.Resolve("heap.small");
+        for (var i = 0; i < 15; i++) Assert.Equal(LuaCallStatus.Ok, e.Call(grow, 5000).Status);   // a heap of ~300k objects
+        for (var i = 0; i < 50; i++) e.Call(small, 50);                                             // warm
+        var over = 0; string? first = null;
+        for (var i = 0; i < 20000; i++)
+        {
+            var r = e.Call(small, 2);
+            if (r.Status != LuaCallStatus.Ok) { over++; first ??= r.Error; }
+            if (i % 50 == 0) e.CollectStep(1);   // the runtime's step between ticks
+        }
+        Assert.True(over == 0, $"{over} of 20000 small calls over 2 ms: {first}");
+        Assert.True(e.HeapBytes < 200L << 20, $"heap {e.HeapBytes >> 20} MB: the steps keep up");
+    }
+}
