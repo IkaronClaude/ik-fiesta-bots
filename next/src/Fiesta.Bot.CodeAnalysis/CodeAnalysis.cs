@@ -135,8 +135,11 @@ namespace Fiesta.Bot.CodeAnalysis
                 sb.AppendLine($"    internal const int __ModuleIndex = {k};");
                 foreach (var f in m.Fns)
                 {
+                    // timed: the slowest API call of a Lua call is named when that call overruns its budget
                     sb.AppendLine("    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvCdecl) })]");
                     sb.AppendLine($"    private static int __lua_{f.Method}(IntPtr L)");
+                    sb.AppendLine($"    {{ var __t0 = System.Diagnostics.Stopwatch.GetTimestamp(); var __n = __body_{f.Method}(L); ApiScope.Timed(\"{m.LuaName}.{f.LuaName}\", __t0); return __n; }}");
+                    sb.AppendLine($"    private static int __body_{f.Method}(IntPtr L)");
                     sb.AppendLine("    {");
                     sb.AppendLine($"        var __m = ({m.Class})ApiScope.Modules![{k}];");
                     sb.AppendLine("        int __top = Lua54.lua_gettop(L);");

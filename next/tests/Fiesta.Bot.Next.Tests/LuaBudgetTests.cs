@@ -23,6 +23,7 @@ public class LuaBudgetTests
         Assert.Equal(LuaCallStatus.Budget, r.Status);
         Assert.Contains("E_BUDGET: over 1 ms", r.Error);
         Assert.Contains("instructions", r.Error);
+        Assert.Contains("slowest api", r.Error);   // the API call that cost most is named (none here: "-")
         Assert.Contains("spin:4", r.Error.Replace("user/t/", ""));
         // the engine still runs calls after an overrun
         var (ok, _) = e.Resolve("1 + 1");

@@ -462,7 +462,7 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
             Lua54.lua_settop(_co, 0);
             _errors.Take();
             return new LuaCallResult(LuaCallStatus.Budget, false, 0,
-                $"E_BUDGET: over {budgetMs:0.#} ms ({spent:0.0} ms cpu, {wall:0.0} ms wall, ~{_lastInstr} instructions, lua heap {Lua54.lua_gc(L, 3, 0)} KB) at {where}");
+                $"E_BUDGET: over {budgetMs:0.#} ms ({spent:0.0} ms cpu, {wall:0.0} ms wall, ~{_lastInstr} instructions, lua heap {Lua54.lua_gc(L, 3, 0)} KB, slowest api {ApiScope.Slowest.Name ?? "-"} {ApiScope.Slowest.Ms:0.00} ms) at {where}");
         }
         if (status != 0)
         {
