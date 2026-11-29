@@ -677,6 +677,10 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
     {
         var slot = Mounts.FindMount(Ctx);
         if (slot < 0) return Id(Ctx.Actions.Refuse(ActionKind.Mount, CallingLayer, LocalRefusal.InvalidTarget));
+        if (Ctx.Actions.Preempted(CallingLayer, Resource.Movement)) return Id(Ctx.Actions.Refuse(ActionKind.Mount, CallingLayer, LocalRefusal.Preempted));
+        // the summon is a cast: stand still first (a walking leg cancels it); the trip re-plans and its legs wait for the
+        // mount (MoveController.StartLeg)
+        if (Ctx.Move.Moving) Ctx.Move.Stop(Ctx);
         return One(ActionKind.Mount, slot, 0, IntentEncoder.UseItem((byte)slot, 9, -1));
     }
     /// <summary>Dismount (procedure).</summary>
