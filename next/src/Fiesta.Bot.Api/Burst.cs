@@ -168,6 +168,15 @@ public static class Burst
             var recent = iv.Samples > 0 ? 3 * iv.Value : 0;
             var onUs = sl == targetSlot || w.Entities.TargetOf(sl) == w.Self.Handle
                 || (w.Entities.LastHitUsAt(sl) >= 0 && ctx.Now - w.Entities.LastHitUsAt(sl) <= recent);
+            // ... or will be: a mob that would notice us and whose sight covers the spot we fight on (the target's) joins
+            // the fight - a lone-looking HobB (lv 39) was a COMMIT at ttd 29 s, its partner 150 u away joined and the two
+            // killed NextA in 4 s at EldGbl02's cemetery gate (00:22)
+            if (!onUs && i < n && w.Entities.TargetOf(sl) < 0 && MobSight.Notices(ctx, sl) && targetSlot >= 0)
+            {
+                var (cx, cy, r) = MobSight.Circle(ctx, sl);
+                var (tx, ty) = w.Entities.Pos(targetSlot, ctx.Now);
+                onUs = MoveController.Dist(cx, cy, tx, ty) < r;
+            }
             if (!onUs) continue;
             var hit = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.HitAvg);
             if (hit.Samples == 0 || iv.Samples == 0) { unknown++; continue; }
