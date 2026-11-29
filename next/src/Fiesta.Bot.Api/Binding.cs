@@ -263,8 +263,19 @@ public static class ApiScope
         _modules = modules; _arena = arena; _errors = errors; _top = 2; _layer = layer;
     }
 
-    /// <summary>Reset the iterator arena (start of a Lua call).</summary>
-    public static void ResetArena() => _top = 2;
+    /// <summary>Reset the iterator arena and the slowest-call record (start of a Lua call).</summary>
+    public static void ResetArena() { _top = 2; _slowTicks = 0; _slowName = null; }
+
+    [ThreadStatic] private static long _slowTicks;
+    [ThreadStatic] private static string? _slowName;
+    /// <summary>Record an API call's time (generated trampolines): the slowest of the current Lua call is kept.</summary>
+    public static void Timed(string name, long t0)
+    {
+        var d = System.Diagnostics.Stopwatch.GetTimestamp() - t0;
+        if (d > _slowTicks) { _slowTicks = d; _slowName = name; }
+    }
+    /// <summary>The slowest API call of the current Lua call (name, ms; null when none ran).</summary>
+    public static (string? Name, double Ms) Slowest => (_slowName, _slowTicks * 1000.0 / System.Diagnostics.Stopwatch.Frequency);
 
     /// <summary>Reserve an iterator region and copy items in.</summary>
     public static LuaIter Iter(ReadOnlySpan<int> items)
