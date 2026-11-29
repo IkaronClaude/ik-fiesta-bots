@@ -40,6 +40,8 @@ public interface ILuaEngine : IDisposable
     LuaCallResult Call(LuaRef fn, double budgetMs);
     /// <summary>Lua heap size in bytes.</summary>
     long HeapBytes { get; }
+    /// <summary>Run the Lua collector for up to <paramref name="maxMs"/>, outside any call's budget (between ticks).</summary>
+    void CollectStep(double maxMs);
     /// <summary>Instructions executed by the last call (1,000-instruction resolution).</summary>
     long LastInstructions { get; }
 }
@@ -91,6 +93,7 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
         LuaRegistrar.SetGlobal(L, "require");
         Lua54.lua_pushcclosure(L, (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, int>)&Print, 0);
         LuaRegistrar.SetGlobal(L, "print");
+        Lua54.lua_gc(L, 0, 0);   // LUA_GCSTOP: collected between ticks (CollectStep), never inside a budgeted call
         NewCoroutine();
     }
 
@@ -459,7 +462,7 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
             Lua54.lua_settop(_co, 0);
             _errors.Take();
             return new LuaCallResult(LuaCallStatus.Budget, false, 0,
-                $"E_BUDGET: over {budgetMs:0.#} ms ({spent:0.0} ms cpu, {wall:0.0} ms wall, ~{_lastInstr} instructions) at {where}");
+                $"E_BUDGET: over {budgetMs:0.#} ms ({spent:0.0} ms cpu, {wall:0.0} ms wall, ~{_lastInstr} instructions, lua heap {Lua54.lua_gc(L, 3, 0)} KB) at {where}");
         }
         if (status != 0)
         {
@@ -490,6 +493,30 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
 
     /// <inheritdoc/>
     public long HeapBytes => (long)Lua54.lua_gc(L, 3, 0) * 1024 + Lua54.lua_gc(L, 4, 0);
+
+    // the collector is stopped inside calls (it ran in whichever call allocated next - its steps and each cycle's atomic
+    // phase landed in 2 ms conditions: 2.2-18 ms of CPU over ~1000 instructions at random lines halted NextA's upkeep
+    // layer, 19:44) and stepped here, between ticks, with Lua's own pacing: a cycle starts when the heap has doubled
+    // since the last one ended (its default 200 % pause) and runs in steps until it ends
+    private long _gcLiveKb = -1;
+    private bool _gcCycle;
+    /// <summary>Heap (KB) a full collection runs at, between ticks, when the steps fall behind: the heap never runs away.</summary>
+    private long GcCeilingKb => 4 * _gcLiveKb + 1024;
+
+    /// <inheritdoc/>
+    public void CollectStep(double maxMs)
+    {
+        long kb = Lua54.lua_gc(L, 3, 0);
+        if (_gcLiveKb < 0) _gcLiveKb = kb;
+        if (!_gcCycle && kb < 2 * _gcLiveKb + 64) return;
+        _gcCycle = true;
+        var end = Stopwatch.GetTimestamp() + (long)(maxMs * Stopwatch.Frequency / 1000.0);
+        do
+        {
+            if (Lua54.lua_gc(L, 5, 0) != 0) { _gcCycle = false; _gcLiveKb = Lua54.lua_gc(L, 3, 0); return; }
+        } while (Stopwatch.GetTimestamp() < end);
+        if (kb > GcCeilingKb) { Lua54.lua_gc(L, 2, 0); _gcCycle = false; _gcLiveKb = Lua54.lua_gc(L, 3, 0); }
+    }
     /// <inheritdoc/>
     public long LastInstructions => _lastInstr;
     /// <summary>The raw state (tests, benchmarks).</summary>
