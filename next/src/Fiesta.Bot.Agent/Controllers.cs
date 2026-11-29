@@ -202,7 +202,16 @@ public sealed class MoveController
         }
         // a mount's cast bar is running: any move cancels it (CANCELCASTBAR 0x2048 - NextA re-planned 0.45 s into the cast
         // and never got on, 01:34): the leg waits for the mount to land
-        if (ctx.Actions.Pending(ActionKind.Mount).Value > 0)
+        // ... unless the move is a higher layer's: a flee ordered while the ride layer summoned stood still under three
+        // mobs until the summon timed out and died (NextA, EldCem01 21:06:14-21:06:22). It preempts the summon as the
+        // arbiter does any lower claim: the move goes and cancels the cast bar.
+        var mount = ctx.Actions.Pending(ActionKind.Mount);
+        if (mount.Value > 0 && _action.Value > 0 && ctx.Actions.Get(_action).Layer < ctx.Actions.Get(mount).Layer)
+        {
+            ctx.Actions.Resolve(mount, ActionState.Cancelled, (ushort)LocalRefusal.Preempted);
+            ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"move: a higher layer's move cancels the mount summon");
+        }
+        else if (mount.Value > 0)
         {
             _awaitRoot = true;
             if (ctx.Now - _rootLoggedAt > 5000) { _rootLoggedAt = ctx.Now; ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: held - the mount is being summoned (a move would cancel its cast)"); }

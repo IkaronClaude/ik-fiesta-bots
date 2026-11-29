@@ -536,6 +536,25 @@ public class ActionTests
     }
 
     [Fact]
+    public void A_higher_layers_move_cancels_a_mount_summon_and_a_lower_ones_waits_for_it()
+    {
+        // NextA's flee was held for a ride-layer summon under three mobs until it timed out, and died (21:06:14-22)
+        using var t = new TestBot();
+        t.Tick(30);
+        var mount = t.Ctx.Actions.Issue(ActionKind.Mount, 6, 0, 0, [IntentEncoder.UseItem(0, 9, 0)]);
+        Assert.True(mount.Value > 0);
+        t.Sent.Clear();
+        t.Ctx.Move.Order(new MoveOrder(5400, 5000, false, 10, ActionId.None), t.Ctx, 7);   // a lower layer: waits
+        t.Tick(5);
+        Assert.DoesNotContain(IntentEncoder.OpMoveRun, t.Sent);
+        Assert.True(t.Ctx.Actions.Get(mount).Pending);
+        t.Ctx.Move.Order(new MoveOrder(4600, 5000, false, 10, ActionId.None), t.Ctx, 1);   // survival: goes
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
+        Assert.Contains(IntentEncoder.OpMoveRun, t.Sent);
+        Assert.Equal(ActionState.Cancelled, t.Ctx.Actions.Get(mount).State);
+    }
+
+    [Fact]
     public void A_mounted_gate_hop_rides_to_the_gate_and_gets_off_only_to_click()
     {
         // NextA fled mounted "through the gate (1051 u, 3.1 s at 335 u/s)" and the hop got off before the walk: it ran the

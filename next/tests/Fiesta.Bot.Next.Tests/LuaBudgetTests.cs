@@ -111,3 +111,24 @@ public class ServiceOnThisMapTests
         Assert.False(atlas.ServiceOnThisMap(16));
     }
 }
+
+/// <summary>The mount catalogue is rebuilt only when the shop knowledge changed (it was rebuilt on each call: 1.4-6.3 ms,
+/// three calls per buy check, NextA 20:37-21:23): the version must move on every change and only then.</summary>
+public class ShopVersionTests
+{
+    [Fact]
+    public void The_shop_version_moves_on_each_change_and_not_on_a_repeat()
+    {
+        using var t = new TestBot();
+        var ks = Assert.IsType<Fiesta.Bot.Services.KnowledgeStore>(t.Ctx.Knowledge);
+        var v0 = ks.ShopVersion;
+        ks.ShopOpened(5, "TestMap", 1, 1);
+        var v1 = ks.ShopVersion; Assert.NotEqual(v0, v1);
+        ks.ShopSells(5, 100);
+        var v2 = ks.ShopVersion; Assert.NotEqual(v1, v2);
+        ks.ShopSells(5, 100);
+        Assert.Equal(v2, ks.ShopVersion);                  // the same item again: nothing changed
+        ks.ShopCoinPriced(5, 100);
+        Assert.NotEqual(v2, ks.ShopVersion);
+    }
+}

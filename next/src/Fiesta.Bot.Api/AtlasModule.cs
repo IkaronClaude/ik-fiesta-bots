@@ -21,6 +21,14 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
 
     private string MapName(int id) => Ctx.Data.Map(id)?.MapName ?? "";
 
+    // CostTo for another map (the gate distance; +inf unreachable): it does not depend on the spot
+    private double HopCost(int map)
+    {
+        if (map == W.Map.MapId) return 0;
+        var d = Ctx.Atlas.MapDistance(W.Map.MapId, map);
+        return d < 0 ? double.PositiveInfinity : d + 1;
+    }
+
     /// <summary>Where an NPC (MobInfo id) stands, the reachable spot nearest by route ("" when unknown or unreachable).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.LuaString)]
     public (string Map, double X, double Y) NpcSpot(int npcId)
@@ -271,11 +279,17 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     {
         var s = Ctx.Scratch(256); var n = 0;
         var best = new Dictionary<int, double>();
+        // each map is judged once (a town: no hostile spawn; the gate distance to it): per spot, the atlas lookups took
+        // its lock once per NPC in the world and the scan cost 15-18 ms (NextA 20:37-21:23)
+        var town = new Dictionary<int, double>();
         foreach (var (id, spot) in Ctx.Atlas.AllNpcSpots())
         {
-            if (Ctx.Knowledge.NpcRole(id) != 0 || Ctx.Refused(spot.MapId) || Ctx.Atlas.EasiestMobLevel(spot.MapId, Hostile) >= 0) continue;
+            if (Ctx.Knowledge.NpcRole(id) != 0) continue;
+            if (!town.TryGetValue(spot.MapId, out var hop))
+                town[spot.MapId] = hop = Ctx.Refused(spot.MapId) || Ctx.Atlas.EasiestMobLevel(spot.MapId, Hostile) >= 0 ? double.NaN : HopCost(spot.MapId);
+            if (double.IsNaN(hop)) continue;
             if (Ctx.Data.Mob(id) is { IsNpc: false }) continue;
-            var c = CostTo(spot.MapId, spot.X, spot.Y);
+            var c = spot.MapId == W.Map.MapId ? CostTo(spot.MapId, spot.X, spot.Y) : hop;
             if (double.IsFinite(c) && (!best.TryGetValue(id, out var o) || c < o)) best[id] = c;
         }
         foreach (var (id, _) in best.OrderBy(kv => kv.Value)) if (n < s.Length) s[n++] = id;
