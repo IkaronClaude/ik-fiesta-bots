@@ -307,10 +307,8 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         for (var i = 0; i < n; i++)
         {
             if (s[i] == sl || (W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) != 0) continue;
-            var det = Ctx.Knowledge.Mob(W.Entities.MobId(s[i]), MobFact.DetectRadius);
-            if (det.Samples == 0) continue;
             var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
-            if (SegDist(px, py, tx, ty, mx, my) < det.Value) c++;
+            if (SegDist(px, py, tx, ty, mx, my) < MobSight.Detect(Ctx, W.Entities.MobId(s[i]))) c++;
         }
         return c;
     }
@@ -336,12 +334,11 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         var hit = Ctx.Knowledge.Mob(W.Entities.MobId(sl), MobFact.HitAvg);
         return (hit.Samples > 0 ? hit.Value : 0) * (1 + PackAround(h, 300));
     }
-    /// <summary>Is (x,y) inside h's aggro shape (detect circle offset 0.4 r along its facing)? False when unknown.</summary>
+    /// <summary>Is (x,y) inside h's aggro shape (detect circle offset 0.4 r along its facing; an unmeasured type sees like the pooled estimate)?</summary>
     [LuaFn]
     public bool InAggroShape(int h, double x, double y)
     {
         var sl = W.Entities.SlotOf(h); if (sl < 0) return false;
-        if (Ctx.Knowledge.Mob(W.Entities.MobId(sl), MobFact.DetectRadius).Samples == 0) return false;
         var (cx, cy, r) = DetectCircle(sl);
         return MoveController.Dist(cx, cy, x, y) < r;
     }
@@ -354,7 +351,7 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     // facing unknown, a circle of (1 + SightAhead) r round the mob, which holds the shape for every facing
     private (double Cx, double Cy, double R) DetectCircle(int sl) => MobSight.Circle(Ctx, sl);
     /// <summary>Detect radius estimate, -1 unknown.</summary>
-    [LuaFn] public double DetectRadius(int h) { var sl = W.Entities.SlotOf(h); return sl < 0 ? -1 : Ctx.Knowledge.Mob(W.Entities.MobId(sl), MobFact.DetectRadius).Value; }
+    [LuaFn] public double DetectRadius(int h) { var sl = W.Entities.SlotOf(h); return sl < 0 ? -1 : MobSight.Detect(Ctx, W.Entities.MobId(sl)); }
     /// <summary>Distance until h gives up the chase, -1 unknown.</summary>
     [LuaFn]
     public double LeashLeft(int h)
@@ -1330,8 +1327,7 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
         var risk = 0;
         for (var i = 0; i < n; i++)
         {
-            var det = Ctx.Knowledge.Mob(W.Entities.MobId(s[i]), MobFact.DetectRadius);
-            var rad = det.Samples > 0 ? det.Value : 250;
+            var rad = MobSight.Detect(Ctx, W.Entities.MobId(s[i]));
             var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
             double dx = x - px, dy = y - py, l2 = dx * dx + dy * dy;
             var t = l2 <= 0 ? 0 : Math.Clamp(((mx - px) * dx + (my - py) * dy) / l2, 0, 1);
