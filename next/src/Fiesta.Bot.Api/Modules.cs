@@ -534,9 +534,9 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     /// only when logging).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.On)] public string BurstText(int h, bool swings = false)
     {
-        var sb = new System.Text.StringBuilder();
-        var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, sb);
-        return $"{(p.Commit ? "COMMIT" : "BACK OFF")} ({p.Why}): ttk {p.TtkS:0.0} s vs ttd {p.TtdS:0.0} s{(p.UnknownAttackers > 0 ? $", {p.UnknownAttackers} attacker(s) not measured yet" : "")}; plan{sb}";
+        var sb = new System.Text.StringBuilder(); var on = new System.Text.StringBuilder();
+        var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, sb, on);
+        return $"{(p.Commit ? "COMMIT" : "BACK OFF")} ({p.Why}): ttk {p.TtkS:0.0} s vs ttd {p.TtdS:0.0} s{(p.UnknownAttackers > 0 ? $", {p.UnknownAttackers} attacker(s) not measured yet" : "")}; dps from [{on}]; plan{sb}";
     }
     /// <summary>Seconds to die at the incoming dps (-1 none incoming).</summary>
     [LuaFn] public double TimeToDie() { var dps = ((ThreatModule)ApiScope.Modules![ThreatModule.__ModuleIndex]).IncomingDps(); return dps <= 0 ? -1 : W.Self.Hp / dps; }

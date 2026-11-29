@@ -854,17 +854,30 @@ public sealed class KnowledgeStore : IKnowledgeStore
             Obs ??= new double[ObsCap];
             Obs[ObsAt] = v; ObsAt = (ObsAt + 1) % ObsCap; if (ObsN < ObsCap) ObsN++;
             Lo = FencedMax(Obs, ObsN);
+            UpperFence = ObsN >= FenceMin ? Fence(Obs, ObsN) : double.NaN;
         }
+        /// <summary>The upper fence of the readings (NaN below <see cref="FenceMin"/>): kept with each reading, as other
+        /// types' few readings are judged by it on every lookup.</summary>
+        public double UpperFence = double.NaN;
         /// <summary>The largest of the first n values inside Tukey's upper fence (Q3 + 1.5 IQR); with fewer than four
         /// there is no spread to judge by and the largest stands.</summary>
         public static double FencedMax(double[] o, int n)
         {
             var s = new double[n]; Array.Copy(o, s, n); Array.Sort(s);
-            if (n < 4) return s[n - 1];
-            double q1 = s[n / 4], q3 = s[3 * n / 4], fence = q3 + 1.5 * (q3 - q1);
+            if (n < FenceMin) return s[n - 1];
+            var fence = FenceOfSorted(s, n);
             for (var i = n - 1; i >= 0; i--) if (s[i] <= fence) return s[i];
             return s[0];
         }
+        /// <summary>Readings needed for a spread to judge an outlier by.</summary>
+        public const int FenceMin = 4;
+        /// <summary>Tukey's upper fence (Q3 + 1.5 IQR) of the first n values (at least <see cref="FenceMin"/>).</summary>
+        public static double Fence(double[] o, int n)
+        {
+            var s = new double[n]; Array.Copy(o, s, n); Array.Sort(s);
+            return FenceOfSorted(s, n);
+        }
+        private static double FenceOfSorted(double[] s, int n) { double q1 = s[n / 4], q3 = s[3 * n / 4]; return q3 + 1.5 * (q3 - q1); }
         public Estimate Get()
         {
             if (N == 0 && Bounds == 0) return Estimate.Unknown;
@@ -878,7 +891,34 @@ public sealed class KnowledgeStore : IKnowledgeStore
     private readonly ConcurrentDictionary<int, (int Mask, int Map, uint X, uint Y)> _npc = new();
 
     /// <inheritdoc/>
-    public Estimate Mob(int mobId, MobFact fact) => _mob.TryGetValue((mobId, fact), out var a) ? a.Get() : Estimate.Unknown;
+    public Estimate Mob(int mobId, MobFact fact)
+    {
+        if (!_mob.TryGetValue((mobId, fact), out var a)) return Estimate.Unknown;
+        if (mobId == PooledMob || !_mob.TryGetValue((PooledMob, fact), out var pool)) lock (a) return a.Get();
+        lock (pool) lock (a) return FencedByPool(a, pool);
+    }
+
+    /// <summary>The mob id under which a fact is pooled over every mob type (sight, chase distance: most mob types are
+    /// alike, so the pool is the prior for a type with few readings of its own).</summary>
+    public const int PooledMob = -1;
+
+    // A type with too few lower bounds of its own to judge an outlier by (Acc.FencedMax needs four) is judged by the
+    // pool's fence instead: its largest reading inside the fence of all mobs' readings, else the pool's bound. An IceViVi
+    // 'saw' NextM from 1140 u once (its other sighting 230 u, all mobs 266 u): every IceViVi in view then counted as
+    // joining every fight on EldCem01 - 'ttd 1.3 s' at 412 HP against one Bat (16 dps), BACK OFF, a kite that a PigBat
+    // kept pace with, and 14 deaths without a cast in an hour (21:32-22:21). Four readings of its own decide for itself.
+    private static Estimate FencedByPool(Acc a, Acc pool)
+    {
+        var e = a.Get();
+        if (a.N > 0 || a.Obs is null || a.ObsN >= Acc.FenceMin || double.IsNaN(pool.UpperFence)) return e;
+        var fence = pool.UpperFence;
+        var lo = double.NaN;
+        for (var i = 0; i < a.ObsN; i++) if (a.Obs[i] <= fence && (double.IsNaN(lo) || a.Obs[i] > lo)) lo = a.Obs[i];
+        if (double.IsNaN(lo)) lo = pool.Lo;
+        if (lo == e.Low) return e;
+        var v = !double.IsNaN(a.Hi) ? (lo + a.Hi) / 2 : lo;
+        return new Estimate(v, lo, double.IsNaN(a.Hi) ? v : a.Hi, e.Samples) { Sd = e.Sd };
+    }
 
     /// <summary>The learned mob facts as TSV (mob, fact, lo, hi, sum, n, bounds): what each mob type hits for, how often,
     /// how far it sees. Kept across restarts - each restart used to wipe them, and the bots relearned every hit by taking

@@ -28,7 +28,7 @@ public static class Burst
     public readonly record struct Plan(bool Commit, double TtkS, double TtdS, int FirstSkill, int Steps, string Why, int UnknownAttackers);
 
     /// <summary>Decide for target h. <paramref name="swings"/>: this character auto-attacks between casts (melee).</summary>
-    public static Plan Decide(AgentContext ctx, int h, bool swings, System.Text.StringBuilder? sequence = null)
+    public static Plan Decide(AgentContext ctx, int h, bool swings, System.Text.StringBuilder? sequence = null, System.Text.StringBuilder? attackers = null)
     {
         var w = ctx.World; var d = ctx.Data; var f = w.Fight;
         var slot = w.Entities.SlotOf(h);
@@ -96,7 +96,7 @@ public static class Burst
         var castFree = ctx.Combat.Casting(ctx.Now) ? spacing : 0.0;   // a cast in flight holds the next one by the spacing
 
         // time to die first: it bounds the simulation
-        var (ttd, unknown) = TimeToDie(ctx, slot);
+        var (ttd, unknown) = TimeToDie(ctx, slot, attackers);
 
         double t = 0, left = mobHp, sp = w.Self.Sp; var steps = 0; var first = -1; var killedAt = double.PositiveInfinity;
         while (left > 0 && steps < MaxSteps)
@@ -157,7 +157,9 @@ public static class Burst
     /// at which their damage, at their measured mean hits and attack intervals, plus <see cref="ConfidenceSd"/> standard
     /// deviations of that sum reaches our HP - a t + b sqrt(t) = hp with a the mean damage per second and b the spread of
     /// one second's damage. Attackers with no measured hit are counted as unknown (and as the strongest measured one).</summary>
-    public static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot)
+    /// <param name="attackers">when set, each attacker counted: its name, why (on us / joins: its sight covers the fight)
+    /// and its dps (? not measured yet) - a log line's text only.</param>
+    public static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot, System.Text.StringBuilder? attackers = null)
     {
         var w = ctx.World; var f = w.Fight;
         double dps = 0, dvar = 0, strongest = 0, strongestVar = 0, inFlight = 0, inFlightVar = 0; var unknown = 0;
@@ -171,6 +173,7 @@ public static class Burst
             // on us: the target, anything that has us as its target, or hit us within its last few intervals
             var iv = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.AttackInterval);
             var recent = iv.Samples > 0 ? 3 * iv.Value : 0;
+            var joins = false;
             var onUs = sl == targetSlot || w.Entities.TargetOf(sl) == w.Self.Handle
                 || (w.Entities.LastHitUsAt(sl) >= 0 && ctx.Now - w.Entities.LastHitUsAt(sl) <= recent);
             // ... or will be: a mob that would notice us and whose sight covers the spot we fight on (the target's) joins
@@ -180,11 +183,12 @@ public static class Burst
             {
                 var (cx, cy, r) = MobSight.Circle(ctx, sl);
                 var (tx, ty) = w.Entities.Pos(targetSlot, ctx.Now);
-                onUs = MoveController.Dist(cx, cy, tx, ty) < r;
+                onUs = joins = MoveController.Dist(cx, cy, tx, ty) < r;
             }
             if (!onUs) continue;
             var hit = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.HitAvg);
-            if (hit.Samples == 0 || iv.Samples == 0) { unknown++; continue; }
+            attackers?.Append(attackers.Length > 0 ? ", " : "").Append(ctx.Data.Mob(w.Entities.MobId(sl))?.Name ?? "?").Append(joins ? " joins" : " on us");
+            if (hit.Samples == 0 || iv.Samples == 0) { unknown++; attackers?.Append(" ?"); continue; }
             // its mean hit and that hit's spread; the margin is taken on the SUM of the hits, as a fight is lost to the total:
             // every hit at its worst (the highest ever seen, a crit: MasicStaff 700 against a mean of 300) made every pull a
             // BACK OFF - NextA at 966 HP had 'ttd 1.7 s' against one MasicStaff that then needed 12 s to kill it as it fled
@@ -193,6 +197,7 @@ public static class Burst
             var sd = hit.Sd >= 0 ? hit.Sd : hit.Samples > 1 ? Math.Max(0, hit.High - hit.Value) : 0;
             var rate = 1 / Math.Max(1e-3, iv.Value / 1000.0);
             dps += hit.Value * rate;
+            attackers?.Append(' ').Append((hit.Value * rate).ToString("0"));
             dvar += sd * sd * rate;
             if (hit.Value * rate > strongest) { strongest = hit.Value * rate; strongestVar = sd * sd * rate; }
             // a spell it began at us that has not landed yet is a hit already on its way, not a rate: it lands within the
