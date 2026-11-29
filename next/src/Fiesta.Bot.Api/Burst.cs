@@ -12,7 +12,7 @@ namespace Fiesta.Bot.Api;
 ///   * time to die: our HP (and a soul stone if one is ready) against the incoming damage of everything on us and the
 ///     target, per attacker from its measured hit and attack interval;
 ///   * both on the pessimistic side of their measured spread (our damage minus <see cref="ConfidenceSd"/> sd, their hits
-///     at the highest seen), so the margin comes from the spread, not a constant. Commit when time to kill is shorter.
+///     plus it; the highest seen until their spread is known), so the margin comes from the spread, not a constant. Commit when time to kill is shorter.
 /// Damage per skill is measured (CombatStats); a skill never measured takes its data estimate scaled by how the measured
 /// skills compare with theirs.</summary>
 public static class Burst
@@ -180,7 +180,11 @@ public static class Burst
             if (!onUs) continue;
             var hit = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.HitAvg);
             if (hit.Samples == 0 || iv.Samples == 0) { unknown++; continue; }
-            var worst = hit.Samples > 1 ? Math.Max(hit.Value, hit.High) : hit.Value;
+            // the pessimistic side of its measured spread, as our own damage is (mean + ConfidenceSd sd); the single
+            // highest hit ever seen (a crit: MasicStaff 700 against a mean of 300) made every pull a BACK OFF - NextA at
+            // 966 HP had 'ttd 1.3 s' against one MasicStaff and fled on foot from a mob as fast as it that kept casting,
+            // NextM 'ttd 2.2 s' at full HP against one PigBat (12:04, 09:58). Before the spread is known: the highest.
+            var worst = hit.Sd >= 0 ? hit.Value + ConfidenceSd * hit.Sd : hit.Samples > 1 ? Math.Max(hit.Value, hit.High) : hit.Value;
             var one = worst / Math.Max(1e-3, iv.Value / 1000.0);
             dps += one;
             if (one > strongest) strongest = one;

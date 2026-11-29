@@ -34,4 +34,26 @@ public sealed class KnowledgeBoundTests
         back.ObserveAtLeast(5, MobFact.DetectRadius, 230);
         Assert.Equal(250, back.Mob(5, MobFact.DetectRadius).Value);
     }
+    [Fact]
+    public void Direct_samples_keep_their_spread_across_a_save()
+    {
+        var k = new KnowledgeStore();
+        foreach (var v in new double[] { 200, 300, 400, 300 }) k.Sample(7, MobFact.HitAvg, v);
+        var e = k.Mob(7, MobFact.HitAvg);
+        Assert.Equal(300, e.Value, 3);
+        Assert.Equal(Math.Sqrt(5000), e.Sd, 3);
+        var back = new KnowledgeStore();
+        back.ImportMobs(k.ExportMobs());
+        Assert.Equal(Math.Sqrt(5000), back.Mob(7, MobFact.HitAvg).Sd, 3);
+    }
+
+    [Fact]
+    public void A_row_saved_without_the_spread_has_none_until_new_samples()
+    {
+        var k = new KnowledgeStore();
+        k.ImportMobs(string.Join('\t', "7", "HitAvg", "1", "700", "3000", "10", "0", "") + "\n");
+        Assert.Equal(-1, k.Mob(7, MobFact.HitAvg).Sd);
+        k.Sample(7, MobFact.HitAvg, 280); k.Sample(7, MobFact.HitAvg, 320);
+        Assert.Equal(20, k.Mob(7, MobFact.HitAvg).Sd, 3);
+    }
 }
