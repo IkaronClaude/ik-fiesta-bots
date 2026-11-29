@@ -123,6 +123,7 @@ public static unsafe partial class Lua54
     [LibraryImport(Lib)] public static partial void lua_xmove(IntPtr from, IntPtr to, int n);
     [LibraryImport(Lib)] public static partial int luaL_loadbufferx(IntPtr L, byte* buff, nuint sz, byte* name, byte* mode);
     [LibraryImport(Lib)] public static partial int luaL_ref(IntPtr L, int t);
+    [LibraryImport(Lib)] public static partial void luaL_traceback(IntPtr L, IntPtr L1, byte* msg, int level);
     [LibraryImport(Lib)] public static partial void luaL_unref(IntPtr L, int t, int r);
     [LibraryImport(Lib)] public static partial IntPtr luaL_newstate();
     [LibraryImport(Lib)] public static partial void lua_close(IntPtr L);

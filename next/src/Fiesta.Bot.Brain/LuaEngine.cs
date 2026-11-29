@@ -62,7 +62,10 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
     private readonly Dictionary<string, (int Layer, int State)> _bbScopes = new();
     private long _lastInstr;
     [ThreadStatic] private static NativeLuaEngine? _current;
-    [ThreadStatic] private static long _hookTicks, _deadline;
+    // _gcPauseAt: the process's total GC pause (stopwatch ticks) the deadline already allows for: a pause is the host's,
+    // not the brain's cost
+    [ThreadStatic] private static long _hookTicks, _deadline, _gcPauseAt;
+    private static long GcPauseTicks() => GC.GetTotalPauseDuration().Ticks * Stopwatch.Frequency / TimeSpan.TicksPerSecond;
     /// <summary>Hook granularity (instructions).</summary>
     public const int HookEvery = 1000;
 
@@ -110,7 +113,13 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
     private static void Hook(IntPtr l, IntPtr ar)
     {
         _hookTicks++;
-        if (Stopwatch.GetTimestamp() > _deadline && Lua54.lua_isyieldable(l) != 0) Lua54.lua_yieldk(l, 0, IntPtr.Zero, IntPtr.Zero);
+        if (Stopwatch.GetTimestamp() <= _deadline) return;
+        // the deadline moves by the GC pauses since the call began (the Server GC stops every thread for ~6 ms on
+        // average: 837 ms in 55 min, 34 gen-2 collections, and a 2 ms condition caught in one read as over budget - the
+        // upkeep layer was halted for three of those, NextA 17:33-17:40, and bought no stones for 43 min)
+        var paused = GcPauseTicks();
+        if (paused > _gcPauseAt) { _deadline += paused - _gcPauseAt; _gcPauseAt = paused; if (Stopwatch.GetTimestamp() <= _deadline) return; }
+        if (Lua54.lua_isyieldable(l) != 0) Lua54.lua_yieldk(l, 0, IntPtr.Zero, IntPtr.Zero);
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -431,16 +440,24 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
         if (Lua54.lua_status(_co) != 0 || Lua54.lua_gettop(_co) != 0) NewCoroutine();
         Lua54.lua_rawgeti(_co, Lua54.RegistryIndex, fn.Value);
         _hookTicks = 0;
+        _gcPauseAt = GcPauseTicks();
         _deadline = Stopwatch.GetTimestamp() + (long)(budgetMs * Stopwatch.Frequency / 1000.0);
         int nres;
         var status = Lua54.lua_resume(_co, L, 0, &nres);
         _lastInstr = _hookTicks * HookEvery;
         if (status == 1)   // yielded by the hook: budget
         {
+            // where it stood when the budget ran out, how long and how much Lua ran: few instructions over a long time is a
+            // slow API call just before that line (or a host stall), many is the Lua itself
+            var spent = budgetMs + (Stopwatch.GetTimestamp() - _deadline) * 1000.0 / Stopwatch.Frequency;
+            Lua54.luaL_traceback(L, _co, null, 0);
+            var where = (LuaPush.ToStr(L, -1) ?? "").Replace("stack traceback:", "").Replace("\n\t", " < ").Trim();
+            Lua54.lua_settop(L, -2);
             Lua54.lua_closethread(_co, L);
             Lua54.lua_settop(_co, 0);
             _errors.Take();
-            return new LuaCallResult(LuaCallStatus.Budget, false, 0, $"E_BUDGET: over {budgetMs:0.#} ms");
+            return new LuaCallResult(LuaCallStatus.Budget, false, 0,
+                $"E_BUDGET: over {budgetMs:0.#} ms ({spent:0.0} ms, ~{_lastInstr} instructions) at {where}");
         }
         if (status != 0)
         {
