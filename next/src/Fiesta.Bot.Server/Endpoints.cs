@@ -712,7 +712,7 @@ public static class ObservationEndpoints
             double[] A(Estimate e) => [e.Value, e.Low, e.High, e.Samples];
             return Results.Json(new
             {
-                mobId, name = h.Data.Mob(mobId)?.Name, detect = A(E(MobFact.DetectRadius)), leash = A(E(MobFact.ChaseDistance)), reach = A(E(MobFact.Reach)),
+                mobId, name = h.Data.Mob(mobId)?.Name, detect = A(E(MobFact.DetectRadius)), leash = A(E(MobFact.ChaseDistance)), reach = A(E(MobFact.Reach)), spellReach = A(E(MobFact.SpellReach)),
                 interval = A(E(MobFact.AttackInterval)), hit = A(E(MobFact.HitAvg)),
             }, Http.Json);
         });

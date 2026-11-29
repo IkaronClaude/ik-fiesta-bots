@@ -207,6 +207,9 @@ public enum InboundKind : ushort
     /// <summary>A charged buff (CHAR_CHARGEDBUFF_CMD 0x104A, the login list: bag expansions, exp boosts...): A the buff
     /// key, B its ChargedEffect handle. A = -1 opens a fresh list (the ones before it are gone).</summary>
     ChargedBuff,
+    /// <summary>Someone else's skill started at a target (SOMEONESKILLBASH_HIT_OBJ_START 0x244F): H caster, H2 target,
+    /// A skill, B cast index.</summary>
+    OtherSkillStart,
 }
 
 /// <summary>One decoded inbound event stored in rings. Variable text lives in <see cref="Text"/> (rare kinds only).</summary>
@@ -403,7 +406,7 @@ public sealed class CombatDecoder : IPacketDecoder
 {
     /// <inheritdoc/>
     public IReadOnlyList<ushort> Opcodes { get; } =
-        [0x2448, 0x2449, 0x243C, 0x244A, 0x2402, 0x244E, 0x2452, 0x2434, 0x2435, 0x2437, 0x2438, 0x243D, 0x2447, 0x2009, 0x244D];
+        [0x2448, 0x2449, 0x243C, 0x244A, 0x2402, 0x244E, 0x244F, 0x2452, 0x2434, 0x2435, 0x2437, 0x2438, 0x243D, 0x2447, 0x2009, 0x244D];
 
     /// <inheritdoc/>
     public void Decode(ushort op, ReadOnlySpan<byte> p, long at, WireProfile wire, IEventSink sink)
@@ -440,6 +443,10 @@ public sealed class CombatDecoder : IPacketDecoder
             case 0x244E:   // SKILLBASH_HIT_OBJ_START {skill, target, index}
                 if (p.Length < 6) return;
                 e.Kind = InboundKind.SkillCastStart; e.A = Rd.U16(p, 0); e.Handle2 = Rd.U16(p, 2); e.B = Rd.U16(p, 4);
+                break;
+            case 0x244F:   // SOMEONESKILLBASH_HIT_OBJ_START {caster, castinfo {skill, target, index}}
+                if (p.Length < 8) return;
+                e.Kind = InboundKind.OtherSkillStart; e.Handle = Rd.U16(p, 0); e.A = Rd.U16(p, 2); e.Handle2 = Rd.U16(p, 4); e.B = Rd.U16(p, 6);
                 break;
             case 0x2452:   // SKILLBASH_HIT_DAMAGE {index, caster, n, n x 14 {target u16, flag u16?, damage u32, resthp u32, ...}}
             {
