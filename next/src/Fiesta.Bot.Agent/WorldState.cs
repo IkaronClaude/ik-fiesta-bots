@@ -179,6 +179,8 @@ public sealed class EntityTable
     internal readonly string?[] Name = new string?[Cap];
     internal readonly double[] Body = new double[Cap];
     internal readonly long[] LastSwingAt = new long[Cap];
+    /// <summary>When the entity last started a swing at us (SWING_START), -1 none seen.</summary>
+    internal readonly long[] SwingStartAt = new long[Cap];
     internal readonly double[] HitDist = new double[Cap];
 
     /// <summary>Abnormal states kept per entity (more are dropped: the view shows a few under the target).</summary>
@@ -285,7 +287,7 @@ public sealed class EntityTable
             _livePos[s] = LiveN; Live[LiveN++] = s;
             Handle[s] = handle; HpV[s] = -1; MaxHpV[s] = -1; Lvl[s] = -1; TargetH[s] = -1; TargetAt[s] = -1; HitUsAt[s] = -1; DamagedAt[s] = -1;
             HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1;
-            LastSwingAt[s] = -1; HitDist[s] = -1; AbN[s] = 0;
+            LastSwingAt[s] = -1; SwingStartAt[s] = -1; HitDist[s] = -1; AbN[s] = 0;
         }
         Kinds[s] = kind; Mob[s] = mob; X[s] = x; Y[s] = y; ToX[s] = x; ToY[s] = y; Spd[s] = 0; MoveAt[s] = now; Ran[s] = false;
         return s;
@@ -1031,7 +1033,17 @@ public sealed class WorldState
                     var dmg = e.A >= 0 ? e.A : Math.Max(0, (long)Self.Hp - e.B);
                     if (e.B >= 0) { Self.Hp = e.B; ev.Raise(EventKind.HpChanged, e.B, (long)Self.MaxHp); }
                     var s = Entities.SlotOf(e.Handle);
-                    if (s >= 0)
+                    // a swing begun before our last spawn (a revive, a map entry) was aimed at where we were then: the game
+                    // revives us at once, and hits already in flight land after the revive moved us - NextM took 14 such
+                    // hits in a day, some 0.1-0.9 s after REVIVESAME, and a mob's reach was learned as the distance from the
+                    // revive point to the death spot (ArchMageBook 6284 u, two mobs 13k; operator's call). Its damage is
+                    // real; where it came from, and that the mob is on us, are not.
+                    var stale = s >= 0 && e.Kind == InboundKind.Damage && Self.SpawnedAt >= 0 && Entities.SwingStartAt[s] >= 0 && Entities.SwingStartAt[s] < Self.SpawnedAt;
+                    if (s >= 0 && stale)
+                    {
+                        if (Knowledge is { } ks && Entities.Mob[s] >= 0) ks.Sample(Entities.Mob[s], MobFact.HitAvg, dmg);
+                    }
+                    else if (s >= 0)
                     {
                         var first = Entities.HitUsAt[s] < 0 || now - Entities.HitUsAt[s] > 15000;
                         Entities.HitUsAt[s] = now; Entities.TargetH[s] = me; Entities.TargetAt[s] = now;
@@ -1094,7 +1106,7 @@ public sealed class WorldState
                 if (e.Handle2 == me)
                 {
                     var s = Entities.SlotOf(e.Handle);
-                    if (s >= 0) { Entities.TargetH[s] = me; Entities.TargetAt[s] = now; }
+                    if (s >= 0) { Entities.TargetH[s] = me; Entities.TargetAt[s] = now; Entities.SwingStartAt[s] = now; }
                 }
                 break;
             case InboundKind.MoveFail:
