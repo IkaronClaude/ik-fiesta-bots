@@ -151,5 +151,7 @@ public class PooledSightFenceTests
         Assert.Equal(300, ks.Mob(500, f).Low);                 // nothing inside the fence: the pool's bound
         foreach (var r in new[] { 890.0, 910, 1140, 1145 }) ks.ObserveAtLeast(318, f, r);
         Assert.Equal(1145, ks.Mob(318, f).Low);                // its own four readings agree: it sees far
+        ks.ObserveAtLeast(321, f, 222); ks.ObserveAtLeast(321, f, 210);
+        Assert.Equal(230, ks.Mob(321, f).Low);                 // four of its own: the far one is still an outlier
     }
 }

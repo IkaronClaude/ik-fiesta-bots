@@ -877,7 +877,11 @@ public sealed class KnowledgeStore : IKnowledgeStore
             var s = new double[n]; Array.Copy(o, s, n); Array.Sort(s);
             return FenceOfSorted(s, n);
         }
-        private static double FenceOfSorted(double[] s, int n) { double q1 = s[n / 4], q3 = s[3 * n / 4]; return q3 + 1.5 * (q3 - q1); }
+        // quartiles by linear interpolation between the order statistics: s[3n/4] is the largest value itself for n = 4
+        // (and n = 5), so the fence could never leave out the reading it is there to judge - IceViVi's 1140 u stood
+        // again as soon as it had four readings (1140, 230, 222, ...: NextM 23:00)
+        private static double FenceOfSorted(double[] s, int n) { double q1 = Quantile(s, n, 0.25), q3 = Quantile(s, n, 0.75); return q3 + 1.5 * (q3 - q1); }
+        private static double Quantile(double[] s, int n, double p) { var x = (n - 1) * p; var i = (int)x; return i + 1 < n ? s[i] + (x - i) * (s[i + 1] - s[i]) : s[n - 1]; }
         public Estimate Get()
         {
             if (N == 0 && Bounds == 0) return Estimate.Unknown;
