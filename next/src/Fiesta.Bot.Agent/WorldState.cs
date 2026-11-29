@@ -276,6 +276,8 @@ public sealed class EntityTable
     public int TargetOf(int slot) => TargetH[slot];
     /// <summary>Last time it hit us (ms), -1 never.</summary>
     public long LastHitUsAt(int slot) => HitUsAt[slot];
+    /// <summary>When the mob last began a skill at us (OtherSkillStart), -1 never.</summary>
+    public long SkillAtUsStartedAt(int slot) => SkillStartAt[slot];
     /// <summary>Where it was last damaged (leash origin), null never.</summary>
     public (double X, double Y)? LastHitPos(int slot) => DamagedAt[slot] >= 0 ? (HitPosX[slot], HitPosY[slot]) : null;
     /// <summary>Where its chase of us began (its first run leg at us, or its first hit), null when not chasing.</summary>

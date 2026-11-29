@@ -160,7 +160,7 @@ public static class Burst
     public static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot)
     {
         var w = ctx.World; var f = w.Fight;
-        double dps = 0, dvar = 0, strongest = 0, strongestVar = 0; var unknown = 0;
+        double dps = 0, dvar = 0, strongest = 0, strongestVar = 0, inFlight = 0, inFlightVar = 0; var unknown = 0;
         var s = ctx.Scratch(1024); var (x, y) = w.Self.Pos;
         var n = w.Grid.Query(x, y, 2500, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
         for (var i = 0; i <= n; i++)
@@ -195,6 +195,15 @@ public static class Burst
             dps += hit.Value * rate;
             dvar += sd * sd * rate;
             if (hit.Value * rate > strongest) { strongest = hit.Value * rate; strongestVar = sd * sd * rate; }
+            // a spell it began at us that has not landed yet is a hit already on its way, not a rate: it lands within the
+            // cast (~0.85 s for MasicStaff). NextA read 'ttd 1.4 s' at 799 HP with one MasicStaff's spell in the air; it
+            // landed 50 ms later for 397 and the next for 402 - dead 1.05 s after the decision (EldCem01 17:23:23-24).
+            // A cast older than one attack interval that never landed was broken off.
+            var cast = w.Entities.SkillAtUsStartedAt(sl);
+            if (cast >= 0 && cast > w.Entities.LastHitUsAt(sl) && (w.Self.SpawnedAt < 0 || cast >= w.Self.SpawnedAt) && ctx.Now - cast < iv.Value)
+            {
+                inFlight += hit.Value; inFlightVar += sd * sd;
+            }
         }
         // an attacker not measured yet hits like the strongest measured one in this fight, not for nothing (NextM COMMITs
         // on a Marlone pack with '4 attacker(s) not measured yet' and died, 01:23); still counted as unknown
@@ -202,6 +211,7 @@ public static class Burst
         double hp = w.Self.Hp;
         var stoneReady = w.Self.HpStones > 0 && f.StoneHeal.N > 0 && (f.LastStoneAt < 0 || f.StoneGap < 0 || ctx.Now - f.LastStoneAt >= f.StoneGap);
         if (stoneReady) hp += Math.Max(0, f.StoneHeal.Mean - ConfidenceSd * f.StoneHeal.Sd);
+        hp -= inFlight + ConfidenceSd * Math.Sqrt(inFlightVar);
         return (DamageReaches(hp, dps, ConfidenceSd * Math.Sqrt(dvar)), unknown);
     }
 
@@ -209,8 +219,8 @@ public static class Burst
     /// a t + b sqrt(t) = hp (infinity when nothing hits).</summary>
     public static double DamageReaches(double hp, double a, double b)
     {
-        if (a <= 0) return b > 0 ? (hp / b) * (hp / b) : double.PositiveInfinity;
         if (hp <= 0) return 0;
+        if (a <= 0) return b > 0 ? (hp / b) * (hp / b) : double.PositiveInfinity;
         var r = (-b + Math.Sqrt(b * b + 4 * a * hp)) / (2 * a);
         return r * r;
     }
