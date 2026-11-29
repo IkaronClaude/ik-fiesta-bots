@@ -761,6 +761,9 @@ public sealed class JobScheduler : IJobScheduler, IDisposable
 /// <summary>An interval estimate learned from observations.</summary>
 public sealed record Estimate(double Value, double Low, double High, int Samples)
 {
+    /// <summary>Standard deviation of the direct samples, -1 when too few carry it (facts learned before the spread
+    /// was kept have none until new samples come in).</summary>
+    public double Sd { get; init; } = -1;
     /// <summary>Nothing known.</summary>
     public static readonly Estimate Unknown = new(-1, -1, -1, 0);
 }
@@ -843,6 +846,8 @@ public sealed class KnowledgeStore : IKnowledgeStore
         /// chaser kept after a revive, its run starting 1604 u off) while its other sightings sat under 300 u, and every
         /// Zombie of EldCem01 then counted as joining any pull: each one a BACK OFF, the quest given up (07:32-08:01).</summary>
         public double[]? Obs; public int ObsN, ObsAt;
+        /// <summary>The spread of the direct samples (its own count: rows saved before it was kept have Sum/N without it).</summary>
+        public double SqSum, SqSumSq; public int SqN;
         public const int ObsCap = 64;
         public void AddLow(double v)
         {
@@ -864,7 +869,8 @@ public sealed class KnowledgeStore : IKnowledgeStore
         {
             if (N == 0 && Bounds == 0) return Estimate.Unknown;
             var v = N > 0 ? Sum / N : !double.IsNaN(Lo) && !double.IsNaN(Hi) ? (Lo + Hi) / 2 : !double.IsNaN(Lo) ? Lo : Hi;
-            return new Estimate(v, double.IsNaN(Lo) ? v : Lo, double.IsNaN(Hi) ? v : Hi, N + Bounds);
+            var sd = SqN >= 2 ? Math.Sqrt(Math.Max(0, SqSumSq / SqN - (SqSum / SqN) * (SqSum / SqN))) : -1;
+            return new Estimate(v, double.IsNaN(Lo) ? v : Lo, double.IsNaN(Hi) ? v : Hi, N + Bounds) { Sd = sd };
         }
     }
     private readonly ConcurrentDictionary<(int, MobFact), Acc> _mob = new();
@@ -886,6 +892,7 @@ public sealed class KnowledgeStore : IKnowledgeStore
             {
                 sb.Append(string.Create(inv, $"{mob}\t{fact}\t{a.Lo:R}\t{a.Hi:R}\t{a.Sum:R}\t{a.N}\t{a.Bounds}\t"));
                 for (var i = 0; i < a.ObsN; i++) { if (i > 0) sb.Append(';'); sb.Append(a.Obs![i].ToString("R", inv)); }
+                sb.Append(string.Create(inv, $"\t{a.SqN};{a.SqSum:R};{a.SqSumSq:R}"));
                 sb.Append('\n');
             }
         return sb.ToString();
@@ -905,6 +912,10 @@ public sealed class KnowledgeStore : IKnowledgeStore
             if (p.Length > 7 && p[7].Length > 0)
                 foreach (var o in p[7].Split(';'))
                     if (double.TryParse(o, System.Globalization.NumberStyles.Float, inv, out var ov)) acc.AddLow(ov);
+            // the samples' spread (older files have none)
+            if (p.Length > 8 && p[8].Split(';') is { Length: 3 } q && int.TryParse(q[0], out var qn)
+                && double.TryParse(q[1], System.Globalization.NumberStyles.Float, inv, out var qs) && double.TryParse(q[2], System.Globalization.NumberStyles.Float, inv, out var qss))
+            { acc.SqN = qn; acc.SqSum = qs; acc.SqSumSq = qss; }
             _mob[(mob, f)] = acc;
         }
     }
@@ -927,6 +938,7 @@ public sealed class KnowledgeStore : IKnowledgeStore
         lock (a)
         {
             a.Sum += value; a.N++;
+            a.SqSum += value; a.SqSumSq += value * value; a.SqN++;
             a.Lo = double.IsNaN(a.Lo) ? value : Math.Min(a.Lo, value);
             a.Hi = double.IsNaN(a.Hi) ? value : Math.Max(a.Hi, value);
         }
