@@ -113,6 +113,29 @@ public class BurstTests
     }
 
     [Fact]
+    public void A_spell_already_cast_at_us_is_a_hit_on_its_way()
+    {
+        using var t = Fight(mobHp: 5000, attackers: [2000]);
+        var slot = t.Ctx.World.Entities.SlotOf(2000);
+        var before = Burst.TimeToDie(t.Ctx, slot).Ttd;
+        var me = t.Ctx.World.Self.Handle;
+        t.Ev(InboundKind.OtherSkillStart, h: 2000, a: 9, h2: me, b: 1);
+        t.Tick();
+        var inAir = Burst.TimeToDie(t.Ctx, slot).Ttd;
+        Assert.True(inAir < before, $"in the air {inAir} vs before {before}");
+        // it lands: the HP drop is the hit, no longer a lump on top
+        var hp = (long)t.Ctx.World.Self.Hp;
+        t.Ev(InboundKind.SkillDamage, h: 2000, h2: me, a: 20, b: hp - 20, c: 1);
+        t.Tick();
+        var landed = Burst.TimeToDie(t.Ctx, slot).Ttd;
+        Assert.Equal(inAir, landed, 1);
+        // a cast older than one attack interval that never landed was broken off
+        t.Ev(InboundKind.OtherSkillStart, h: 2000, a: 9, h2: me, b: 2);
+        t.Tick(30);
+        Assert.Equal(landed, Burst.TimeToDie(t.Ctx, slot).Ttd, 6);
+    }
+
+    [Fact]
     public void A_rare_big_hit_does_not_price_every_hit()
     {
         // NextA vs MasicStaff (13:19): mean 300, highest 700, a hit every 2.3 s against ~1000 HP read 'ttd 1.7 s' with
