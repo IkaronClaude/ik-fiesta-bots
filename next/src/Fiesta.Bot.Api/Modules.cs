@@ -444,6 +444,16 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
 public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
 {
     private WorldState W => Ctx.World;
+    /// <summary>Are we clearly faster than h (its run speed from MobInfo over ours below MobSight.OutrunRatio)? A rider
+    /// passes such a mob: it may see us, it cannot catch us.</summary>
+    [LuaFn]
+    public bool Outruns(int h)
+    {
+        var s = W.Entities.SlotOf(h); if (s < 0) return false;
+        var vb = W.Self.RunSpeed;
+        var vm = Ctx.Data.Mob(W.Entities.MobId(s)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
+        return vb > 0 && vm > 0 && vm / vb < MobSight.OutrunRatio;
+    }
     /// <summary>Auto-attack reach against h: (body + weapon reach) * 1.25.</summary>
     [LuaFn] public double BashReach(int h) { var s = W.Entities.SlotOf(h); return s < 0 ? -1 : GameRules.Attackable(Ctx, s) + GameRules.ClientSlack; }
     /// <summary>The client's attackable distance to h: where it walks to (this - 1) before swinging.</summary>
