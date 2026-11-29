@@ -14,6 +14,23 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     /// per unit (bot behaviour): danger grows much faster than the gap - a +1 mob is a fair fight, a +7 kills in seconds.
     /// Linear, Sand Hill's walk past lv 34-39 still beat Eld > Moonlight Tomb to the Graveyard; squared, it does not.</summary>
     public const double RouteAboveCost = 0.5;
+    /// <summary>Extra cost per unit of a walk through a danger mark of weight 1 (bot behaviour).</summary>
+    public const double MarkCost = 6;
+
+    /// <summary>A danger mark's weight for a bot of this level and max HP: a death counts 2, a survived fight its HP lost
+    /// (as a share of max HP); times the square root of the mobs that were on us; it halves with every level gained since
+    /// (the operator: allow the leg back slowly on level-up), shrinks with the square of max HP grown since (better gear,
+    /// more levels: the same hits take less of us), and is gone once the mobs there ignore us (more than
+    /// <see cref="GameRules.MobIgnoresLevelGap"/> levels below).</summary>
+    public static double MarkWeight(DangerMark m, int level, double maxHp)
+    {
+        if (m.MobLevel >= 0 && m.MobLevel + GameRules.MobIgnoresLevelGap < level) return 0;
+        var w = (m.Died ? 2 : m.HpLost) * Math.Sqrt(Math.Max(1, m.Attackers));
+        if (level > m.OurLevel) w *= Math.Pow(0.5, level - m.OurLevel);
+        if (maxHp > 0 && m.OurMaxHp > 0 && maxHp > m.OurMaxHp) w *= (m.OurMaxHp / maxHp) * (m.OurMaxHp / maxHp);
+        return MarkCost * w;
+    }
+
     /// <summary>Target map name.</summary>
     public string TargetMap { get; } = targetMap;
     /// <inheritdoc/>
@@ -67,7 +84,8 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         var lv = w.Self.Level;
         Func<SpawnArea, double> hazard = a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi && mi.Level > lv
             ? RouteAboveCost * (mi.Level - lv) * (mi.Level - lv) : 0;
-        var route = ctx.Atlas.Route(w.Map.MapId, px, py, target.Id, x, y, avoid, danger, lv, hazard);
+        var maxHp = w.Self.MaxHp;
+        var route = ctx.Atlas.Route(w.Map.MapId, px, py, target.Id, x, y, avoid, danger, lv, hazard, m => MarkWeight(m, lv, maxHp));
         if (route is null || route.Hops.Count == 0)
         {
             // no known link from this map: walk to the nearest gate exit we have not explored, to learn where it leads
