@@ -77,6 +77,19 @@ public sealed class HostServices : IAsyncDisposable
         ClientFiles.For(ClientRoot).OnMiss = (what, tried) => Console.WriteLine($"[files] not found: {what}; tried {string.Join(", ", tried)}");
         Atlas.GateCorrected += (m, gx, gy, to, n) => Console.WriteLine($"[atlas] gate on map {m} at ({gx:0},{gy:0}) leads to map {to}: {n} table link(s) from that spot to other maps dropped");
         Atlas.GateLearned += (m, gx, gy, to) => { lock (Atlas) File.AppendAllText(gates, $"{m}\t{gx:0}\t{gy:0}\t{to}\n"); };
+        // danger marks: map, x, y, mob level, attackers, HP lost share, died, our level, our max HP, unix ms
+        var marks = Path.Combine(DataDir, "knowledge-danger.tsv");
+        if (File.Exists(marks))
+            foreach (var line in File.ReadAllLines(marks))
+            {
+                var p = line.Split('\t');
+                if (p.Length < 10) continue;
+                var inv = System.Globalization.CultureInfo.InvariantCulture;
+                Atlas.AddMark(new DangerMark(int.Parse(p[0]), double.Parse(p[1], inv), double.Parse(p[2], inv), int.Parse(p[3]), int.Parse(p[4]),
+                    double.Parse(p[5], inv), p[6] == "1", int.Parse(p[7]), double.Parse(p[8], inv), long.Parse(p[9])), quiet: true);
+            }
+        Atlas.MarkAdded += m => { lock (Atlas) File.AppendAllText(marks, string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{m.MapId}\t{m.X:0}\t{m.Y:0}\t{m.MobLevel}\t{m.Attackers}\t{m.HpLost:0.00}\t{(m.Died ? 1 : 0)}\t{m.OurLevel}\t{m.OurMaxHp:0}\t{m.AtUnixMs}\n")); };
         var pvp = Path.Combine(DataDir, "atlas-pvp-maps.txt");
         if (File.Exists(pvp)) foreach (var line in File.ReadAllLines(pvp)) if (int.TryParse(line, out var pm)) Atlas.LearnPvp(pm);
         Atlas.PvpLearned += m => { lock (Atlas) File.AppendAllText(pvp, m + Environment.NewLine); };
@@ -348,6 +361,7 @@ public sealed class BotRuntime
         };
         ctx.World.Self.Seed(login.CharacterName, login.ClassId, _h.Data.ClassFamily(login.ClassId), login.Level);
         ctx.Learners.Add(new AggroLearner());
+        ctx.Learners.Add(new DangerLearner());
         ctx.Learners.Add(new AtlasLearner());
         ctx.Learners.Add(new SurveyLearner());
         ctx.Learners.Add(new ShopLearner());

@@ -14,6 +14,11 @@ public readonly record struct RouteHop(int From, double X, double Y, int To, int
 /// portal there stands beside that spot).</summary>
 public readonly record struct TownPortalSpot(int Index, int MinLevel, int MapId, double X, double Y);
 
+/// <summary>A spot where a bot died or a fight took most of its HP: the strongest attacker's level, how many were on it,
+/// the HP lost as a share of its max (a death counts as at least 1), and the bot's level and max HP then - so the spot's
+/// danger can be judged again for a stronger bot (<see cref="WorldAtlas.MarkHazard"/>). Shared by every bot.</summary>
+public readonly record struct DangerMark(int MapId, double X, double Y, int MobLevel, int Attackers, double HpLost, bool Died, int OurLevel, double OurMaxHp, long AtUnixMs);
+
 /// <summary>A route between maps: the hops in order and the walking cost (world units, straight segments).</summary>
 public sealed record WorldRoute(IReadOnlyList<RouteHop> Hops, double Cost);
 
@@ -334,9 +339,52 @@ public sealed class WorldAtlas
     /// longer clean walk beat a short walk through them (NextA took the portal to Sand Hill and walked past lv 34-39
     /// wolves and HobBs to Moonlight Tomb instead of Eld > Moonlight Tomb, 4 deaths in an hour).</param>
     public WorldRoute? Route(int fromMap, double fx, double fy, int toMap, double tx = double.NaN, double ty = double.NaN, Func<int, bool>? avoid = null,
-        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null)
+        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null, Func<DangerMark, double>? markWeight = null)
     {
-        lock (_gate) return RouteLocked(fromMap, fx, fy, toMap, tx, ty, avoid, dangerous, level, hazard);
+        lock (_gate) return RouteLocked(fromMap, fx, fy, toMap, tx, ty, avoid, dangerous, level, hazard, markWeight);
+    }
+
+    private readonly Dictionary<int, List<DangerMark>> _marks = new();
+    /// <summary>Marks kept per map (the oldest go first).</summary>
+    public const int MarksPerMap = 64;
+    /// <summary>How far round a mark a walk counts as passing it (world units).</summary>
+    public const double MarkRadius = 600;
+    /// <summary>Raised (outside the lock) when a mark was added, to persist it.</summary>
+    public event Action<DangerMark>? MarkAdded;
+    /// <summary>Record a danger mark (persisted through <see cref="MarkAdded"/> unless <paramref name="quiet"/>).</summary>
+    public void AddMark(DangerMark m, bool quiet = false)
+    {
+        if (ReferenceEquals(this, Empty)) return;
+        lock (_gate)
+        {
+            if (!_marks.TryGetValue(m.MapId, out var l)) _marks[m.MapId] = l = new();
+            l.Add(m);
+            if (l.Count > MarksPerMap) l.RemoveAt(0);
+        }
+        if (!quiet) MarkAdded?.Invoke(m);
+    }
+    /// <summary>The marks on a map (a copy).</summary>
+    public DangerMark[] MarksOn(int mapId) { lock (_gate) return _marks.TryGetValue(mapId, out var l) ? l.ToArray() : []; }
+
+    /// <summary>The extra cost of a straight walk past danger marks: for each mark within <see cref="MarkRadius"/> of the
+    /// walk, the stretch inside that radius times the mark's weight now (the caller judges it for the bot asking).</summary>
+    public double MarkHazard(int mapId, double ax, double ay, double bx, double by, Func<DangerMark, double> weight)
+    {
+        if (!_marks.TryGetValue(mapId, out var l) || l.Count == 0) return 0;
+        double dx = bx - ax, dy = by - ay, len = Math.Sqrt(dx * dx + dy * dy), sum = 0;
+        if (len <= 0) return 0;
+        foreach (var m in l)
+        {
+            var w = weight(m);
+            if (w <= 0) continue;
+            double fx = ax - m.X, fy = ay - m.Y;
+            double b = (fx * dx + fy * dy) / len, c = fx * fx + fy * fy - MarkRadius * MarkRadius, disc = b * b - c;
+            if (disc <= 0) continue;
+            var sq = Math.Sqrt(disc);
+            double t0 = Math.Clamp(-b - sq, 0, len), t1 = Math.Clamp(-b + sq, 0, len);
+            if (t1 > t0) sum += (t1 - t0) * w;
+        }
+        return sum;
     }
 
     /// <summary>The extra cost of a straight walk: for each spawn area it passes, the stretch inside the area (its radius plus
@@ -399,7 +447,7 @@ public sealed class WorldAtlas
     private readonly Dictionary<int, int> _easiest = new();
 
     private WorldRoute? RouteLocked(int fromMap, double fx, double fy, int toMap, double tx, double ty, Func<int, bool>? avoid = null,
-        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null)
+        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null, Func<DangerMark, double>? markWeight = null)
     {
         if (fromMap == toMap) return new WorldRoute([], double.IsNaN(tx) ? 0 : Dist(fx, fy, tx, ty));
         if (!_nodesByMap.TryGetValue(fromMap, out var starts) || !_nodesByMap.ContainsKey(toMap)) return null;
@@ -431,6 +479,8 @@ public sealed class WorldAtlas
                 var nd = du + c;
                 if (hazard is not null && vm == _nodes[u].Map)
                     nd = du + c + SegmentHazard(vm, _nodes[u].X, _nodes[u].Y, _nodes[v].X, _nodes[v].Y, hazard);
+                if (markWeight is not null && vm == _nodes[u].Map)
+                    nd += MarkHazard(vm, _nodes[u].X, _nodes[u].Y, _nodes[v].X, _nodes[v].Y, markWeight);
                 if (nd < dist[v]) { dist[v] = nd; prev[v] = u; pq.Enqueue(v, nd); }
             }
         }

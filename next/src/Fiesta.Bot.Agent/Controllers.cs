@@ -940,6 +940,70 @@ public interface ILearner
     void Observe(in InboundEvent evt, AgentContext ctx);
 }
 
+/// <summary>Danger marks: where we died, or where a fight took most of our HP (the HP lost summed over the fight, stones
+/// healing in between included), with the strongest attacker's level and how many were on us. The route search prices
+/// walks through them (operator: learn from damage taken and deaths, deprioritise that leg, allow it back slowly).</summary>
+public sealed class DangerLearner : ILearner
+{
+    /// <summary>A survived fight that took this share of our max HP (summed) marks its spot.</summary>
+    public const double HeavyLoss = 0.6;
+    private bool _fight;
+    private double _lost, _lowHp, _lowX, _lowY, _lastHp = -1;
+    private int _attackers, _mobLevel = -1;
+
+    /// <inheritdoc/>
+    public void Observe(in InboundEvent e, AgentContext ctx)
+    {
+        var w = ctx.World; var self = w.Self;
+        if (e.Kind is InboundKind.MapLink or InboundKind.MapLoginAck) { _fight = false; _lastHp = -1; return; }
+        if (e.Kind == InboundKind.DeadMenu)
+        {
+            if (_fight || _attackers > 0) Mark(ctx, true);
+            _fight = false; _lastHp = -1;
+            return;
+        }
+        var inCombat = self.InCombat(ctx.Now);
+        if (inCombat && !_fight && !self.Dead)
+        {
+            _fight = true; _lost = 0; _attackers = 0; _mobLevel = -1;
+            _lowHp = self.Hp; (_lowX, _lowY) = self.Pos;
+        }
+        if (e.Kind == InboundKind.SelfHp)
+        {
+            if (_fight && _lastHp >= 0 && self.Hp < _lastHp) _lost += _lastHp - self.Hp;
+            _lastHp = self.Hp;
+            if (_fight)
+            {
+                if (self.Hp <= _lowHp) { _lowHp = self.Hp; (_lowX, _lowY) = self.Pos; }
+                // who is on us now (the world forgets them at the death menu, so they are counted while it lasts)
+                var s = ctx.Scratch(1024); var (px, py) = self.Pos;
+                var n = w.Grid.Query(px, py, 1500, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
+                int att = 0, lvl = -1;
+                for (var i = 0; i < n; i++)
+                    if ((w.KindOf(s[i], ctx.Now) & EntityKind.Aggro) != 0) { att++; lvl = Math.Max(lvl, w.Entities.Level(s[i])); }
+                if (att > _attackers) _attackers = att;
+                if (lvl > _mobLevel) _mobLevel = lvl;
+            }
+        }
+        if (_fight && !inCombat && !self.Dead)
+        {
+            _fight = false;
+            if (self.MaxHp > 0 && _lost / self.MaxHp >= HeavyLoss) Mark(ctx, false);
+        }
+    }
+
+    private void Mark(AgentContext ctx, bool died)
+    {
+        var self = ctx.World.Self;
+        var share = self.MaxHp > 0 ? _lost / self.MaxHp : 0;
+        if (died) share = Math.Max(1, share);
+        var (x, y) = died ? self.Pos : (_lowX, _lowY);
+        var m = new DangerMark(ctx.World.Map.MapId, x, y, _mobLevel, Math.Max(1, _attackers), share, died, self.Level, self.MaxHp, SystemClock.UnixMs(ctx.Now));
+        ctx.Atlas.AddMark(m);
+        ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"DANGER MARK on {ctx.World.Map.MapName} at ({x:0},{y:0}): {(died ? "died" : "survived")}, lost {share * 100:0} % of max HP to {Math.Max(1, _attackers)} mob(s), strongest lv {_mobLevel}, we lv {self.Level} - routes through it cost more until we outgrow it");
+    }
+}
+
 /// <summary>Detect radius: when a mob that never touched us starts running at us, the distance is a lower bound of its
 /// detect radius.</summary>
 public sealed class AggroLearner : ILearner

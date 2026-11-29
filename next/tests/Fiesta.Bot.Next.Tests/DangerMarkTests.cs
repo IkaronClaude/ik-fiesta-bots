@@ -1,0 +1,37 @@
+using Fiesta.Bot.Agent;
+using Fiesta.Bot.Services;
+using Xunit;
+
+namespace Fiesta.Bot.Next.Tests;
+
+/// <summary>Where we died or nearly did is priced into routes, and the price fades as we outgrow the spot.</summary>
+public class DangerMarkTests
+{
+    private static DangerMark Death(int ourLevel = 32, double maxHp = 1000, int mobLevel = 39, int attackers = 2)
+        => new(75, 10000, 4000, mobLevel, attackers, 1, true, ourLevel, maxHp, 0);
+
+    [Fact]
+    public void A_death_weighs_most_and_fades_with_levels_and_hp_until_the_mobs_ignore_us()
+    {
+        var m = Death();
+        var now = TravelProcedure.MarkWeight(m, 32, 1000);
+        Assert.Equal(TravelProcedure.MarkCost * 2 * Math.Sqrt(2), now, 6);
+        Assert.Equal(now / 2, TravelProcedure.MarkWeight(m, 33, 1000), 6);          // a level up halves it
+        Assert.Equal(now / 4, TravelProcedure.MarkWeight(m, 32, 2000), 6);          // twice the HP: a quarter
+        Assert.Equal(0, TravelProcedure.MarkWeight(m, 50, 1000));                   // lv 39 mobs ignore a lv 50
+        var survived = m with { Died = false, HpLost = 0.7 };
+        Assert.True(TravelProcedure.MarkWeight(survived, 32, 1000) < now);
+    }
+
+    [Fact]
+    public void A_walk_through_a_mark_costs_its_stretch_inside_the_radius()
+    {
+        var a = WorldAtlas.CreateEmpty();
+        a.AddMark(Death(), quiet: true);
+        // straight through the centre: the full diameter
+        Assert.Equal(2 * WorldAtlas.MarkRadius * 3, a.MarkHazard(75, 8000, 4000, 12000, 4000, _ => 3), 3);
+        // well clear of it, or on another map: nothing
+        Assert.Equal(0, a.MarkHazard(75, 8000, 6000, 12000, 6000, _ => 3));
+        Assert.Equal(0, a.MarkHazard(9, 8000, 4000, 12000, 4000, _ => 3));
+    }
+}
