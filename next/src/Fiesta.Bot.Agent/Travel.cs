@@ -10,6 +10,10 @@ namespace Fiesta.Bot.Agent;
 /// gates seen there are learned, then it plans again.</summary>
 public sealed class TravelProcedure(string targetMap, double x = double.NaN, double y = double.NaN, double within = 150, int maxMobLevel = int.MaxValue) : ProcedureBase
 {
+    /// <summary>The stretch of a walk through the spawn area of mobs k levels above us costs RouteAboveCost * k * k extra
+    /// per unit (bot behaviour): danger grows much faster than the gap - a +1 mob is a fair fight, a +7 kills in seconds.
+    /// Linear, Sand Hill's walk past lv 34-39 still beat Eld > Moonlight Tomb to the Graveyard; squared, it does not.</summary>
+    public const double RouteAboveCost = 0.5;
     /// <summary>Target map name.</summary>
     public string TargetMap { get; } = targetMap;
     /// <inheritdoc/>
@@ -60,7 +64,10 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         // the walk avoids the spawn areas of hostile mobs above maxMobLevel that lie on it
         Func<SpawnArea, bool>? danger = maxMobLevel == int.MaxValue ? null : a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi && mi.Level > maxMobLevel;
         if (ctx.Refused(target.Id)) { Fail($"{TargetMap} is avoided"); return; }
-        var route = ctx.Atlas.Route(w.Map.MapId, px, py, target.Id, x, y, avoid, danger, w.Self.Level);
+        var lv = w.Self.Level;
+        Func<SpawnArea, double> hazard = a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi && mi.Level > lv
+            ? RouteAboveCost * (mi.Level - lv) * (mi.Level - lv) : 0;
+        var route = ctx.Atlas.Route(w.Map.MapId, px, py, target.Id, x, y, avoid, danger, lv, hazard);
         if (route is null || route.Hops.Count == 0)
         {
             // no known link from this map: walk to the nearest gate exit we have not explored, to learn where it leads
