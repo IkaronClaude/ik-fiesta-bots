@@ -677,6 +677,13 @@ public static class MobSight
         if (mobId >= 0 && ctx.Knowledge.Mob(mobId, MobFact.DetectRadius) is { Samples: > 0 } own) return own.Value;
         return ctx.Knowledge.Mob(PooledMob, MobFact.DetectRadius) is { Samples: > 0 } all ? all.Value : DetectPrior;
     }
+    /// <summary>How far a mob type chases from where its chase began (<see cref="LeashLearner"/>): its own estimate once it
+    /// has one, else the pooled one over all mobs, else -1 (unknown).</summary>
+    public static double ChaseDistance(AgentContext ctx, int mobId)
+    {
+        if (mobId >= 0 && ctx.Knowledge.Mob(mobId, MobFact.ChaseDistance) is { Samples: > 0 } own) return own.Value;
+        return ctx.Knowledge.Mob(PooledMob, MobFact.ChaseDistance) is { Samples: > 0 } all ? all.Value : -1;
+    }
     /// <summary>Share of the radius the centre sits ahead of the mob (~1.4 r ahead, ~0.6 r behind).</summary>
     public const double SightAhead = 0.4;
     /// <summary>The circle; with the facing unknown (or anyFacing, for a walk that passes later when the mob may have
@@ -1097,10 +1104,16 @@ public sealed class LeashLearner : ILearner
         // ... and toward where it was first seen
         var (hx, hy) = en.SpawnPos(s);
         if (MoveController.Dist(e.X, e.Y, hx, hy) >= MoveController.Dist(e.A, e.B, hx, hy)) return;
+        // ... out of sight of us: a mob still on us steps about (a leg round us, toward home by chance) - those read as
+        // 15-71 u 'chases' of Bats and Spiders that were still fighting NextM (EldCem01 09:35-09:51)
+        var mob = en.MobId(s);
+        if (MoveController.Dist(e.A, e.B, px, py) < MobSight.Detect(ctx, mob)) return;
         var chased = MoveController.Dist(en.ChaseFromX[s], en.ChaseFromY[s], e.A, e.B);
         en.ChaseFromX[s] = -1; en.ChaseFromY[s] = -1;
-        var mob = en.MobId(s);
-        ctx.Knowledge.Sample(mob, MobFact.ChaseDistance, chased);
+        // it chased at least this far: a lower bound (the largest one that is not an outlier is the chase distance), for
+        // the type and pooled over all mobs (a type never shaken off yet chases like the others)
+        ctx.Knowledge.ObserveAtLeast(mob, MobFact.ChaseDistance, chased);
+        ctx.Knowledge.ObserveAtLeast(MobSight.PooledMob, MobFact.ChaseDistance, chased);
         ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"LEASH: {en.NameOf(s) ?? "?"} ({e.Handle}) turned back after chasing {chased:0} u (its chase distance now {ctx.Knowledge.Mob(mob, MobFact.ChaseDistance).Value:0} u over {ctx.Knowledge.Mob(mob, MobFact.ChaseDistance).Samples})");
     }
 }

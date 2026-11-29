@@ -357,13 +357,13 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     public double LeashLeft(int h)
     {
         var sl = W.Entities.SlotOf(h); if (sl < 0) return -1;
-        var chase = Ctx.Knowledge.Mob(W.Entities.MobId(sl), MobFact.ChaseDistance);
-        if (chase.Samples == 0) return -1;
+        var chase = MobSight.ChaseDistance(Ctx, W.Entities.MobId(sl));
+        if (chase < 0) return -1;
         // measured from where its chase began (LeashLearner's anchor), else where we last hit it
         if ((W.Entities.ChaseFrom(sl) ?? W.Entities.LastHitPos(sl)) is not { } a) return -1;
         var (ax, ay) = a;
         var (x, y) = W.Entities.Pos(sl, Ctx.Now);
-        return GameRules.LeashLeft(x, y, ax, ay, chase.Value);
+        return GameRules.LeashLeft(x, y, ax, ay, chase);
     }
     /// <summary>Family assist radius, -1 unknown.</summary>
     [LuaFn] public double AssistRadius(int h) => -1;
@@ -384,19 +384,46 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         if (ours < 0) return (-1, -1);
         var comp = mesh.Component[ours];
         var s = Ctx.Scratch(1024);
+        // the chasers (what is on us): the spot must lie farther from each than we are now, and past where each gives up
+        // (its chase distance from where its chase began). The nearest clear spot used to be taken in any direction, 225 u
+        // off: NextM's mounted flee re-aimed 8 times in 6 s inside EldCem01's bats, back and forth past its chasers, and
+        // died at 100 % -> 0 HP (09:58:24-09:58:30); in RouVal02's Marlone camp it hopped between clear spots until 9
+        // were on it (09:20)
         var n = W.Grid.Query(px, py, r + 800, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
+        Span<double> cxs = stackalloc double[MaxChasers], cys = stackalloc double[MaxChasers], cd = stackalloc double[MaxChasers];
+        Span<double> axs = stackalloc double[MaxChasers], ays = stackalloc double[MaxChasers], lim = stackalloc double[MaxChasers];
+        var c = 0; var need = 0.0;
+        for (var i = 0; i < n && c < MaxChasers; i++)
+        {
+            if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) == 0) continue;
+            var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
+            cxs[c] = mx; cys[c] = my; cd[c] = MoveController.Dist(mx, my, px, py);
+            var (ax, ay) = W.Entities.ChaseFrom(s[i]) ?? W.Entities.LastHitPos(s[i]) ?? (mx, my);
+            axs[c] = ax; ays[c] = ay; lim[c] = MobSight.ChaseDistance(Ctx, W.Entities.MobId(s[i]));
+            // the shortest run that leaves its leash circle (we are inside it while it chases)
+            if (lim[c] >= 0) need = Math.Max(need, lim[c] - MoveController.Dist(ax, ay, px, py) + GameRules.PlayerBody);
+            c++;
+        }
+        // rings from the nearest distance that can clear every leash out to r past it (r alone with no leash known)
+        double lo = Math.Max(r / 4, need), hi = Math.Max(r, lo + r * 3 / 4);
+        if (hi > r) n = W.Grid.Query(px, py, hi + 800, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
         var searches = 0;
         for (var ring = 1; ring <= 4; ring++)
             for (var k = 0; k < 16; k++)
             {
-                var a = k * Math.PI / 8; var d = r * ring / 4;
+                var a = k * Math.PI / 8; var d = lo + (hi - lo) * (ring - 1) / 3;
                 double x = px + Math.Cos(a) * d, y = py + Math.Sin(a) * d;
+                var ok = true;
+                for (var j = 0; j < c && ok; j++)
+                    if (MoveController.Dist(cxs[j], cys[j], x, y) <= cd[j]
+                        || (lim[j] >= 0 && MoveController.Dist(axs[j], ays[j], x, y) <= lim[j])) ok = false;
+                if (!ok) continue;
                 var (tx, ty) = BlockLayer.ToTile(x, y);
                 var reg = mesh.RegionAt(tx, ty);
                 if (reg < 0 || mesh.Component[reg] != comp) continue;
-                var ok = true;
                 for (var i = 0; i < n && ok; i++)
                 {
+                    if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) != 0) continue;   // the chasers: judged above
                     var (cx, cy, rad) = DetectCircle(s[i]);
                     if (MoveController.Dist(cx, cy, x, y) < rad) ok = false;
                 }
@@ -420,6 +447,8 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
             {
                 if ((W.KindOf(mobs[i], Ctx.Now) & EntityKind.Aggro) != 0) continue;
                 var (cx, cy, rad) = DetectCircle(mobs[i]);
+                // a mob we outrun (mounted) only catches us inside its catch circle - a rider may pass the rest
+                rad = Math.Min(rad, MobSight.CatchRadius(Ctx, mobs[i], rad));
                 if (SegmentDist(cx, cy, ax, ay, wx, wy) < rad) return true;
             }
             ax = wx; ay = wy;
@@ -437,6 +466,8 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     public const double SafeDetour = 1.25;
     /// <summary>Path searches one safe-spot query may spend (a flee is rare; each search is one A* over the regions).</summary>
     public const int SafeSpotSearches = 6;
+    /// <summary>Chasers a safe-spot query judges (bot behaviour: more than ever chase one bot at once).</summary>
+    public const int MaxChasers = 16;
 }
 
 /// <summary>Lua module `combat`.</summary>
