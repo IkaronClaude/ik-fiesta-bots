@@ -39,4 +39,18 @@ public class AggroChaseTests
         t.Tick();
         Assert.False(OnUs(t, 3001));
     }
+
+    [Fact]
+    public void A_mob_that_died_is_no_longer_on_us_nor_the_nearest_attacker()
+    {
+        using var t = Near(3002, 5050, 5000);
+        t.Ev(InboundKind.Damage, h: 3002, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+        t.Tick();
+        Assert.True(OnUs(t, 3002));
+        t.Ev(InboundKind.EntityDied, h: 3002);
+        t.Tick();
+        Assert.False(OnUs(t, 3002));
+        var (x, y) = t.Ctx.World.Self.Pos;
+        Assert.True(t.Ctx.World.Grid.Nearest(x, y, 900, EntityKind.Mob | EntityKind.Aggro, t.Ctx.World, t.Ctx.Now) < 0);
+    }
 }
