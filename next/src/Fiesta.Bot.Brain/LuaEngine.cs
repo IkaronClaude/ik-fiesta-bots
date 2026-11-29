@@ -62,10 +62,9 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
     private readonly Dictionary<string, (int Layer, int State)> _bbScopes = new();
     private long _lastInstr;
     [ThreadStatic] private static NativeLuaEngine? _current;
-    // _gcPauseAt: the process's total GC pause (stopwatch ticks) the deadline already allows for: a pause is the host's,
-    // not the brain's cost
-    [ThreadStatic] private static long _hookTicks, _deadline, _gcPauseAt;
-    private static long GcPauseTicks() => GC.GetTotalPauseDuration().Ticks * Stopwatch.Frequency / TimeSpan.TicksPerSecond;
+    // the budget is the thread's CPU time (ThreadCpu), checked only once the wall-clock deadline has passed: the time the
+    // thread stood descheduled or suspended by a GC is the host's, not the brain's cost
+    [ThreadStatic] private static long _hookTicks, _deadline, _cpu0, _wall0, _budget;
     /// <summary>Hook granularity (instructions).</summary>
     public const int HookEvery = 1000;
 
@@ -114,11 +113,11 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
     {
         _hookTicks++;
         if (Stopwatch.GetTimestamp() <= _deadline) return;
-        // the deadline moves by the GC pauses since the call began (the Server GC stops every thread for ~6 ms on
-        // average: 837 ms in 55 min, 34 gen-2 collections, and a 2 ms condition caught in one read as over budget - the
-        // upkeep layer was halted for three of those, NextA 17:33-17:40, and bought no stones for 43 min)
-        var paused = GcPauseTicks();
-        if (paused > _gcPauseAt) { _deadline += paused - _gcPauseAt; _gcPauseAt = paused; if (Stopwatch.GetTimestamp() <= _deadline) return; }
+        // past the wall deadline: the deadline moves by the time the thread did not run (a GC stopping every thread, ~6 ms
+        // on average, halted the upkeep layer NextA 17:33-17:40; then the 2 ms conditions read 15 ms over ~1000
+        // instructions - one Windows scheduler quantum - and halted the upkeep layers of both bots again, 18:40 and 19:06)
+        var used = ThreadCpu.Now() - _cpu0;
+        if (used < _budget) { _deadline = Stopwatch.GetTimestamp() + (_budget - used); return; }
         if (Lua54.lua_isyieldable(l) != 0) Lua54.lua_yieldk(l, 0, IntPtr.Zero, IntPtr.Zero);
     }
 
@@ -440,8 +439,10 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
         if (Lua54.lua_status(_co) != 0 || Lua54.lua_gettop(_co) != 0) NewCoroutine();
         Lua54.lua_rawgeti(_co, Lua54.RegistryIndex, fn.Value);
         _hookTicks = 0;
-        _gcPauseAt = GcPauseTicks();
-        _deadline = Stopwatch.GetTimestamp() + (long)(budgetMs * Stopwatch.Frequency / 1000.0);
+        _budget = (long)(budgetMs * Stopwatch.Frequency / 1000.0);
+        _cpu0 = ThreadCpu.Now();
+        _wall0 = Stopwatch.GetTimestamp();
+        _deadline = _wall0 + _budget;
         int nres;
         var status = Lua54.lua_resume(_co, L, 0, &nres);
         _lastInstr = _hookTicks * HookEvery;
@@ -449,7 +450,8 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
         {
             // where it stood when the budget ran out, how long and how much Lua ran: few instructions over a long time is a
             // slow API call just before that line (or a host stall), many is the Lua itself
-            var spent = budgetMs + (Stopwatch.GetTimestamp() - _deadline) * 1000.0 / Stopwatch.Frequency;
+            var spent = (ThreadCpu.Now() - _cpu0) * 1000.0 / Stopwatch.Frequency;
+            var wall = (Stopwatch.GetTimestamp() - _wall0) * 1000.0 / Stopwatch.Frequency;
             Lua54.luaL_traceback(L, _co, null, 0);
             var where = (LuaPush.ToStr(L, -1) ?? "").Replace("stack traceback:", "").Replace("\n\t", " < ").Trim();
             Lua54.lua_settop(L, -2);
@@ -457,7 +459,7 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
             Lua54.lua_settop(_co, 0);
             _errors.Take();
             return new LuaCallResult(LuaCallStatus.Budget, false, 0,
-                $"E_BUDGET: over {budgetMs:0.#} ms ({spent:0.0} ms, ~{_lastInstr} instructions) at {where}");
+                $"E_BUDGET: over {budgetMs:0.#} ms ({spent:0.0} ms cpu, {wall:0.0} ms wall, ~{_lastInstr} instructions) at {where}");
         }
         if (status != 0)
         {

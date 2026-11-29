@@ -530,6 +530,19 @@ public abstract class ProcedureBase : IProcedure
     protected bool Expired(AgentContext ctx) => ctx.Now > Deadline;
     /// <summary>Fail the procedure with a reason.</summary>
     protected void Fail(string reason) { if (Status == ProcedureStatus.Running) { Status = ProcedureStatus.Failed; FailReason = reason; } }
+    /// <summary>At an NPC or gate about to be clicked: get off the mount first (the mount item used again; a mounted
+    /// rider's click is ignored) and wait in step "dismount", which returns to "click". True while getting off. Only at
+    /// the click: getting off before the walk sent every mounted flee through a gate on foot at a third of the speed it
+    /// was priced at (NextA 19:19:57 and 19:20:17, EldCem01: 1,051 u at 120 u/s with "3.1 s at 335 u/s", died).</summary>
+    protected bool GetOffToClick(AgentContext ctx)
+    {
+        if (!ctx.World.Self.Mounted) return false;
+        var m = Mounts.FindMount(ctx);
+        if (m < 0) { Fail("mounted, and no mount item in the bag to get off with"); return true; }
+        ctx.Actions.Send(IntentEncoder.UseItem((byte)m, 9, Action.Value));
+        Go("dismount", ctx, 8000);
+        return true;
+    }
     /// <summary>Succeed.</summary>
     protected void Done() { if (Status == ProcedureStatus.Running) Status = ProcedureStatus.Succeeded; }
 }
@@ -908,14 +921,6 @@ public sealed class PortalHopProcedure(int portalIndex, double spotX, double spo
             case "start":
             {
                 _mapAtStart = ctx.World.Map.MapId;
-                if (ctx.World.Self.Mounted)
-                {
-                    var m = Mounts.FindMount(ctx);
-                    if (m < 0) { Fail("mounted, and no mount item in the bag to get off with"); return; }
-                    ctx.Actions.Send(IntentEncoder.UseItem((byte)m, 9, Action.Value));
-                    Go("dismount", ctx, 8000);
-                    return;
-                }
                 if (ctx.Atlas.PortalNpc < 0) { Fail("no NPC type is known to be the town portal"); return; }
                 _npc = FindPortal(ctx);
                 var (px, py) = ctx.World.Self.Pos;
@@ -939,7 +944,7 @@ public sealed class PortalHopProcedure(int portalIndex, double spotX, double spo
                 return;
             }
             case "dismount":
-                if (!ctx.World.Self.Mounted) { Go("start", ctx, 0); Advance(ctx); }
+                if (!ctx.World.Self.Mounted) { Go("click", ctx, 0); Advance(ctx); }
                 else if (Expired(ctx)) Fail("could not get off the mount");
                 return;
             case "walkSpot":
@@ -961,6 +966,7 @@ public sealed class PortalHopProcedure(int portalIndex, double spotX, double spo
                 if (Camp.FoldFirst(ctx, Action.Value)) return;
                 if (ctx.World.Self.Dead) { if (Expired(ctx)) Fail("dead at the portal"); return; }
                 if (ctx.World.Entities.SlotOf(_npc) < 0) { Go("start", ctx, 0); return; }
+                if (GetOffToClick(ctx)) return;
                 ctx.Actions.Send(IntentEncoder.Raw(IntentEncoder.OpEndOfTrade, default, Action.Value)); ctx.World.Bag.StorageOpenAt = -1;
                 Camp.Click(ctx, _npc, Action.Value);
                 Go("awaitMenu", ctx, Camp.AnswerTimeoutMs(ctx, 6000));
@@ -998,7 +1004,7 @@ public sealed class PortalHopProcedure(int portalIndex, double spotX, double spo
     }
 }
 
-/// <summary>Gate hop: dismount -> walk into gate range -> click -> answer the menu -> the map link.</summary>
+/// <summary>Gate hop: walk into gate range -> dismount -> click -> answer the menu -> the map link.</summary>
 public sealed class GateHopProcedure(int gateHandle, string? destMap) : ProcedureBase
 {
     /// <summary>Gate handle.</summary>
@@ -1030,15 +1036,6 @@ public sealed class GateHopProcedure(int gateHandle, string? destMap) : Procedur
         if (Step == "start")
         {
             _mapAtStart = ctx.World.Map.MapId;
-            if (ctx.World.Self.Mounted)
-            {
-                // a gate ignores a mounted rider: get off first (using the mount item again), then go on
-                var m = Mounts.FindMount(ctx);
-                if (m < 0) { Fail("mounted, and no mount item in the bag to get off with"); return; }
-                ctx.Actions.Send(IntentEncoder.UseItem((byte)m, 9, Action.Value));
-                Go("dismount", ctx, 8000);
-                return;
-            }
             var s = ctx.World.Entities.SlotOf(GateHandle);
             if (s < 0) { Fail($"gate {GateHandle} not in view"); return; }
             var (gx, gy) = ctx.World.Entities.Pos(s, ctx.Now);
@@ -1056,7 +1053,7 @@ public sealed class GateHopProcedure(int gateHandle, string? destMap) : Procedur
         }
         if (Step == "dismount")
         {
-            if (!ctx.World.Self.Mounted) { Go("start", ctx, 0); Advance(ctx); }
+            if (!ctx.World.Self.Mounted) { Go("click", ctx, 0); Advance(ctx); }
             else if (Expired(ctx)) Fail("could not get off the mount");
             return;
         }
@@ -1090,6 +1087,7 @@ public sealed class GateHopProcedure(int gateHandle, string? destMap) : Procedur
                 Go("start", ctx, 0);
                 return;
             }
+            if (GetOffToClick(ctx)) return;
             _clicked = true;
             // no other window open: end any trade / NPC talk first
             ctx.Actions.Send(IntentEncoder.Raw(IntentEncoder.OpEndOfTrade, default, Action.Value)); ctx.World.Bag.StorageOpenAt = -1;

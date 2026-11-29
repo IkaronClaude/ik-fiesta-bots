@@ -536,6 +536,36 @@ public class ActionTests
     }
 
     [Fact]
+    public void A_mounted_gate_hop_rides_to_the_gate_and_gets_off_only_to_click()
+    {
+        // NextA fled mounted "through the gate (1051 u, 3.1 s at 335 u/s)" and the hop got off before the walk: it ran the
+        // 1051 u on foot at 120 u/s into the mobs behind it (EldCem01 19:19:57, 19:20:17)
+        using var t = new TestBot();
+        t.Tick(30);
+        t.Ev(InboundKind.Mount, h: 9000, a: 1);
+        t.Ev(InboundKind.EntityAppeared, h: 3000, a: (long)(EntityKind.Gate | EntityKind.Npc), b: 1, x: 6000, y: 5000, text: "Other");
+        t.Tick();
+        Assert.True(t.Ctx.World.Self.Mounted);
+        t.Sent.Clear();
+        t.Ctx.Procedures.Start(new GateHopProcedure(3000, "Other"), ActionKind.Gate, 1, t.Ctx, 30000);
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
+        Assert.Contains(IntentEncoder.OpMoveRun, t.Sent);
+        Assert.DoesNotContain(IntentEncoder.OpItemUse, t.Sent);   // still in the saddle on the way
+        Assert.True(t.Ctx.World.Self.Mounted);
+        // at the gate the click waits for the rider to get off (no mount item in this test bag: the hop says so)
+        using var u = new TestBot();
+        u.Tick(30);
+        u.Ev(InboundKind.Mount, h: 9000, a: 1);
+        u.Ev(InboundKind.EntityAppeared, h: 3000, a: (long)(EntityKind.Gate | EntityKind.Npc), b: 1, x: 5050, y: 5000, text: "Other");
+        u.Tick();
+        u.Sent.Clear();
+        var a = u.Ctx.Procedures.Start(new GateHopProcedure(3000, "Other"), ActionKind.Gate, 1, u.Ctx, 30000);
+        u.Tick(2);
+        Assert.DoesNotContain(IntentEncoder.OpNpcClick, u.Sent);
+        Assert.Equal(ActionState.Failed, u.Ctx.Actions.Get(a).State);
+    }
+
+    [Fact]
     public void A_gate_click_from_a_pitched_tent_folds_it_first_and_clicks_after_the_fold_ack()
     {
         // NextM camped at 02:24:35 and clicked three gates over five minutes: the server answers no camped click

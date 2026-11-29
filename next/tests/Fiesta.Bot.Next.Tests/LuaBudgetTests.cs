@@ -29,3 +29,23 @@ public class LuaBudgetTests
         Assert.Equal(LuaCallStatus.Ok, e.Call(ok, 50).Status);
     }
 }
+
+/// <summary>The budget clock counts the time the thread ran, not the time it stood descheduled: 2 ms conditions read
+/// 15 ms over ~1000 instructions (one scheduler quantum) and halted the upkeep layers of both bots (18:40, 19:06).</summary>
+public class ThreadCpuTests
+{
+    [Fact]
+    public void A_sleep_is_not_cpu_time_and_a_spin_is()
+    {
+        var f = System.Diagnostics.Stopwatch.Frequency / 1000.0;
+        var c0 = ThreadCpu.Now();
+        Thread.Sleep(60);
+        var slept = (ThreadCpu.Now() - c0) / f;
+        Assert.True(slept < 20, $"a 60 ms sleep read {slept} ms of cpu");
+        c0 = ThreadCpu.Now();
+        var t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+        while ((System.Diagnostics.Stopwatch.GetTimestamp() - t0) / f < 30) { }
+        var spun = (ThreadCpu.Now() - c0) / f;
+        Assert.True(spun > 15 && spun < 45, $"a 30 ms spin read {spun} ms of cpu");
+    }
+}
