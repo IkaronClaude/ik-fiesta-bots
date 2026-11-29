@@ -819,8 +819,12 @@ public sealed class WorldState
         if (!Entities.Dead[slot]) k |= EntityKind.Alive;
         var hit = Entities.HitUsAt[slot];
         var tat = Entities.TargetAt[slot];
-        if ((hit >= 0 && now - hit < EntityTable.AggroWindowMs)
-            || (Entities.TargetH[slot] == Self.Handle && Self.Handle >= 0 && tat >= 0 && now - tat < EntityTable.AggroWindowMs)) k |= EntityKind.Aggro;
+        // only the living are on us: a mob killed seconds after its last hit still read Aggro, the flee check picked it as
+        // the nearest attacker, its burst said 'no target' (= not commit) and NextA ran at 43 % HP from a MasicStaff that
+        // had died 8 s before - and died running (EldCem01 15:09:55-15:10:16)
+        if (!Entities.Dead[slot]
+            && ((hit >= 0 && now - hit < EntityTable.AggroWindowMs)
+                || (Entities.TargetH[slot] == Self.Handle && Self.Handle >= 0 && tat >= 0 && now - tat < EntityTable.AggroWindowMs))) k |= EntityKind.Aggro;
         // huntable: a live mob that has hit points and is not on the player side (gathering nodes have MaxHP 0)
         if ((k & EntityKind.Mob) != 0 && !Entities.Dead[slot] && Data?.Mob(Entities.Mob[slot]) is not { IsPlayerSide: true } && Data?.Mob(Entities.Mob[slot]) is not { MaxHp: 0 }) k |= EntityKind.Huntable;
         return k;
