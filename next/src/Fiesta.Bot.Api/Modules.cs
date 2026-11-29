@@ -358,9 +358,12 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     {
         var sl = W.Entities.SlotOf(h); if (sl < 0) return -1;
         var chase = Ctx.Knowledge.Mob(W.Entities.MobId(sl), MobFact.ChaseDistance);
-        if (chase.Samples == 0 || W.Entities.LastHitPos(sl) is not { } hp) return -1;
+        if (chase.Samples == 0) return -1;
+        // measured from where its chase began (LeashLearner's anchor), else where we last hit it
+        if ((W.Entities.ChaseFrom(sl) ?? W.Entities.LastHitPos(sl)) is not { } a) return -1;
+        var (ax, ay) = a;
         var (x, y) = W.Entities.Pos(sl, Ctx.Now);
-        return GameRules.LeashLeft(x, y, hp.X, hp.Y, chase.Value);
+        return GameRules.LeashLeft(x, y, ax, ay, chase.Value);
     }
     /// <summary>Family assist radius, -1 unknown.</summary>
     [LuaFn] public double AssistRadius(int h) => -1;
