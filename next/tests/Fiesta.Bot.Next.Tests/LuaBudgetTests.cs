@@ -132,3 +132,24 @@ public class ShopVersionTests
         Assert.NotEqual(v2, ks.ShopVersion);
     }
 }
+
+/// <summary>A type with fewer sightings than a spread needs is judged by the fence of all mobs' sightings: one IceViVi
+/// reading of 1140 u (its other 230 u, all mobs ~270 u) made every IceViVi in view join every fight (NextM, 14 deaths
+/// 21:32-22:21). Four readings of its own decide for itself.</summary>
+public class PooledSightFenceTests
+{
+    [Fact]
+    public void A_lone_far_sighting_is_fenced_by_the_pool_and_four_of_its_own_stand()
+    {
+        var ks = new Fiesta.Bot.Services.KnowledgeStore();
+        const int pool = Fiesta.Bot.Services.KnowledgeStore.PooledMob;
+        var f = Fiesta.Bot.Services.MobFact.DetectRadius;
+        foreach (var r in new[] { 180.0, 190, 200, 250, 260, 270, 280, 300 }) ks.ObserveAtLeast(pool, f, r);
+        ks.ObserveAtLeast(321, f, 1140); ks.ObserveAtLeast(321, f, 230);
+        Assert.Equal(230, ks.Mob(321, f).Low);
+        ks.ObserveAtLeast(500, f, 1140);
+        Assert.Equal(300, ks.Mob(500, f).Low);                 // nothing inside the fence: the pool's bound
+        foreach (var r in new[] { 890.0, 910, 1140, 1145 }) ks.ObserveAtLeast(318, f, r);
+        Assert.Equal(1145, ks.Mob(318, f).Low);                // its own four readings agree: it sees far
+    }
+}

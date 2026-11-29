@@ -678,7 +678,7 @@ public static class MobSight
     /// <summary>The mob id the knowledge store pools every mob's sightings under: most mob types see about as far as
     /// each other (operator 2026-11-29), so a type not measured yet sees like the measured ones, not like nothing (the
     /// pull judge skipped unmeasured mobs and NextA met 4 at once after the sight radii were relearned).</summary>
-    public const int PooledMob = -1;
+    public const int PooledMob = Fiesta.Bot.Services.KnowledgeStore.PooledMob;
     /// <summary>Sight radius of a mob type: its own estimate once it has one, else the pooled one over all mobs, else
     /// <see cref="DetectPrior"/>.</summary>
     public static double Detect(AgentContext ctx, int mobId)
