@@ -47,3 +47,22 @@ public class DangerMarkTests
         Assert.Equal(TravelProcedure.MarkWeight(m, 32, 1000) / 4, TravelProcedure.MarkWeight(m, 32, 1000, 240), 6);
     }
 }
+
+/// <summary>Learned mob facts survive a restart.</summary>
+public class MobKnowledgePersistTests
+{
+    [Fact]
+    public void Mob_facts_round_trip_through_the_export()
+    {
+        var a = new KnowledgeStore();
+        a.Sample(19, MobFact.HitAvg, 40); a.Sample(19, MobFact.HitAvg, 56);
+        a.ObserveAtLeast(19, MobFact.DetectRadius, 237.5);
+        var b = new KnowledgeStore();
+        b.ImportMobs(a.ExportMobs());
+        Assert.Equal(48, b.Mob(19, MobFact.HitAvg).Value, 6);
+        Assert.Equal(56, b.Mob(19, MobFact.HitAvg).High, 6);
+        Assert.Equal(2, b.Mob(19, MobFact.HitAvg).Samples);
+        Assert.Equal(237.5, b.Mob(19, MobFact.DetectRadius).Value, 6);
+        Assert.Equal(0, b.Mob(20, MobFact.HitAvg).Samples);
+    }
+}
