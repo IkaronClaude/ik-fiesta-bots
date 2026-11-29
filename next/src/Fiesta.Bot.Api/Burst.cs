@@ -38,7 +38,9 @@ public static class Burst
         // after walking to that distance less one, at our run speed
         var (tx, ty) = w.Entities.Pos(slot, ctx.Now);
         var dist = MoveController.Dist(w.Self.Pos.X, w.Self.Pos.Y, tx, ty);
-        var speed = Math.Max(1, w.Self.RunSpeed);
+        // on foot: the fight dismounts first. At the mount's 335 u/s NextA read 'ttk 0.4 s vs ttd 1.2 s' on a MasicStaff
+        // still out of reach, committed, got off at 313 HP and died to its spell before a swing (EldCem01 16:08:11)
+        var speed = Math.Max(1, w.Self.Mounted ? w.Self.FootRunSpeed : w.Self.RunSpeed);
         double Approach(double reachTo, double slack) => dist < reachTo + slack ? 0 : Math.Max(0, dist - (reachTo - 1)) / speed;
         if (mobHp <= 0) mobHp = d.Mob(w.Entities.MobId(slot))?.MaxHp ?? 0;
 
