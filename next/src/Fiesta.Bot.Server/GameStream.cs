@@ -24,7 +24,8 @@ public sealed class GameViewer(Func<string, bool> send)
 public sealed class GameStream(string bot, GameTap tap)
 {
     private static readonly string?[] StatNames =
-        ["str", "end", "dex", "int", null, "spr", "wcMin", "wcMax", "def", "aim", "eva", "maMin", "maMax", "mdef", "maim", "meva"];
+        ["str", "end", "dex", "int", null, "spr", "wcMin", "wcMax", "def", "aim", "eva", "maMin", "maMax", "mdef", null, null];
+    // ids 14/15 are sent but are no stats a player sees: magic uses the same aim and evasion as physical (operator)
     private const int PosIntervalMs = 250, PosMin = 4, KeepAliveMs = 5000;
 
     private sealed class Ent { public byte Kind; public int Id, X, Y, Tx, Ty, Spd; public byte Hp, Flags; public string? Name; public long[] Ab = []; }
