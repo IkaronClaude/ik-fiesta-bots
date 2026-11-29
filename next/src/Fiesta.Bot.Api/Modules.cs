@@ -942,14 +942,19 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     /// left out of <see cref="MountOffers"/>.</summary>
     [LuaFn] public void MarkCoinPriced(int itemId, int npcId) { if (Ctx.Knowledge is KnowledgeStore ks) ks.ShopCoinPriced(npcId, itemId); }
     /// <summary>Mounts on sale for cen in the shop lists seen (host-wide catalogue): how many; read each with
-    /// <see cref="MountOfferAt"/>. Rebuilt on each call (rare: a buy decision).</summary>
-    [LuaFn(Cost = Fiesta.Bot.Api.Cost.On)] public int MountOffers()
+    /// <see cref="MountOfferAt"/>. Rebuilt only when the shop catalogue changed: rebuilt on each call it cost 1.4-6.3 ms
+    /// over ~250 offers, three calls per buy check, and overran the upkeep's 2 ms conditions (NextA 20:37-21:23).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)] public int MountOffers()
     {
-        _mountOffers = new();
-        if (Ctx.Knowledge is KnowledgeStore ks && Ctx.Data is ClientData cd)
-            foreach (var o in ks.ShopOffers()) if (cd.Mount(o.ItemId) is not null && !ks.IsCoinPriced(o.NpcId, o.ItemId)) _mountOffers.Add((o.NpcId, o.ItemId));
-        return _mountOffers.Count;
+        if (Ctx.Knowledge is not KnowledgeStore ks || Ctx.Data is not ClientData cd) { _mountOffers = new(); return 0; }
+        if (_mountOffers is not null && _mountOffersAt == ks.ShopVersion) return _mountOffers.Count;
+        _mountOffersAt = ks.ShopVersion;
+        var list = new List<(int Npc, int Item)>();
+        foreach (var o in ks.ShopOffers()) if (cd.Mount(o.ItemId) is not null && !ks.IsCoinPriced(o.NpcId, o.ItemId)) list.Add((o.NpcId, o.ItemId));
+        _mountOffers = list;
+        return list.Count;
     }
+    private int _mountOffersAt;
     /// <summary>The i-th mount offer (0-based) of the last <see cref="MountOffers"/>: item, seller npc id, price (ItemInfo
     /// BuyPrice), run speed multiple, hours it lasts (0 = for good); item -1 out of range.</summary>
     [LuaFn] public (int Item, int Npc, int Price, double RunMult, int Hours) MountOfferAt(int i)

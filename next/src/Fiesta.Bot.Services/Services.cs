@@ -963,15 +963,19 @@ public sealed class KnowledgeStore : IKnowledgeStore
     // ---- what NPC shops sell, as their opened lists showed it (host-wide): npc mob id -> where, and the items
     private readonly ConcurrentDictionary<int, (string Map, uint X, uint Y, HashSet<int> Items)> _shops = new();
     /// <summary>A shop list opened by an NPC (mob id) on a map: the list replaces what was known of that NPC.</summary>
-    public void ShopOpened(int npcId, string map, uint x, uint y) => _shops[npcId] = (map, x, y, new HashSet<int>());
+    public void ShopOpened(int npcId, string map, uint x, uint y) { _shops[npcId] = (map, x, y, new HashSet<int>()); Interlocked.Increment(ref _shopVersion); }
+    private int _shopVersion;
+    /// <summary>Changes with every change to the shop catalogue (a list opened or read, an item found coin-priced): what is
+    /// derived from it is rebuilt only when this moves.</summary>
+    public int ShopVersion => Volatile.Read(ref _shopVersion);
     /// <summary>One item of the NPC's opened list.</summary>
-    public void ShopSells(int npcId, int itemId) { if (_shops.TryGetValue(npcId, out var s)) lock (s.Items) s.Items.Add(itemId); }
+    public void ShopSells(int npcId, int itemId) { if (_shops.TryGetValue(npcId, out var s)) { lock (s.Items) if (s.Items.Add(itemId)) Interlocked.Increment(ref _shopVersion); } }
     // items a shop refused to sell for cen (0x020F "lack of coins": a coin currency), kept apart from the opened lists
     // so a reopened list does not bring them back; persisted with the catalogue (NextM travelled to Rou for the same
     // coin-priced mount after every host restart: the mark lived in the brain's session state)
     private readonly ConcurrentDictionary<(int Npc, int Item), byte> _coinPriced = new();
     /// <summary>The NPC's shop refused this item for lack of coins: it is not sold for cen.</summary>
-    public void ShopCoinPriced(int npcId, int itemId) => _coinPriced[(npcId, itemId)] = 1;
+    public void ShopCoinPriced(int npcId, int itemId) { _coinPriced[(npcId, itemId)] = 1; Interlocked.Increment(ref _shopVersion); }
     /// <summary>Is this item at this NPC known to be sold for coins only?</summary>
     public bool IsCoinPriced(int npcId, int itemId) => _coinPriced.ContainsKey((npcId, itemId));
     /// <summary>Has anyone read this NPC's shop list (its items are known)?</summary>
@@ -1001,6 +1005,7 @@ public sealed class KnowledgeStore : IKnowledgeStore
             }
         }
         catch (System.Text.Json.JsonException) { }
+        Interlocked.Increment(ref _shopVersion);
     }
 
     /// <summary>Snapshot for persistence and the knowledge endpoint.</summary>
