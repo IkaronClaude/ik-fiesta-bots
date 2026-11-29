@@ -222,6 +222,30 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         return ApiScope.Iter(s[..n]);
     }
 
+    /// <summary>Role bits of the shops that sell items (the item and the weapon windows).</summary>
+    public const int ItemShopRoles = (int)(Fiesta.Bot.Api.NpcRole.Shop | Fiesta.Bot.Api.NpcRole.Smith);
+    /// <summary>Merchants whose window is known to sell items but whose list nobody has read (the role was learned
+    /// before the lists were kept, or from another bot's visit), standing in towns, nearest by route first. A player
+    /// looking for something no list it read has (a mount it can pay for) asks the merchants it has not browsed: Rou's
+    /// item merchant sells a 500-cen wooden horse that NextA never saw, its role known and its list never read.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.Iterator)]
+    public LuaIter UnreadShops()
+    {
+        var s = Ctx.Scratch(256); var n = 0;
+        if (Ctx.Knowledge is not Fiesta.Bot.Services.KnowledgeStore ks) return ApiScope.Iter(s[..0]);
+        var best = new Dictionary<int, double>();
+        foreach (var (id, spot) in Ctx.Atlas.AllNpcSpots())
+        {
+            if ((Ctx.Knowledge.NpcRole(id) & ItemShopRoles) == 0 || ks.ShopRead(id) || Ctx.Refused(spot.MapId) || Ctx.Atlas.EasiestMobLevel(spot.MapId, Hostile) >= 0) continue;
+            var c = CostTo(spot.MapId, spot.X, spot.Y);
+            if (double.IsFinite(c) && (!best.TryGetValue(id, out var o) || c < o)) best[id] = c;
+        }
+        foreach (var (id, _) in best.OrderBy(kv => kv.Value)) if (n < s.Length) s[n++] = id;
+        return ApiScope.Iter(s[..n]);
+    }
+    /// <summary>Has anyone read the NPC's shop list?</summary>
+    [LuaFn] public bool ShopRead(int npcId) => Ctx.Knowledge is Fiesta.Bot.Services.KnowledgeStore ks && ks.ShopRead(npcId);
+
     /// <summary>Learned role mask of an NPC id (0 = not probed or no shop).</summary>
     [LuaFn] public int NpcRole(int npcId) => Ctx.Knowledge.NpcRole(npcId);
 

@@ -902,6 +902,8 @@ public sealed class KnowledgeStore : IKnowledgeStore
     public void ShopCoinPriced(int npcId, int itemId) => _coinPriced[(npcId, itemId)] = 1;
     /// <summary>Is this item at this NPC known to be sold for coins only?</summary>
     public bool IsCoinPriced(int npcId, int itemId) => _coinPriced.ContainsKey((npcId, itemId));
+    /// <summary>Has anyone read this NPC's shop list (its items are known)?</summary>
+    public bool ShopRead(int npcId) => _shops.ContainsKey(npcId);
     /// <summary>Every (npc, map, x, y, item) a seen shop sells.</summary>
     public IEnumerable<(int NpcId, string Map, uint X, uint Y, int ItemId)> ShopOffers()
     {
