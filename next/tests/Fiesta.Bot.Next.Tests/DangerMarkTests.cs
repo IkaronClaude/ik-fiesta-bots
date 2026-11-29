@@ -34,4 +34,16 @@ public class DangerMarkTests
         Assert.Equal(0, a.MarkHazard(75, 8000, 6000, 12000, 6000, _ => 3));
         Assert.Equal(0, a.MarkHazard(9, 8000, 4000, 12000, 4000, _ => 3));
     }
+
+    [Fact]
+    public void A_faster_bot_outruns_mobs_and_its_old_marks_weigh_less()
+    {
+        // on a mount twice as fast as the mob: pass 2/3 of its sight plus reach away, not round its whole sight
+        var r = MobSight.CatchRadius(0.5, 370, 60);
+        Assert.Equal(0.5 * 370 / 0.75 + 60 + GameRules.PlayerBody, r, 6);
+        Assert.True(r < 370);
+        Assert.Equal(double.MaxValue, MobSight.CatchRadius(1.0, 370, 60));   // as fast as us: it catches us
+        var m = Death() with { OurSpeed = 120 };
+        Assert.Equal(TravelProcedure.MarkWeight(m, 32, 1000) / 4, TravelProcedure.MarkWeight(m, 32, 1000, 240), 6);
+    }
 }

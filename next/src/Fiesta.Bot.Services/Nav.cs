@@ -437,7 +437,7 @@ public static class PathSearch
     /// <summary>A route longer than this times the plain one is not worth the circles it skirts.</summary>
     public const double AvoidDetour = 1.6;
     /// <summary>Path searches one avoiding route may spend.</summary>
-    public const int AvoidSearches = 24;
+    public const int AvoidSearches = 36;
 
     /// <summary>The plain path, then bent round the circles it crosses (a mob's sight): each round takes the first circle
     /// the route enters and tries a waypoint beside it on either side; a bend is kept when it lowers the weight of the
@@ -471,7 +471,8 @@ public static class PathSearch
         var limit = plain.Length * AvoidDetour + 200;
         var vias = new List<(double X, double Y)>();
         var searches = 1;
-        for (var round = 0; round < 4 && bestCost > 0 && searches < AvoidSearches; round++)
+        // up to six bends: a rider weaving between catch circles takes more of them than a walker skirting sight circles
+        for (var round = 0; round < 6 && bestCost > 0 && searches < AvoidSearches; round++)
         {
             // the first circle the route enters, and the leg's direction there
             PathAvoid? first = null; double ldx = 0, ldy = 0;

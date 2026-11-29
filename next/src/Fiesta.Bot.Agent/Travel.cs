@@ -22,12 +22,15 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     /// (the operator: allow the leg back slowly on level-up), shrinks with the square of max HP grown since (better gear,
     /// more levels: the same hits take less of us), and is gone once the mobs there ignore us (more than
     /// <see cref="GameRules.MobIgnoresLevelGap"/> levels below).</summary>
-    public static double MarkWeight(DangerMark m, int level, double maxHp)
+    public static double MarkWeight(DangerMark m, int level, double maxHp, double speed = 0)
     {
         if (m.MobLevel >= 0 && m.MobLevel + GameRules.MobIgnoresLevelGap < level) return 0;
         var w = (m.Died ? 2 : m.HpLost) * Math.Sqrt(Math.Max(1, m.Attackers));
         if (level > m.OurLevel) w *= Math.Pow(0.5, level - m.OurLevel);
         if (maxHp > 0 && m.OurMaxHp > 0 && maxHp > m.OurMaxHp) w *= (m.OurMaxHp / maxHp) * (m.OurMaxHp / maxHp);
+        // faster now (a mount, a faster mount): the mobs there keep up with less of the walk (operator: a new mount
+        // reconsiders the marked legs)
+        if (speed > 0 && m.OurSpeed > 0 && speed > m.OurSpeed) w *= (m.OurSpeed / speed) * (m.OurSpeed / speed);
         return MarkCost * w;
     }
 
@@ -84,8 +87,8 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         var lv = w.Self.Level;
         Func<SpawnArea, double> hazard = a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi && mi.Level > lv
             ? RouteAboveCost * (mi.Level - lv) * (mi.Level - lv) : 0;
-        var maxHp = w.Self.MaxHp;
-        var route = ctx.Atlas.Route(w.Map.MapId, px, py, target.Id, x, y, avoid, danger, lv, hazard, m => MarkWeight(m, lv, maxHp));
+        var maxHp = w.Self.MaxHp; var speed = w.Self.RunSpeed;
+        var route = ctx.Atlas.Route(w.Map.MapId, px, py, target.Id, x, y, avoid, danger, lv, hazard, m => MarkWeight(m, lv, maxHp, speed));
         if (route is null || route.Hops.Count == 0)
         {
             // no known link from this map: walk to the nearest gate exit we have not explored, to learn where it leads

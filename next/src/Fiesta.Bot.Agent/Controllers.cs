@@ -697,6 +697,11 @@ public static class MobSight
             var sl = s[i];
             if ((w.KindOf(sl, ctx.Now) & EntityKind.Aggro) != 0 || !Notices(ctx, sl)) continue;
             var (cx, cy, r) = Circle(ctx, sl, anyFacing: true);
+            // faster than the mob (mounted): it may see us, it cannot catch us unless we pass inside the circle of points
+            // it reaches before we do from the moment it sees us (the Apollonius circle of speed ratio k from its sight
+            // edge, radius ~ k r / (1 - k^2)), plus its reach - so a rider threads between mobs a walker must go round
+            var catchR = CatchRadius(ctx, sl, r);
+            if (catchR < r) r = catchR;
             if (SegDist(cx, cy, fx, fy, tx, ty) > r + AvoidMargin) continue;
             (list ??= new()).Add(new PathAvoid(cx, cy, r, 1 + Math.Max(0, w.Entities.Level(sl) - w.Self.Level)));
         }
@@ -713,6 +718,26 @@ public static class MobSight
         var t = l2 <= 0 ? 0 : Math.Clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
         return MoveController.Dist(px, py, ax + t * dx, ay + t * dy);
     }
+
+    /// <summary>A mob's reach before it is measured (world units, bot behaviour).</summary>
+    public const double ReachPrior = 60;
+    /// <summary>Below this speed ratio (the mob's run speed over ours) a mob that sees us is outrun.</summary>
+    public const double OutrunRatio = 0.9;
+    /// <summary>How close a walk may pass a mob that sees us from <paramref name="sight"/> and still not be caught: the
+    /// Apollonius radius k sight / (1 - k^2) for k = its run speed (MobInfo) over ours, plus its reach and our body;
+    /// double.MaxValue when we are not clearly faster.</summary>
+    public static double CatchRadius(AgentContext ctx, int sl, double sight)
+    {
+        var w = ctx.World;
+        var vb = w.Self.RunSpeed;
+        var vm = ctx.Data.Mob(w.Entities.MobId(sl)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
+        if (vb <= 0 || vm <= 0) return double.MaxValue;
+        var reach = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.Reach) is { Samples: > 0 } re ? re.Value : ReachPrior;
+        return CatchRadius(vm / vb, sight, reach);
+    }
+    /// <summary>The catch radius for speed ratio k (mob over us), sight radius and reach (double.MaxValue: not outrun).</summary>
+    public static double CatchRadius(double k, double sight, double reach)
+        => k >= OutrunRatio || k <= 0 ? double.MaxValue : k * sight / (1 - k * k) + reach + GameRules.PlayerBody;
 }
 
 public static class GameRules
@@ -998,9 +1023,9 @@ public sealed class DangerLearner : ILearner
         var share = self.MaxHp > 0 ? _lost / self.MaxHp : 0;
         if (died) share = Math.Max(1, share);
         var (x, y) = died ? self.Pos : (_lowX, _lowY);
-        var m = new DangerMark(ctx.World.Map.MapId, x, y, _mobLevel, Math.Max(1, _attackers), share, died, self.Level, self.MaxHp, SystemClock.UnixMs(ctx.Now));
+        var m = new DangerMark(ctx.World.Map.MapId, x, y, _mobLevel, Math.Max(1, _attackers), share, died, self.Level, self.MaxHp, SystemClock.UnixMs(ctx.Now), self.RunSpeed);
         ctx.Atlas.AddMark(m);
-        ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"DANGER MARK on {ctx.World.Map.MapName} at ({x:0},{y:0}): {(died ? "died" : "survived")}, lost {share * 100:0} % of max HP to {Math.Max(1, _attackers)} mob(s), strongest lv {_mobLevel}, we lv {self.Level} - routes through it cost more until we outgrow it");
+        ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"DANGER MARK on {ctx.World.Map.MapName} at ({x:0},{y:0}): {(died ? "died" : "survived")}, lost {share * 100:0} % of max HP to {Math.Max(1, _attackers)} mob(s), strongest lv {_mobLevel}, we lv {self.Level} at speed {self.RunSpeed:0}{(self.Mounted ? " (mounted)" : "")} - routes through it cost more until we outgrow it");
     }
 }
 
