@@ -36,7 +36,7 @@ public enum InboundKind : ushort
     /// <summary>Our max HP A / max SP B (parameter change).</summary>
     SelfMaxHpSp,
     /// <summary>A character stat: A stat id (0 Str, 1 End, 2 Dex, 3 Int, 5 Spr, 6/7 WC min/max, 8 defence, 9 aim, 10 evasion,
-    /// 11/12 MA min/max, 13 magic defence, 14 magic aim, 15 magic evasion; 0x20 fame, 0x21 max HP stones, 0x22 max SP stones),
+    /// 11/12 MA min/max, 13 magic defence, 14/15 sent but shown nowhere - magic uses aim and evasion; 0x20 fame, 0x21 max HP stones, 0x22 max SP stones),
     /// B value.</summary>
     SelfStat,
     /// <summary>Character base: A level, B exp, C money, X hp stones, Y sp stones, Text = login map name.</summary>
