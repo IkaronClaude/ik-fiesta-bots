@@ -534,6 +534,9 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     /// first skill of the plan (-1 none: swings only / nothing). <paramref name="swings"/>: this character auto-attacks.</summary>
     [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) Burst(int h, bool swings = false)
     { var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
+    /// <summary>A desync re-sync is under way (a step out and back that makes the game re-send where it holds us and the
+    /// target): the melee's own walk and swing requests wait for it.</summary>
+    [LuaFn] public bool Resyncing() => Ctx.Combat.Resyncing;
     /// <summary>The burst plan as text for a log line: the verdict, why, and the planned sequence (allocates: call it
     /// only when logging).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.On)] public string BurstText(int h, bool swings = false)
