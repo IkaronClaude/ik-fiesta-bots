@@ -367,7 +367,12 @@ public sealed class MoveController
         _leg++;
         if (_order is { } ord && Dist(ctx.World.Self.Pos.X, ctx.World.Self.Pos.Y, ord.X, ord.Y) <= ord.ArriveWithin && _leg < _path.Count)
         {
+            // Stop forgets the order's action: kept here for Arrive to resolve. Resolved as None, the action stayed pending
+            // and its caller waited out its deadline at the goal - NextA stood 76 s at EldGbl02's portal, 93 u from it,
+            // until 'walk to the portal timed out' (22:36:22-22:37:39; 7 portal / gate hops today)
+            var id = _action;
             Stop(ctx, resolveCancelled: false);
+            _action = id;
             Arrive(ctx);
             return;
         }
