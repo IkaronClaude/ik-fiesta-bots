@@ -186,6 +186,47 @@ public sealed class GroupData(ActiveSkillRow a, ActiveSkillRow b) : IClientData
     public string Dir => "";
 }
 
+/// <summary>Client data with a gather object (mob 9: a tree, MobInfo Type 9) beside the test mob.</summary>
+public sealed class GatherData : IClientData
+{
+    private readonly TestData _t = new();
+    public static readonly MobInfoRow Tree = new(9, "WOOD1", "Wood", 10, 500, 0, 0, false, 1000, 0, 0, 9, false);
+    public MobInfoRow? Mob(int id) => id == 9 ? Tree : _t.Mob(id);
+    public ActiveSkillRow? Skill(int id) => _t.Skill(id);
+    public ItemInfoRow? Item(int id) => _t.Item(id);
+    public MapInfoRow? Map(int id) => _t.Map(id);
+    public MapInfoRow? Map(string mapName) => _t.Map(mapName);
+    public QuestDef? Quest(int id) => _t.Quest(id);
+    public string? Dialog(int id) => null;
+    public int ClassFamily(int classId) => 1;
+    public string ClassName(int classId) => "";
+    public IReadOnlyCollection<QuestDef> Quests => [];
+    public string Dir => "";
+}
+
+/// <summary>A gather object sees nothing: no aggro shape, never noticing us (a 'WOOD1 can see this spot' moved NextA's tent
+/// 7 times in 10 min, EldCem01 21:44-21:54).</summary>
+public class GatherSightTests
+{
+    [Fact]
+    public void A_tree_has_no_sight()
+    {
+        using var t = new TestBot(new GatherData());
+        t.Tick(2);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 3100, a: (long)EntityKind.Mob, b: 9, x: (uint)(px + 60), y: (uint)py);
+        t.Ev(InboundKind.EntityAppeared, h: 3101, a: (long)EntityKind.Mob, b: 1, x: (uint)(px - 60), y: (uint)py);
+        t.Tick();
+        var threat = new ThreatModule(t.Ctx);
+        var ents = new EntsModule(t.Ctx);
+        Assert.False(threat.InAggroShape(3100, px, py));   // the tree beside us
+        Assert.True(threat.InAggroShape(3101, px, py));    // a mob as close sees us
+        Assert.True(ents.IsGather(3100));
+        Assert.False(ents.IsGather(3101));
+        Assert.False(MobSight.Notices(t.Ctx, t.Ctx.World.Entities.SlotOf(3100)));
+    }
+}
+
 /// <summary>A spot inside the sight of a pack the burst backs off from is held: the hunt's walk does not go there.</summary>
 public class SpotHeldTests
 {

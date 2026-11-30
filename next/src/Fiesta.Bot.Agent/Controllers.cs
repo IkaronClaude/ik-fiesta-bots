@@ -980,8 +980,8 @@ public static class MobSight
         if (anyFacing || w.Entities.Facing(sl) is not { } f) return (mx, my, (1 + SightAhead) * r);
         return (mx + f.Item1 * SightAhead * r, my + f.Item2 * SightAhead * r, r);
     }
-    /// <summary>Would the mob pick us at all (level gap)?</summary>
-    public static bool Notices(AgentContext ctx, int sl) => ctx.World.Entities.Level(sl) + GameRules.MobIgnoresLevelGap >= ctx.World.Self.Level;
+    /// <summary>Would the mob pick us at all (level gap; a gather object never does)?</summary>
+    public static bool Notices(AgentContext ctx, int sl) => !GameRules.IsGather(ctx, sl) && ctx.World.Entities.Level(sl) + GameRules.MobIgnoresLevelGap >= ctx.World.Self.Level;
 
     /// <summary>Walks shorter than this are not bent round sight circles (a step to a target, a loot hop).</summary>
     public const double AvoidMinWalk = 300;
@@ -1093,6 +1093,8 @@ public static class GameRules
     public const double SwingStartSlack = ClientSlack - 10;
     /// <summary>MobInfo Type values the client treats as gather objects (fixed auto-attack reach).</summary>
     public static readonly HashSet<int> GatherTypes = [8, 9, 10, 21, 22];
+    /// <summary>Is the entity in slot sl a gather object (herb, flower, tree: it never attacks, sees or chases)?</summary>
+    public static bool IsGather(AgentContext ctx, int sl) => ctx.Data.Mob(ctx.World.Entities.MobId(sl)) is { } m && GatherTypes.Contains(m.Type);
     /// <summary>Maximum distance between our move's `from` and the game's position.</summary>
     public const double MoveFromTolerance = 200;
     /// <summary>A mob further than this from its spawn stops acquiring new targets.</summary>
