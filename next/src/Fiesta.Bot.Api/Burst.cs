@@ -196,8 +196,9 @@ public static class Burst
             {
                 unknown++;
                 var lv = w.Entities.Level(sl);
-                if (lv <= 0) lv = ctx.Data.Mob(w.Entities.MobId(sl))?.Level ?? -1;   // the type's level when the wire has not said (0 = not sent)
-                var (pd, pv) = LevelPrior(ctx, lv);
+                var um = ctx.Data.Mob(w.Entities.MobId(sl));
+                if (lv <= 0) lv = um?.Level ?? -1;   // the type's level when the wire has not said (0 = not sent)
+                var (pd, pv) = LevelPrior(ctx, lv, um?.GradeType ?? -1);
                 priorDps += pd; priorVar += pv;
                 attackers?.Append(" ?").Append(pd > 0 ? "~" + pd.ToString("0") : "");
                 continue;
@@ -241,23 +242,38 @@ public static class Burst
     /// <summary>Levels either side of an unmeasured mob whose measured types give its prior (bot behaviour).</summary>
     public const int PriorLevelBand = 3;
 
-    /// <summary>The prior for a mob type never measured: the strongest measured type within <see cref="PriorLevelBand"/>
-    /// levels of it (its dps and that dps's per-second variance) - the pessimistic side, as the burst takes every spread.
-    /// (0, 0) when nothing of that band was measured yet.</summary>
-    public static (double Dps, double Var) LevelPrior(AgentContext ctx, int level)
+    /// <summary>The prior for a mob type never measured: what the measured types within <see cref="PriorLevelBand"/>
+    /// levels of it deal on average - their mean dps, and as its spread their mean per-second variance plus how far the
+    /// types' dps lie apart (which of them the unmeasured one resembles is the unknown). Types of the same grade (the
+    /// client's MobInfo GradeType: normal, elite, boss...) when any of that grade was measured, else every grade of the band.
+    /// (0, 0) when nothing of that band was measured yet.
+    /// The strongest type of the band stood in before: one caster (MasicStaff, 124 dps against a band median of 39) made
+    /// every unmeasured lv-30-36 mob a MasicStaff - 'DesertArchon ?~124, SecretMag ?~124 x3' read ttd 1.9 s, NextA rode
+    /// past the very mobs its quest needed and 49 of its 136 BACK OFFs in an hour were that prior (EldGbl02 17:23-18:28);
+    /// the first DesertArchon it did fight measured 48 dps. The burst's own margin (ConfidenceSd) covers the spread.</summary>
+    public static (double Dps, double Var) LevelPrior(AgentContext ctx, int level, int grade = -1)
     {
         if (level < 0) return (0, 0);
-        double best = 0, bestVar = 0;
+        var same = Band(ctx, level, grade);
+        return same.N > 0 || grade < 0 ? same.Prior : Band(ctx, level, -1).Prior;
+    }
+
+    private static (int N, (double, double) Prior) Band(AgentContext ctx, int level, int grade)
+    {
+        int n = 0; double sum = 0, sumSq = 0, varSum = 0;
         foreach (var id in ctx.Knowledge.MobsWith(MobFact.HitAvg))
         {
             if (ctx.Data.Mob(id) is not { } mi || Math.Abs(mi.Level - level) > PriorLevelBand) continue;
+            if (grade >= 0 && mi.GradeType != grade) continue;
             var hit = ctx.Knowledge.Mob(id, MobFact.HitAvg); var iv = ctx.Knowledge.Mob(id, MobFact.AttackInterval);
             if (hit.Samples == 0 || iv.Samples == 0) continue;
             var rate = 1 / Math.Max(1e-3, iv.Value / 1000.0);
-            var d = hit.Value * rate;
-            if (d > best) { best = d; var sd = hit.Sd >= 0 ? hit.Sd : 0; bestVar = sd * sd * rate; }
+            var d = hit.Value * rate; var sd = hit.Sd >= 0 ? hit.Sd : 0;
+            n++; sum += d; sumSq += d * d; varSum += sd * sd * rate;
         }
-        return (best, bestVar);
+        if (n == 0) return (0, (0, 0));
+        var mean = sum / n;
+        return (n, (mean, varSum / n + Math.Max(0, sumSq / n - mean * mean)));
     }
 
     /// <summary>The time t at which damage of mean a per second, with b the spread of one second's damage, reaches hp:
