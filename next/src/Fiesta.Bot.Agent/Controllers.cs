@@ -153,6 +153,19 @@ public sealed class MoveController
         {
             var d = Dist(_legFx, _legFy, _legTx, _legTy);
             var t = (ctx.Now - _legStart) / 1000.0 * self.RunSpeed;
+            // a stun / root landed while we walk: the game stops us where it caught us and says nothing (it never sends a
+            // STOP for our own character - none in 3M packet-log lines), so the leg must not run on in our head: freeze
+            // the position here and hold the leg; it is re-sent from this spot when the state ends (StartLeg). Running on
+            // carried our position up to run speed x the stun (600 u for a 5 s stun) past the game's, and every swing and
+            // cast after it was refused as out of range.
+            if (Rooted(ctx))
+            {
+                var tt = Math.Min(t, d);
+                self.Pos = d > 1e-6 ? (_legFx + (_legTx - _legFx) / d * tt, _legFy + (_legTy - _legFy) / d * tt) : (_legTx, _legTy);
+                _awaitRoot = true;
+                if (ctx.Now - _rootLoggedAt > 5000) { _rootLoggedAt = ctx.Now; ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: rooted mid-leg at ({self.Pos.X:0},{self.Pos.Y:0}) - the leg waits for the state to end"); }
+                return;
+            }
             if (t >= d)
             {
                 self.Pos = (_legTx, _legTy);

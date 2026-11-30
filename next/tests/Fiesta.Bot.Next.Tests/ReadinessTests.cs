@@ -1,3 +1,5 @@
+using Fiesta.Bot.Agent;
+using Fiesta.Bot.Protocol;
 using Fiesta.Bot.Api;
 using Fiesta.Bot.Services;
 using Xunit;
@@ -49,5 +51,42 @@ public class ReadinessTests
         // a fresh level-1 mage has fewer books open to it
         t.Ctx.World.Self.Seed("m", 16, 16, 1);
         Assert.True(skills.Behind() < n);
+    }
+}
+
+/// <summary>A stun that lands while we walk: the game stops us where it caught us and never sends a STOP for our own
+/// character, so the leg must not run on in our position (NextA, RouTemDn02 08:50-08:56: StaArchMageBookStun, 5 s).</summary>
+public class RootedMidLegTests
+{
+    private static Fiesta.Bot.Services.ClientData? Client()
+    {
+        foreach (var d in new[] { Environment.GetEnvironmentVariable("CLIENT_DATA_DIR"), "Z:/Client2026_Rebalanced/ressystem" })
+            if (d is not null && File.Exists(Path.Combine(d, "SubAbState.shn"))) return new Fiesta.Bot.Services.ClientData(d);
+        return null;
+    }
+
+    [Fact]
+    public void A_stun_mid_leg_freezes_our_position_and_the_leg_resumes_from_there()
+    {
+        var data = Client();
+        if (data is null) return;                                       // no client data on this machine
+        const int stun = 112;                                           // StaArchMageBookStun: the data says it stops movement
+        Assert.True(data.IsRootState(stun));
+        using var t = new TestBot(data);
+        t.Tick(30);
+        t.Ctx.Move.Order(new MoveOrder(5600, 5000, false, 5, ActionId.None), t.Ctx, 1);
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
+        t.Clock.NowMs += 500; t.Tick();
+        t.Ev(InboundKind.SelfAbstate, a: stun, b: 1, c: 5000);
+        t.Tick();
+        var frozen = t.Ctx.World.Self.Pos;
+        t.Sent.Clear();
+        for (var i = 0; i < 15; i++) { t.Clock.NowMs += 200; t.Tick(); Assert.True(!t.Sent.Contains(IntentEncoder.OpMoveRun), $"tick {i}: rooted {MoveController.Rooted(t.Ctx)} moving {t.Ctx.Move.Moving} leg {t.Ctx.Move.Leg} pos {t.Ctx.World.Self.Pos} abN {t.Ctx.World.Self.AbstateCount}"); }   // most of the stun (each tick also moves the clock)
+        Assert.Equal(frozen, t.Ctx.World.Self.Pos);                     // did not run on
+        Assert.DoesNotContain(IntentEncoder.OpMoveRun, t.Sent);
+        t.Clock.NowMs += 1500;                                          // the stun ends
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
+        Assert.Contains(IntentEncoder.OpMoveRun, t.Sent);               // the leg is re-sent from the frozen spot
+        Assert.True(t.Ctx.Move.Moving);
     }
 }
