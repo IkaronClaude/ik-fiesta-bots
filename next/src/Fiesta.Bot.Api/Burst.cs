@@ -30,7 +30,7 @@ public static class Burst
     /// <summary>Decide for target h. <paramref name="swings"/>: this character auto-attacks between casts (melee).
     /// <paramref name="atContact"/>: as if we stood within reach already (no walk in) - the fight itself, wherever the
     /// target stands now.</summary>
-    public static Plan Decide(AgentContext ctx, int h, bool swings, System.Text.StringBuilder? sequence = null, System.Text.StringBuilder? attackers = null, bool atContact = false)
+    public static Plan Decide(AgentContext ctx, int h, bool swings, System.Text.StringBuilder? sequence = null, System.Text.StringBuilder? attackers = null, bool atContact = false, bool joiners = true)
     {
         var w = ctx.World; var d = ctx.Data; var f = w.Fight;
         var slot = w.Entities.SlotOf(h);
@@ -110,7 +110,7 @@ public static class Burst
 
         // time to die first: it bounds the simulation
         Span<int> pSlot = stackalloc int[MaxPack]; Span<double> pDps = stackalloc double[MaxPack], pVar = stackalloc double[MaxPack];
-        var (ttd, unknown) = TimeToDie(ctx, slot, attackers, pSlot, pDps, pVar, out var pn, out var restDps, out var restVar, out var hpEff, fx, fy);
+        var (ttd, unknown) = TimeToDie(ctx, slot, attackers, pSlot, pDps, pVar, out var pn, out var restDps, out var restVar, out var hpEff, joiners ? fx : double.PositiveInfinity, fy);
 
         // the fight is won when everything on us (and what joins it) is dead, not the target alone: NextA committed on a
         // Ghost at 'ttk 10.0 s vs ttd 10.0 s' with a Fox and two Ghosts joining, killed it in 18 s on two stones and its
@@ -253,7 +253,8 @@ public static class Burst
             // ... or will be: a mob that would notice us and whose sight covers the spot we fight on (the target's) joins
             // the fight - a lone-looking HobB (lv 39) was a COMMIT at ttd 29 s, its partner 150 u away joined and the two
             // killed NextA in 4 s at EldGbl02's cemetery gate (00:22)
-            if (!onUs && i < n && (w.Entities.TargetOf(sl) < 0 || w.Entities.TargetOf(sl) == w.Self.Handle) && MobSight.Notices(ctx, sl) && targetSlot >= 0)
+            // (fightX +inf: the fight on us only, no joiner predicted - the flee's question)
+            if (!onUs && i < n && !double.IsPositiveInfinity(fightX) && (w.Entities.TargetOf(sl) < 0 || w.Entities.TargetOf(sl) == w.Self.Handle) && MobSight.Notices(ctx, sl) && targetSlot >= 0)
             {
                 var (cx, cy, r) = MobSight.Circle(ctx, sl);
                 var (tx, ty) = double.IsNaN(fightX) ? w.Entities.Pos(targetSlot, ctx.Now) : (fightX, fightY);

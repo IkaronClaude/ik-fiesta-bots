@@ -132,6 +132,26 @@ public class BurstTests
         Assert.True(System.Text.RegularExpressions.Regex.Matches(text, "joins").Count == 1, text);   // the one beside us, not the one beyond
     }
 
+    /// <summary>The flee's question is the fight on us, not the pull's prediction: no joiner counted (a predicted Kebing made
+    /// L1Archer flee at 100 % HP from a LittleLizardMan at 24 % that was on it, RouCos03 22:36:40).</summary>
+    [Fact]
+    public void The_fight_on_us_counts_no_predicted_joiner()
+    {
+        using var t = new TestBot(new BurstData());
+        t.Ev(InboundKind.SkillLearned, a: 1);
+        t.Tick(2);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 100), y: (uint)py);
+        t.Ev(InboundKind.EntityAppeared, h: 2002, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 150), y: (uint)(py + 50));
+        t.Tick();
+        for (var i = 0; i < 4; i++) { t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, 20); t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000); }
+        var pull = new System.Text.StringBuilder(); var onUs = new System.Text.StringBuilder();
+        Burst.Decide(t.Ctx, 2000, swings: false, attackers: pull);
+        Burst.Decide(t.Ctx, 2000, swings: false, attackers: onUs, joiners: false);
+        Assert.Contains("joins", pull.ToString());
+        Assert.DoesNotContain("joins", onUs.ToString());
+    }
+
     /// <summary>A mob that ran at us once is not on us forever: its target lapses as the world's aggro does (a JokeKebing
     /// read 'on us' for 7 min without a hit and blocked every pull, RouCos03 22:18-22:25).</summary>
     [Fact]

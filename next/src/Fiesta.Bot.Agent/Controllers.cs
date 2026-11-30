@@ -631,6 +631,8 @@ public sealed class CombatController
         var why = GameRules.CanUse(ctx, skillId, targetHandle);
         if (why != CanUseReason.Ok) return ctx.Actions.Refuse(ActionKind.Cast, layer, MapReason(why));
         var sk = ctx.Data.Skill(skillId)!;
+        // (as the bash: a higher layer's walk is not stopped for a cast that must stand)
+        if (ctx.Move.Moving && !sk.IsMovingSkill && ctx.Actions.Preempted(layer, Resource.Movement)) return ctx.Actions.Refuse(ActionKind.Cast, layer, LocalRefusal.Preempted);
         Span<Intent> buf = _buf;
         var n = 0;
         var self = targetHandle == ctx.World.Self.Handle;
@@ -739,6 +741,9 @@ public sealed class CombatController
         if (_rsPhase != 0) return ctx.Actions.Refuse(ActionKind.Bash, layer, LocalRefusal.Moving);   // the re-sync holds the legs
         var s = ctx.World.Entities.SlotOf(targetHandle);
         if (s < 0 || ctx.World.Entities.IsDead(s)) return ctx.Actions.Refuse(ActionKind.Bash, layer, LocalRefusal.InvalidTarget);
+        // a higher layer's walk (a flee) is not ours to stop: the bash stopped it every tick and was refused after, and
+        // L1Archer neither fled nor fought for 45 s, a RUN and a STOP ten times a second (RouCos03 22:36:40-22:37:25)
+        if (ctx.Move.Moving && ctx.Actions.Preempted(layer, Resource.Movement)) return ctx.Actions.Refuse(ActionKind.Bash, layer, LocalRefusal.Preempted);
         Span<Intent> buf = _buf;
         var n = 0;
         EnsureTarget(targetHandle, ctx, -1, buf, ref n);
