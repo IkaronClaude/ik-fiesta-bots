@@ -82,3 +82,85 @@ public class LeashLearnerTests
         Assert.Equal(0, t.Ctx.Knowledge.Mob(mob, MobFact.ChaseDistance).Samples);
     }
 }
+
+/// <summary>The sight learner counts only a first sight: a run that began out of our view (the mob came in running) or
+/// the chase of a mob that was on us before our death is no reading of how far it sees.</summary>
+public class AggroLearnerTests
+{
+    private static TestBot Bot()
+    {
+        var t = new TestBot(new BurstData());
+        t.Ctx.Learners.Add(new AggroLearner());
+        t.Tick(2);
+        return t;
+    }
+
+    private static void RunAtUs(TestBot t, int h, uint fromX, uint fromY)
+    {
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityMoved, h: h, h2: 1, a: fromX, b: fromY, x: (uint)(px + 6), y: (uint)(py - 4), c: 138);
+        t.Tick();
+    }
+
+    [Fact]
+    public void A_mob_standing_in_view_that_runs_at_us_teaches_its_sight()
+    {
+        using var t = Bot();
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 3000, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 280), y: (uint)py);
+        t.Tick();
+        t.Clock.NowMs += 5000; t.Tick();
+        RunAtUs(t, 3000, (uint)(px + 280), (uint)py);
+        var e = t.Ctx.Knowledge.Mob(1, MobFact.DetectRadius);
+        Assert.Equal(1, e.Samples);
+        Assert.Equal(280 / 1.4, e.Value, 0);
+    }
+
+    [Fact]
+    public void A_mob_that_comes_into_view_running_teaches_nothing()
+    {
+        using var t = Bot();
+        var (px, py) = t.Ctx.World.Self.Pos;
+        // it appears at the edge of our view and its leg, begun out of view, ends on us
+        t.Ev(InboundKind.EntityAppeared, h: 3001, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 1500), y: (uint)py);
+        RunAtUs(t, 3001, (uint)(px + 1600), (uint)py);
+        Assert.Equal(0, t.Ctx.Knowledge.Mob(1, MobFact.DetectRadius).Samples);
+    }
+
+    [Fact]
+    public void The_mob_that_was_on_us_when_we_died_teaches_nothing_after_the_revive()
+    {
+        using var t = Bot();
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 3002, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 250), y: (uint)py);
+        t.Tick();
+        t.Clock.NowMs += 5000; t.Tick();
+        RunAtUs(t, 3002, (uint)(px + 250), (uint)py);                 // a first sight: one reading
+        Assert.Equal(1, t.Ctx.Knowledge.Mob(1, MobFact.DetectRadius).Samples);
+        t.Ev(InboundKind.DeadMenu); t.Tick();
+        t.Ev(InboundKind.Revive, a: t.Ctx.World.Map.MapId, b: 0, x: (uint)px, y: (uint)py); t.Tick();
+        // it walks off (home, round its spot) and later, still wanting us, runs at us from far off
+        t.Ev(InboundKind.EntityMoved, h: 3002, h2: 0, a: (uint)(px + 20), b: (uint)py, x: (uint)(px + 1400), y: (uint)py, c: 40);
+        t.Clock.NowMs += 20000; t.Tick();
+        RunAtUs(t, 3002, (uint)(px + 1400), (uint)py);
+        Assert.Equal(1, t.Ctx.Knowledge.Mob(1, MobFact.DetectRadius).Samples);
+    }
+
+    [Fact]
+    public void A_mob_that_left_view_while_on_us_teaches_nothing_when_it_comes_back()
+    {
+        using var t = Bot();
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 3003, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 250), y: (uint)py);
+        t.Tick();
+        t.Clock.NowMs += 5000; t.Tick();
+        RunAtUs(t, 3003, (uint)(px + 250), (uint)py);
+        t.Ev(InboundKind.EntityLeft, h: 3003); t.Tick();
+        t.Clock.NowMs += 30000; t.Tick();
+        t.Ev(InboundKind.EntityAppeared, h: 3003, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 1300), y: (uint)py);
+        t.Tick();
+        t.Clock.NowMs += 5000; t.Tick();
+        RunAtUs(t, 3003, (uint)(px + 1300), (uint)py);
+        Assert.Equal(1, t.Ctx.Knowledge.Mob(1, MobFact.DetectRadius).Samples);
+    }
+}
