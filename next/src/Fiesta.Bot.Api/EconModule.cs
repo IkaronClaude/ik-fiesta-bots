@@ -39,5 +39,8 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>The fraction of the level's span a death takes at a level, learned from deaths: 0 at or below the highest
     /// level a death cost nothing at, the measured fraction where losses were seen, -1 not known yet (use a prior).</summary>
     [LuaFn] public double DeathLossFraction(int level) => Ctx.World.Economy.LossFraction(level);
+    /// <summary>The time a death costs us, measured: the median over the last deaths of death to the next exp earned (the
+    /// revive, a death again at the revive point, the way back and the refill); -1 none measured yet.</summary>
+    [LuaFn] public double DeathCostS() => Ctx.World.Economy.DeathCostS();
     [LuaFn] public (double Avg, int Count) ExpLost() { var (s, n) = Ctx.World.Economy.ExpLost; return n > 0 ? ((double)s / n, n) : (-1, 0); }
 }

@@ -128,6 +128,24 @@ public class AbstateTests
     }
 
     [Fact]
+    public void A_deaths_cost_is_measured_from_the_death_to_the_next_exp_a_second_death_included()
+    {
+        // NextA in CemDn01: died, revived at the entry point, died again 50 ms later, rode back; the constant said 40 s
+        using var t = new TestBot();
+        t.Tick(2);
+        Assert.Equal(-1, t.Ctx.World.Economy.DeathCostS());
+        var t0 = t.Clock.NowMs;
+        t.Ev(InboundKind.DeadMenu);
+        t.Tick(1, 200);
+        t.Ev(InboundKind.DeadMenu);                                   // again at the revive point: part of the same cost
+        t.Tick(1, 1000);
+        t.Clock.NowMs = t0 + 180_000;
+        t.Ev(InboundKind.SelfExp, a: 400);
+        t.Tick(1);
+        Assert.InRange(t.Ctx.World.Economy.DeathCostS(), 179, 182);
+    }
+
+    [Fact]
     public void A_death_counts_against_every_mob_type_that_hit_us_in_the_fight()
     {
         // a boss fought with its adds: the add's swing lands last, the boss must still learn it killed us
