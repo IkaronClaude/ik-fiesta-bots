@@ -185,3 +185,32 @@ public sealed class GroupData(ActiveSkillRow a, ActiveSkillRow b) : IClientData
     public IReadOnlyCollection<QuestDef> Quests => [];
     public string Dir => "";
 }
+
+/// <summary>A spot inside the sight of a pack the burst backs off from is held: the hunt's walk does not go there.</summary>
+public class SpotHeldTests
+{
+    [Fact]
+    public void A_spot_in_the_sight_of_a_pack_we_back_off_from_is_held()
+    {
+        var t = new TestBot(new BurstData());
+        t.Ev(InboundKind.SkillLearned, a: 1);
+        t.Tick(2);
+        // four of a measured type (20 a hit every 1 s), 1500 u off, standing together
+        foreach (var (h, x) in new[] { (2000, 6500u), (2001, 6540u), (2002, 6500u), (2003, 6560u) })
+        {
+            t.Ev(InboundKind.EntityAppeared, h: h, a: (long)EntityKind.Mob, b: 1, x: x, y: h == 2002 ? 5040u : 5000u);
+            t.Ev(InboundKind.EntityHp, h: h, a: 500, b: 500);
+        }
+        t.Tick();
+        for (var i = 0; i < 4; i++) { t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, 20); t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000); }
+        t.Ev(InboundKind.SelfHp, a: 60);
+        t.Tick();
+        Assert.False(Burst.Decide(t.Ctx, 2000, swings: false).Commit);
+        var threat = new ThreatModule(t.Ctx);
+        Assert.True(threat.SpotHeld(6520, 5010, -1, false));
+        Assert.True(threat.SpotHeldBy(6520, 5010, -1, false) >= 2000);
+        Assert.False(threat.SpotHeld(6520, 5010, 1, false));     // the type we came for does not hold its own spot
+        Assert.False(threat.SpotHeld(9000, 9000, -1, false));    // out of every sight
+        t.Dispose();
+    }
+}
