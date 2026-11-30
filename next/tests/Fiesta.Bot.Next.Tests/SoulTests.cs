@@ -99,3 +99,63 @@ public class NpcProbeTests
         Assert.False(t.Ctx.Knowledge.NpcProbed(78));
     }
 }
+
+/// <summary>A hand-in menu whose wrong answers loop back to it: only the answer that reaches DONE on its own counts.</summary>
+public class QuestMenuAnswerTests
+{
+    // quest 430 (Lost Love 2) as the client's QuestData carries it: page 20206 asks, 1/2/4/5 show a page and come back
+    private const string Q430 = @"[SCRIPT_START]
+SAY 20202 NPC
+ACCEPT
+END
+[SCRIPT_END]
+SAY 20203 ME
+SAY 20204 NPC
+SAY 20205 ME
+
+:MARK0
+SAY 20206 NPC
+
+"
+        + @"IF RESULT == 1 GOTO MARK1
+IF RESULT == 2 GOTO MARK2
+IF RESULT == 3 GOTO MARK3
+IF RESULT == 4 GOTO MARK4
+IF RESULT == 5 GOTO MARK5
+END
+
+"
+        + @":MARK1
+SAY 20207 NPC
+GOTO MARK0
+
+:MARK2
+SAY 20208 NPC
+GOTO MARK0
+
+:MARK3
+SAY 20209 NPC
+SAY 20212 ME
+
+DONE
+
+END
+
+"
+        + @":MARK4
+SAY 20210 NPC
+GOTO MARK0
+
+:MARK5
+SAY 20211 NPC
+GOTO MARK0
+";
+
+    [Fact]
+    public void A_menu_answer_that_loops_back_to_the_menu_is_not_the_way_out()
+    {
+        var a = QuestScripts.MenuAnswers(Q430);
+        Assert.Equal(3u, a[20206]);
+    }
+}
+
