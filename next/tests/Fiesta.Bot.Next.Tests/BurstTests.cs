@@ -132,6 +132,47 @@ public class BurstTests
         Assert.True(System.Text.RegularExpressions.Regex.Matches(text, "joins").Count == 1, text);   // the one beside us, not the one beyond
     }
 
+    /// <summary>A mob hits from when it can reach the spot we fight from: a slow one 300 u off gives a caster its run-in
+    /// to cast, a fast one hardly any (L1Mage refused every lone Kebing from 400 u as if it stood on it, RouVal01 23:13).</summary>
+    [Fact]
+    public void A_far_mob_hits_only_once_it_has_run_in()
+    {
+        Burst.Plan With(int runSpeed)
+        {
+            using var t = new TestBot(new SpeedData(runSpeed));
+            t.Ev(InboundKind.SkillLearned, a: 1);
+            t.Tick(2);
+            var (px, py) = t.Ctx.World.Self.Pos;
+            t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 300), y: (uint)py);
+            t.Ev(InboundKind.EntityHp, h: 2000, a: 120, b: 500);
+            t.Tick();
+            for (var i = 0; i < 4; i++) { t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, 20); t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000); }
+            t.Ev(InboundKind.SelfHp, a: 70);
+            t.Tick();
+            return Burst.Decide(t.Ctx, 2000, swings: false);
+        }
+        var fast = With(1000);
+        var slow = With(10);
+        Assert.False(fast.Commit, $"on us at once: {fast.Why} ttk {fast.TtkS} ttd {fast.TtdS}");
+        Assert.True(slow.Commit, $"it takes seconds to come: {slow.Why} ttk {slow.TtkS} ttd {slow.TtdS}");
+    }
+
+    private sealed class SpeedData(int runSpeed) : IClientData
+    {
+        private readonly BurstData _b = new();
+        public MobInfoRow? Mob(int id) => _b.Mob(id) is { } m ? m with { RunSpeed = runSpeed } : null;
+        public ActiveSkillRow? Skill(int id) => _b.Skill(id);
+        public ItemInfoRow? Item(int id) => _b.Item(id);
+        public MapInfoRow? Map(int id) => _b.Map(id);
+        public MapInfoRow? Map(string mapName) => _b.Map(mapName);
+        public QuestDef? Quest(int id) => _b.Quest(id);
+        public string? Dialog(int id) => null;
+        public int ClassFamily(int classId) => 1;
+        public string ClassName(int classId) => "";
+        public IReadOnlyCollection<QuestDef> Quests => [];
+        public string Dir => "";
+    }
+
     /// <summary>The flee's question is the fight on us, not the pull's prediction: no joiner counted (a predicted Kebing made
     /// L1Archer flee at 100 % HP from a LittleLizardMan at 24 % that was on it, RouCos03 22:36:40).</summary>
     [Fact]
