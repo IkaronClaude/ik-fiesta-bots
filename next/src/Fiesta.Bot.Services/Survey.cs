@@ -197,6 +197,39 @@ public sealed class SurveyStore
         return (cx, cy, Math.Max(r, (sr > 0 ? sr : 1000) / 2), best.Count);
     }
 
+    /// <summary>Every spot a mob has been seen on a map: its spawns and sightings grouped by cell (one sight radius), each
+    /// cell's centroid and how many were seen there, the most seen first; empty when never seen. A hunt walks these, not
+    /// random points (operator: from spot to spot, closest first).</summary>
+    public List<(double X, double Y, int N)> Spots(string map, int mobId)
+    {
+        var s = Of(map);
+        var all = new List<Sight>();
+        lock (_lock)
+        {
+            if (s.Spawns.TryGetValue(mobId, out var a)) all.AddRange(a);
+            if (s.Mobs.TryGetValue(mobId, out var x)) all.AddRange(x);
+        }
+        return all.GroupBy(p => (Cell(p.X), Cell(p.Y)))
+            .Select(g => (g.Average(p => p.X), g.Average(p => p.Y), g.Count()))
+            .OrderByDescending(t => t.Item3).ToList();
+    }
+
+    /// <summary>How long a mob takes to respawn (ms), measured (a death of the type to its next spawn nearby): the median
+    /// over its gaps on this map, else on any map, else over every mob's gaps (types respawn alike more often than not);
+    /// -1 when nothing was measured. A hunt spot just visited is not worth a visit again before this.</summary>
+    public long RespawnMs(string map, int mobId)
+    {
+        static long Median(List<long> l) { l.Sort(); return l[l.Count / 2]; }
+        lock (_lock)
+        {
+            if (Of(map).Respawns.TryGetValue(mobId, out var own) && own.Count > 0) return Median(own.ToList());
+            var any = _maps.Values.SelectMany(m => m.Respawns.TryGetValue(mobId, out var g) ? g : (IEnumerable<long>)[]).ToList();
+            if (any.Count > 0) return Median(any);
+            var all = _maps.Values.SelectMany(m => m.Respawns.Values.SelectMany(g => g)).ToList();
+            return all.Count > 0 ? Median(all) : -1;
+        }
+    }
+
     private List<Sight>? Densest(List<Sight>? l) =>
         l is null || l.Count == 0 ? null : l.GroupBy(p => (Cell(p.X), Cell(p.Y))).OrderByDescending(g => g.Count()).First().ToList();
 

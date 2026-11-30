@@ -69,6 +69,27 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     }
     private readonly HashSet<(int, string)> _saidConflict = new();
 
+    /// <summary>The k-th spot (0-based, the most seen first) where a mob has been seen on the map we are on: centre and how
+    /// many sightings; (-1, -1, 0) past the last. The hunt walks them nearest-first when its mob is not in view.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public (double X, double Y, int N) MobPoint(int mobId, int k)
+    {
+        var map = W.Map.MapName;
+        if (k == 0 || _spots is null || _spotsKey != (map, mobId) || Ctx.Now - _spotsAt > SpotsCacheMs)
+        {
+            _spots = (Ctx.Knowledge as KnowledgeStore)?.Survey is { } sv && !string.IsNullOrEmpty(map) ? sv.Spots(map, mobId) : new();
+            _spotsKey = (map, mobId); _spotsAt = Ctx.Now;
+        }
+        return k >= 0 && k < _spots.Count ? _spots[k] : (-1, -1, 0);
+    }
+    /// <summary>A mob's measured respawn time (ms) on the map we are on, else elsewhere, else any mob's; -1 unmeasured. The
+    /// hunt keeps a visited spot off its walk this long.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public double RespawnMs(int mobId) =>
+        (Ctx.Knowledge as KnowledgeStore)?.Survey is { } sv && !string.IsNullOrEmpty(W.Map.MapName) ? sv.RespawnMs(W.Map.MapName, mobId) : -1;
+    private List<(double X, double Y, int N)>? _spots; private (string, int) _spotsKey; private long _spotsAt;
+    private const long SpotsCacheMs = 5000;
+
     /// <summary>The danger learned at a hunt area, in deaths for this bot: the danger marks (deaths and fights that took
     /// most of our HP) left by mobs above our level within the area plus their radius, each weighed as routes weigh it for us now (a death 1, a
     /// survived fight its HP share / 2, more with more mobs on us, halving per level gained, less with more max HP or
