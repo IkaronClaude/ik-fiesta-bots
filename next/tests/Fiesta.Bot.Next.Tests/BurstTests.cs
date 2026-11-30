@@ -110,6 +110,50 @@ public class BurstTests
         Assert.True(weak.Commit, $"two 10-HP mobs die with it: {weak.Why} ttk {weak.TtkS} ttd {weak.TtdS}");
     }
 
+    /// <summary>Joiners are judged at the spot we fight from: a caster at its skill range is not seen by a mob standing
+    /// beyond its target (L1Archer pulled nothing for 8 min with every target 'joined' by its neighbours, RouCos03 22:17-25).</summary>
+    [Fact]
+    public void A_mob_beyond_the_target_does_not_join_a_fight_from_range()
+    {
+        using var t = new TestBot(new BurstData());
+        t.Ev(InboundKind.SkillLearned, a: 1);
+        t.Tick(2);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 600), y: (uint)py);   // the target
+        // beyond it: 400 u from the target (its sight, 420 u unmeasured, covers the target's spot) but 550 u from where we
+        // stand to cast (the shortest damage skill's reach, 150 u from the target)
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 1000), y: (uint)py);
+        t.Ev(InboundKind.EntityAppeared, h: 2002, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 150), y: (uint)py);   // beside us
+        t.Tick();
+        for (var i = 0; i < 4; i++) { t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, 20); t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000); }
+        var on = new System.Text.StringBuilder(); var seq = new System.Text.StringBuilder();
+        var plan = Burst.Decide(t.Ctx, 2000, swings: false, sequence: seq, attackers: on);
+        var text = on.ToString() + " | plan" + seq + " | " + plan.Why;
+        Assert.True(System.Text.RegularExpressions.Regex.Matches(text, "joins").Count == 1, text);   // the one beside us, not the one beyond
+    }
+
+    /// <summary>A mob that ran at us once is not on us forever: its target lapses as the world's aggro does (a JokeKebing
+    /// read 'on us' for 7 min without a hit and blocked every pull, RouCos03 22:18-22:25).</summary>
+    [Fact]
+    public void A_target_mark_with_no_hits_lapses()
+    {
+        using var t = Fight(mobHp: 35, attackers: [2000]);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2005, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 2000), y: (uint)py);
+        t.Ev(InboundKind.EntityMoved, h: 2005, h2: 1, a: (uint)(px + 2000), b: (uint)py, x: (uint)(px + 4), y: (uint)py, c: 138);
+        t.Tick();
+        var fresh = new System.Text.StringBuilder();
+        Burst.Decide(t.Ctx, 2000, swings: false, attackers: fresh);
+        Assert.True(System.Text.RegularExpressions.Regex.Matches(fresh.ToString(), "on us").Count == 2, fresh.ToString());   // the target and the runner
+        // it never hits, and 30 s later it stands far off (out of the fight spot's sight): no attacker any more
+        t.Clock.NowMs += 30000;
+        t.Ev(InboundKind.EntityMoved, h: 2005, h2: 0, a: (uint)(px + 2400), b: (uint)py, x: (uint)(px + 2400), y: (uint)py, c: 40);
+        t.Tick();
+        var later = new System.Text.StringBuilder();
+        Burst.Decide(t.Ctx, 2000, swings: false, attackers: later);
+        Assert.True(System.Text.RegularExpressions.Regex.Matches(later.ToString(), "on us|joins").Count == 1, later.ToString());   // the target only
+    }
+
     [Fact]
     public void Damage_reaches_hp_at_the_root_of_mean_plus_spread()
     {
