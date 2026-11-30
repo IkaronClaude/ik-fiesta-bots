@@ -120,3 +120,38 @@ public class QuestKillCreditTests
         Assert.Equal(2, t.Ctx.World.Quests.Have(83, bat));
     }
 }
+
+/// <summary>A mob never measured hits like the strongest measured type of its level band, not for nothing: NextA
+/// dismounted into seven unmeasured level-31-35 Graveyard mobs ('ttd inf, 7 attacker(s) not measured yet') and died.</summary>
+public class UnmeasuredAttackerPriorTests
+{
+    private static Fiesta.Bot.Services.ClientData? Client()
+    {
+        foreach (var d in new[] { Environment.GetEnvironmentVariable("CLIENT_DATA_DIR"), "Z:/Client2026_Rebalanced/ressystem" })
+            if (d is not null && File.Exists(Path.Combine(d, "MobInfo.shn"))) return new Fiesta.Bot.Services.ClientData(d);
+        return null;
+    }
+
+    [Fact]
+    public void An_unmeasured_mob_takes_the_strongest_measured_type_of_its_level()
+    {
+        var data = Client();
+        if (data is null) return;
+        var zombie = data.Mob(37);
+        Assert.NotNull(zombie);
+        Fiesta.Bot.Services.MobInfoRow? dz = null;                       // another mob type of the Zombie's level, never measured
+        for (var id = 1; id < 5000 && dz is null; id++) if (id != 37 && data.Mob(id) is { IsNpc: false } m && m.Level == zombie!.Level && m.MaxHp > 0) dz = m;
+        Assert.NotNull(dz);
+        Assert.True(Math.Abs(zombie!.Level - dz!.Level) <= Fiesta.Bot.Api.Burst.PriorLevelBand);
+        using var t = new TestBot(data);
+        t.Tick();
+        for (var i = 0; i < 5; i++) { t.Ctx.Knowledge.Sample(37, MobFact.HitAvg, 100); t.Ctx.Knowledge.Sample(37, MobFact.AttackInterval, 2000); }
+        var (prior, _) = Fiesta.Bot.Api.Burst.LevelPrior(t.Ctx, dz.Level);
+        Assert.True(prior >= 49, $"prior {prior}");
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: dz.Id, x: 5040, y: 5000);
+        t.Tick();
+        var (ttd, unknown) = Fiesta.Bot.Api.Burst.TimeToDie(t.Ctx, t.Ctx.World.Entities.SlotOf(2000));
+        Assert.Equal(1, unknown);
+        Assert.True(!double.IsPositiveInfinity(ttd), "an unmeasured attacker must not read as harmless");
+    }
+}
