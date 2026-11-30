@@ -33,4 +33,17 @@ public class SpawnTests
         var d = Assert.Single(sv.DroppersOf(4242));
         Assert.Equal((10, 1, 1), (d.MobId, d.Drops, d.Deaths));
     }
+
+    [Fact]
+    public void A_lone_respawn_away_from_where_the_mob_lives_is_not_its_area()
+    {
+        // EchoCave's Ec_PhinoFlie: 2 respawns in 2 cells, sightings elsewhere; the hunt went to one respawn 'r 1' 8 times
+        var sv = new SurveyStore(null);
+        sv.SawMob("M", 10, 5, 9898, 6848, 1_000, spawned: true);
+        sv.SawMob("M", 10, 5, 20000, 1000, 2_000, spawned: true);
+        for (var i = 0; i < 20; i++) sv.SawMob("M", 10, 5, 4000 + i * 10, 5000, 3_000 + i);
+        var a = sv.ObservedArea("M", 10)!.Value;
+        Assert.InRange(a.X, 3900, 4300);
+        Assert.True(a.R > 100, $"r {a.R}");
+    }
 }

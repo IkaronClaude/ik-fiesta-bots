@@ -175,19 +175,30 @@ public sealed class SurveyStore
     public (double X, double Y, double R, int N)? ObservedArea(string map, int mobId)
     {
         var s = Of(map);
-        List<Sight> l;
-        // its spawn points when any were seen (where it appears, not where it wandered or chased us to), else sightings
+        List<Sight>? sp = null, seen = null;
         lock (_lock)
         {
-            if (s.Spawns.TryGetValue(mobId, out var sp) && sp.Count > 0) l = sp.ToList();
-            else if (s.Mobs.TryGetValue(mobId, out var x) && x.Count > 0) l = x.ToList();
-            else return null;
+            if (s.Spawns.TryGetValue(mobId, out var a) && a.Count > 0) sp = a.ToList();
+            if (s.Mobs.TryGetValue(mobId, out var x) && x.Count > 0) seen = x.ToList();
         }
-        var best = l.GroupBy(p => (Cell(p.X), Cell(p.Y))).OrderByDescending(g => g.Count()).First().ToList();
+        // its spawn points (where it appears, not where it wandered or chased us to) when they cluster - two or more in one
+        // cell; one respawn seen is a point, not an area: EchoCave's Ec_PhinoFlie had 2 respawns in 2 cells and 200
+        // sightings, and the hunt went to the single respawn 'r 1' and found nothing, 8 times (L1Archer 11:11-11:24,
+        // L1Mage 12:09-12:21) - else the sightings
+        // a lone respawn stands only when the sightings agree (their densest cell is its cell)
+        var best = Densest(sp);
+        if ((best is null || best.Count < 2) && Densest(seen) is { } d
+            && (best is null || (Cell(d[0].X), Cell(d[0].Y)) != (Cell(best[0].X), Cell(best[0].Y)))) best = d;
+        if (best is null) return null;
         double cx = best.Average(p => p.X), cy = best.Average(p => p.Y);
         var r = best.Max(p => Math.Sqrt((p.X - cx) * (p.X - cx) + (p.Y - cy) * (p.Y - cy)));
-        return (cx, cy, Math.Max(r, 1), best.Count);
+        // never below half a cell: the clustering resolution (one sight radius), what a hunt there can see and walk
+        var sr = SightRadius();
+        return (cx, cy, Math.Max(r, (sr > 0 ? sr : 1000) / 2), best.Count);
     }
+
+    private List<Sight>? Densest(List<Sight>? l) =>
+        l is null || l.Count == 0 ? null : l.GroupBy(p => (Cell(p.X), Cell(p.Y))).OrderByDescending(g => g.Count()).First().ToList();
 
     /// <summary>Write every map's catalogue (what bots saw passing through counts as much as a sweep).</summary>
     public void SaveAll() { foreach (var m in _maps.Keys) { try { Save(m); } catch (IOException) { } } }
