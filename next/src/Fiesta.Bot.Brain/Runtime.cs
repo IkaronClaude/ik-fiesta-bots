@@ -280,7 +280,7 @@ public sealed class BrainInstance : IBrainTicker, IDisposable
     public long LastInstructions => _lastInstr;
     private static readonly int EventKindCount = Math.Min(64, Enum.GetValues<EventKind>().Length);
 
-    private void Build(CompiledBrain brain, BrainCheckpoint? keep)
+    private void Build(CompiledBrain brain, BrainCheckpoint? keep, JsonObject? bot = null)
     {
         LoadErrors.Clear();
         _modules = ApiRegistry.CreateModules(_ctx);
@@ -308,6 +308,9 @@ public sealed class BrainInstance : IBrainTicker, IDisposable
         }
         foreach (var e in LoadErrors) _ctx.Log.Text(LogCategory.Brain, LogLevel.Crit, $"brain {brain.Definition.Brain}@{brain.Hash}: {e}");
         _now = _bornAt = _ctx.Now;
+        // bb.bot before any state is entered: a kept state's enter reads it (a swap mid-trip entered quest/go with bb.bot
+        // still empty - trip:24 'attempt to index a nil value', and the quest was given up for 10 min; NextA 12:11:11)
+        if (bot is not null) { _engine.RestoreBot(bot); SeedBlackboardDefaults(); }
         foreach (var lr in _layers)
         {
             _engine.BindLayer(lr.Name);
@@ -832,8 +835,7 @@ public sealed class BrainInstance : IBrainTicker, IDisposable
         _engine.Dispose();
         _engine = new NativeLuaEngine();
         _brain = next;
-        Build(next, keepState ? cp : null);
-        if (JsonNode.Parse(cp.BotBlackboardJson) is JsonObject bot) _engine.RestoreBot(bot);
+        Build(next, keepState ? cp : null, JsonNode.Parse(cp.BotBlackboardJson) as JsonObject);
         SeedBlackboardDefaults();
         _suspended = false;
         _ctx.Log.Text(LogCategory.Brain, LogLevel.Note, $"brain swapped to {next.Definition.Brain}@{next.Hash} (keepState={keepState})");

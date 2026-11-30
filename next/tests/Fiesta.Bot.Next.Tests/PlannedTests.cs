@@ -1114,6 +1114,23 @@ layers:
     }
 
     [Fact]
+    public void Hot_swap_restores_bb_bot_before_a_kept_state_is_entered()
+    {
+        // a swap mid-trip entered quest/go with bb.bot still empty: trip:24 indexed a nil task (NextA 12:11:11)
+        using var t = new TestBot();
+        var b = t.Load(Two, Mods);
+        t.Ev(InboundKind.SelfHp, a: 20);
+        t.Tick(8);
+        Assert.Equal("low", b.Layers[0].ActivePath[0].Name);
+        var v2 = Two.Replace("        low:\n          tick: m.low", "        low:\n          enter: m.seen\n          tick: m.low");
+        Assert.NotEqual(Two, v2);
+        var mods2 = new Dictionary<string, string>(Mods);
+        mods2["brain/t/m"] = Mods["brain/t/m"].Replace("return M", "function M.seen() bb.bot.enterSaw = bb.bot.lowTicks ~= nil end\nreturn M");
+        b.Swap(BrainCompiler.Compile(BrainLoader.Parse(v2), mods2), keepState: true);
+        Assert.True(b.BlackboardJson()["bot"]!["enterSaw"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void Hot_swap_keeps_bb_bot_and_states_and_seeds_new_defaults()
     {
         using var t = new TestBot();
