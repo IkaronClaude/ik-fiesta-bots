@@ -113,6 +113,8 @@ public sealed partial class SelfModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public bool Dead() => S.Dead;
     /// <summary>Hit or hitting within 8 s.</summary>
     [LuaFn] public bool InCombat() => S.InCombat(Ctx.Now);
+    /// <summary>Milliseconds since a hit last landed on us (-1 never).</summary>
+    [LuaFn] public double LastHitMs() => S.LastHitAt < 0 ? -1 : Ctx.Now - S.LastHitAt;
     /// <summary>Money (seeded at zone entry, never unknown).</summary>
     [LuaFn] public long Money() => S.Money;
     /// <summary>Free bag slots.</summary>
