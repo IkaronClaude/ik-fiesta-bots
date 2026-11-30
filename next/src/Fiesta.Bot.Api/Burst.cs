@@ -64,7 +64,7 @@ public static class Burst
 
         // the cast queue
         Span<int> ids = stackalloc int[32]; Span<double> ready = stackalloc double[32]; Span<double> dmg = stackalloc double[32];
-        var k = 0;
+        var k = 0; var skillReach = double.PositiveInfinity;
         foreach (var id in w.Skills.Learned)
         {
             if (k >= ids.Length) break;
@@ -84,6 +84,7 @@ public static class Burst
             // ready: its cooldown, the walk into its reach, and a target that spawned moments ago (skills wait out its guard)
             ready[k] = Math.Max(Math.Max(w.Skills.ReadyInMs(id, sk.DelayGroup, ctx.Now), GameRules.SpawnGuardLeftMs(ctx, slot)) / 1000.0,
                 Approach(GameRules.Skillable(ctx, sk, slot), GameRules.ClientSlack));
+            skillReach = Math.Min(skillReach, GameRules.Skillable(ctx, sk, slot));
             k++;
         }
         // swings: measured, else the weapon's data (its damage at its attack interval)
@@ -97,9 +98,19 @@ public static class Burst
         var spacing = f.CastSpacing > 0 ? f.CastSpacing / 1000.0 : 0;
         var castFree = ctx.Combat.Casting(ctx.Now) ? spacing : 0.0;   // a cast in flight holds the next one by the spacing
 
+        // where we fight from: here when the target is in reach already, else at our reach from it on the way in - the swing's
+        // for a melee or bow (attackable), the shortest damage skill's for a caster. A joiner is one whose sight covers that
+        // spot: an archer shooting from 300 u is not seen by the target's neighbours, a melee beside it is. Judged at the
+        // target's own spot, L1Archer saw every JokeKebing of RouCos03's camp 'joined' by its Kebings and TombRaiders and
+        // pulled nothing for 8 min (22:17-22:25)
+        var engage = swings && swingDmg > 0 ? GameRules.Attackable(ctx, slot) : !double.IsPositiveInfinity(skillReach) ? skillReach : GameRules.Attackable(ctx, slot);
+        double fx = w.Self.Pos.X, fy = w.Self.Pos.Y;
+        var realDist = MoveController.Dist(w.Self.Pos.X, w.Self.Pos.Y, tx, ty);   // (at contact too: where we would stand)
+        if (realDist > engage && realDist > 0) { fx = tx + (w.Self.Pos.X - tx) * engage / realDist; fy = ty + (w.Self.Pos.Y - ty) * engage / realDist; }
+
         // time to die first: it bounds the simulation
         Span<int> pSlot = stackalloc int[MaxPack]; Span<double> pDps = stackalloc double[MaxPack], pVar = stackalloc double[MaxPack];
-        var (ttd, unknown) = TimeToDie(ctx, slot, attackers, pSlot, pDps, pVar, out var pn, out var restDps, out var restVar, out var hpEff);
+        var (ttd, unknown) = TimeToDie(ctx, slot, attackers, pSlot, pDps, pVar, out var pn, out var restDps, out var restVar, out var hpEff, fx, fy);
 
         // the fight is won when everything on us (and what joins it) is dead, not the target alone: NextA committed on a
         // Ghost at 'ttk 10.0 s vs ttd 10.0 s' with a Fox and two Ghosts joining, killed it in 18 s on two stones and its
@@ -202,7 +213,7 @@ public static class Burst
     public static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot, System.Text.StringBuilder? attackers = null)
     {
         Span<int> sl = stackalloc int[MaxPack]; Span<double> dp = stackalloc double[MaxPack], va = stackalloc double[MaxPack];
-        return TimeToDie(ctx, targetSlot, attackers, sl, dp, va, out _, out _, out _, out _);
+        return TimeToDie(ctx, targetSlot, attackers, sl, dp, va, out _, out _, out _, out _, double.NaN, double.NaN);
     }
 
     /// <summary>Attackers one decision follows each (more join the rest, which never dies in the plan).</summary>
@@ -212,7 +223,8 @@ public static class Burst
     /// its slot, dps and per-second variance (the first <see cref="MaxPack"/>; the rest summed in rest*), and the HP we
     /// stand on (ours, a ready stone, less the spells already in the air).</summary>
     internal static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot, System.Text.StringBuilder? attackers,
-        Span<int> pSlot, Span<double> pDps, Span<double> pVar, out int pn, out double restDps, out double restVar, out double hpEff)
+        Span<int> pSlot, Span<double> pDps, Span<double> pVar, out int pn, out double restDps, out double restVar, out double hpEff,
+        double fightX, double fightY)
     {
         var w = ctx.World; var f = w.Fight;
         pn = 0; restDps = 0; restVar = 0;
@@ -234,15 +246,17 @@ public static class Burst
             var iv = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.AttackInterval);
             var recent = iv.Samples > 0 ? 3 * iv.Value : 0;
             var joins = false;
-            var onUs = sl == targetSlot || w.Entities.TargetOf(sl) == w.Self.Handle
+            // (its targeting us lapses as the world's aggro does: a JokeKebing that ran at L1Archer once read 'on us' for 7 min
+            // without a hit, RouCos03 22:18-22:25)
+            var onUs = sl == targetSlot || (w.KindOf(sl, ctx.Now) & EntityKind.Aggro) != 0
                 || (w.Entities.LastHitUsAt(sl) >= 0 && ctx.Now - w.Entities.LastHitUsAt(sl) <= recent);
             // ... or will be: a mob that would notice us and whose sight covers the spot we fight on (the target's) joins
             // the fight - a lone-looking HobB (lv 39) was a COMMIT at ttd 29 s, its partner 150 u away joined and the two
             // killed NextA in 4 s at EldGbl02's cemetery gate (00:22)
-            if (!onUs && i < n && w.Entities.TargetOf(sl) < 0 && MobSight.Notices(ctx, sl) && targetSlot >= 0)
+            if (!onUs && i < n && (w.Entities.TargetOf(sl) < 0 || w.Entities.TargetOf(sl) == w.Self.Handle) && MobSight.Notices(ctx, sl) && targetSlot >= 0)
             {
                 var (cx, cy, r) = MobSight.Circle(ctx, sl);
-                var (tx, ty) = w.Entities.Pos(targetSlot, ctx.Now);
+                var (tx, ty) = double.IsNaN(fightX) ? w.Entities.Pos(targetSlot, ctx.Now) : (fightX, fightY);
                 onUs = joins = MoveController.Dist(cx, cy, tx, ty) < r;
             }
             if (!onUs) continue;
