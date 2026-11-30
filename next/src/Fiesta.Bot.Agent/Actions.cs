@@ -645,7 +645,15 @@ public class OpenShopProcedure(int npcHandle, int menuReply = 1) : ProcedureBase
             Go("awaitMenuOrShop", ctx, Camp.AnswerTimeoutMs(ctx, 5000));
             return;
         }
-        if (Expired(ctx)) Fail($"no shop list from npc {NpcHandle} in step {Step}");
+        if (Expired(ctx))
+        {
+            // the NPC answered (its menu, which we answered) and no shop came: it sells nothing - known to every bot of the
+            // host from now on (role 0, kept in the NPC knowledge). Each bot probed every town NPC for itself: three L1 bots
+            // clicked the same ~40 Eld NPCs for 10 min each, no fight between them (19:40-19:50). A click nothing answered
+            // (a silent refusal) proves nothing and is not kept.
+            if (Step == "awaitShop" && ctx.World.Entities.SlotOf(NpcHandle) >= 0) Learn(ctx, 0);
+            Fail($"no shop list from npc {NpcHandle} in step {Step}");
+        }
     }
 
     /// <inheritdoc/>

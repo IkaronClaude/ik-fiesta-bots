@@ -305,7 +305,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         var town = new Dictionary<int, double>();
         foreach (var (id, spot) in Ctx.Atlas.AllNpcSpots())
         {
-            if (Ctx.Knowledge.NpcRole(id) != 0) continue;
+            if (Ctx.Knowledge.NpcProbed(id)) continue;   // a role learned, or probed by any bot with no shop
             if (!town.TryGetValue(spot.MapId, out var hop))
                 town[spot.MapId] = hop = Ctx.Refused(spot.MapId) || Ctx.Atlas.EasiestMobLevel(spot.MapId, Hostile) >= 0 ? double.NaN : HopCost(spot.MapId);
             if (double.IsNaN(hop)) continue;
@@ -341,6 +341,8 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Has anyone read the NPC's shop list?</summary>
     [LuaFn] public bool ShopRead(int npcId) => Ctx.Knowledge is Fiesta.Bot.Services.KnowledgeStore ks && ks.ShopRead(npcId);
 
+    /// <summary>Has any bot of the host probed the NPC (a role learned, or its menu answered with no shop)?</summary>
+    [LuaFn] public bool NpcProbed(int npcId) => Ctx.Knowledge.NpcProbed(npcId);
     /// <summary>Learned role mask of an NPC id (0 = not probed or no shop).</summary>
     [LuaFn] public int NpcRole(int npcId) => Ctx.Knowledge.NpcRole(npcId);
 

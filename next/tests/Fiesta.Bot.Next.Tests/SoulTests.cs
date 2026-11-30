@@ -68,4 +68,34 @@ public class SoulTests
         public readonly List<InboundEvent> Events = new();
         public bool TryWrite(in InboundEvent e) { Events.Add(e); return true; }
     }
+
+}
+
+/// <summary>An NPC whose menu answers with no shop is known as probed to every bot of the host (three L1 bots each
+/// clicked the same ~40 Eld NPCs for 10 min, 19:40-19:50); a click nothing answered proves nothing.</summary>
+public class NpcProbeTests
+{
+    [Fact]
+    public void A_menu_with_no_shop_marks_the_npc_probed_for_everyone()
+    {
+        using var t = new TestBot();
+        t.Tick(5);
+        t.Ev(InboundKind.EntityAppeared, h: 3000, a: (long)EntityKind.Npc, b: 77, x: 5020, y: 5000);
+        t.Ev(InboundKind.EntityAppeared, h: 3001, a: (long)EntityKind.Npc, b: 78, x: 5030, y: 5000);
+        t.Tick();
+        var a = t.Ctx.Procedures.Start(new OpenShopProcedure(3000), ActionKind.OpenShop, 1, t.Ctx, 60000);
+        t.Tick();
+        t.Ev(InboundKind.NpcMenu, h: -1, a: 77);   // its menu, answered: then nothing
+        t.Tick();
+        t.Clock.NowMs += 6000; t.Tick(3);
+        Assert.True(t.Ctx.Actions.Get(a).State == ActionState.Failed, $"state {t.Ctx.Actions.Get(a).State}, step {(t.Ctx.Procedures.Active.Count > 0 ? t.Ctx.Procedures.Active[0].Step : "-")}");
+        Assert.True(t.Ctx.Knowledge.NpcProbed(77));
+        Assert.Equal(0, t.Ctx.Knowledge.NpcRole(77));       // probed, and no role: not a shop
+        // a click nothing answered: not known
+        var b = t.Ctx.Procedures.Start(new OpenShopProcedure(3001), ActionKind.OpenShop, 1, t.Ctx, 60000);
+        t.Tick();
+        t.Clock.NowMs += 8000; t.Tick(3);
+        Assert.Equal(ActionState.Failed, t.Ctx.Actions.Get(b).State);
+        Assert.False(t.Ctx.Knowledge.NpcProbed(78));
+    }
 }

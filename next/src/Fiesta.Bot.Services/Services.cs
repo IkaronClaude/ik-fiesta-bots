@@ -819,6 +819,8 @@ public interface IKnowledgeStore
     Estimate Assist(int familyId);
     /// <summary>NPC role mask learned from menus.</summary>
     int NpcRole(int npcId);
+    /// <summary>Has any bot of the host probed this NPC (a window learned, or its menu answered with no shop)?</summary>
+    bool NpcProbed(int npcId) => NpcRole(npcId) != 0;
     /// <summary>Record an NPC role.</summary>
     void LearnNpcRole(int npcId, int roleMask, int mapId, uint x, uint y);
     /// <summary>Known NPC of a role on a map: (npc mob id, x, y) or null.</summary>
@@ -1025,6 +1027,8 @@ public sealed class KnowledgeStore : IKnowledgeStore
     public void SampleAssist(int familyId, double d) { var a = _assist.GetOrAdd(familyId, _ => new Acc()); lock (a) { a.Sum += d; a.N++; } }
     /// <inheritdoc/>
     public int NpcRole(int npcId) => _npc.TryGetValue(npcId, out var r) ? r.Mask : 0;
+    /// <inheritdoc/>
+    public bool NpcProbed(int npcId) => _npc.ContainsKey(npcId);
     /// <inheritdoc/>
     public void LearnNpcRole(int npcId, int roleMask, int mapId, uint x, uint y)
         => _npc.AddOrUpdate(npcId, (roleMask, mapId, x, y), (_, o) => (o.Mask | roleMask, mapId, x, y));
