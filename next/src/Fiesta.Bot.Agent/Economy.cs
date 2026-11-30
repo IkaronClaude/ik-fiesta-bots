@@ -165,6 +165,15 @@ public sealed class Economy
     public long DonatedCen { get; private set; }
     internal void Donated(long cen) { if (cen > 0) DonatedCen += cen; }
 
+    /// <summary>Our death rate per fight outcome over every mob type: deaths / (kills + deaths), the per-type credits summed
+    /// (-1 none yet). The prior a mob type's own record starts from (value.kill).</summary>
+    public double DeathRate()
+    {
+        long k = 0, d = 0;
+        foreach (var c in _mobs.Values) { k += c.Kills; d += c.Deaths; }
+        return k + d == 0 ? -1 : (double)d / (k + d);
+    }
+
     /// <summary>A new death: the types it counts against start empty.</summary>
     internal void DeathBegins() => _deathTypes.Clear();
     /// <summary>The death also counts against a type that did not hit us (the target we died hunting), once.</summary>
