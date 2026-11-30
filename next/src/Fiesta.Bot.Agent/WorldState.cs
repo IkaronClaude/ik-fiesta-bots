@@ -798,6 +798,8 @@ public sealed class WorldState
     public readonly long[] StoneUsedAt = [-1, -1];
     /// <summary>Exp, money, stone spend and deaths over the last hour.</summary>
     public Economy Economy { get; } = new();
+    /// <summary>Every money change with its cause (persisted by the supervisor).</summary>
+    public MoneyLedger Ledger { get; } = new();
     /// <summary>Instance scenario state.</summary>
     public ScenarioState Scenario { get; } = new();
     /// <summary>Map.</summary>
@@ -849,6 +851,7 @@ public sealed class WorldState
     public void Apply(in InboundEvent e, BrainEventBus ev, long now)
     {
         Applied++;
+        Ledger.Advance(now);
         var me = Self.Handle;
         switch (e.Kind)
         {
@@ -1019,7 +1022,11 @@ public sealed class WorldState
             case InboundKind.SelfMoney:
             {
                 var d = e.A - Self.Money;
-                if (Self.MoneyKnown && Self.InWorld) { Economy.Money(d, now); Economy.MoneyAfterStones(d, now); }
+                if (Self.MoneyKnown && Self.InWorld)
+                {
+                    Economy.Money(d, now); Economy.MoneyAfterStones(d, now);
+                    Ledger.Changed(now, SystemClock.UnixMs(now), d, e.A, Self.Level, Map.MapId);
+                }
                 Self.Money = e.A; Self.MoneyKnown = true;
                 Bump(WorldComponent.Self);
                 ev.Raise(EventKind.MoneyChanged, e.A, d);
@@ -1148,17 +1155,31 @@ public sealed class WorldState
                 Bump(WorldComponent.Bag);
                 if (e.A == 9 && Self.InWorld)
                 {
-                    if (e.C >= 0 && (e.C != oldItem || e.X > oldLot)) ev.Raise(EventKind.ItemGained, e.C, e.C == oldItem ? e.X - oldLot : e.X);
-                    if (oldItem >= 0 && (e.C != oldItem || e.X < oldLot)) ev.Raise(EventKind.ItemLost, oldItem, e.C == oldItem ? oldLot - e.X : oldLot);
+                    if (e.C >= 0 && (e.C != oldItem || e.X > oldLot))
+                    {
+                        ev.Raise(EventKind.ItemGained, e.C, e.C == oldItem ? e.X - oldLot : e.X);
+                        Ledger.Cause(now, MoneyCause.Buy, (int)e.C, (int)(e.C == oldItem ? e.X - oldLot : e.X), -1);
+                    }
+                    if (oldItem >= 0 && (e.C != oldItem || e.X < oldLot))
+                    {
+                        ev.Raise(EventKind.ItemLost, oldItem, e.C == oldItem ? oldLot - e.X : oldLot);
+                        Ledger.Cause(now, MoneyCause.Sell, oldItem, (int)(e.C == oldItem ? oldLot - e.X : oldLot), +1);
+                    }
                     if (Bag.Free == 0) ev.Raise(EventKind.BagFull);
                 }
                 break;
             }
             case InboundKind.PickAck:
+                Ledger.Cause(now, MoneyCause.Loot, (int)e.A, 1, +1);
                 if (e.C == 0x0346) ev.Raise(EventKind.BagFull);
                 break;
             case InboundKind.StoneReserve:
-                if (e.C == 1) Economy.StonesBought(now);
+                if (e.C == 1)
+                {
+                    Economy.StonesBought(now);
+                    var had = e.A == 0 ? Self.HpStones : Self.SpStones;
+                    Ledger.Cause(now, e.A == 0 ? MoneyCause.StoneHp : MoneyCause.StoneSp, -1, (int)Math.Max(0, e.B - had), -1);
+                }
                 if (e.A == 0) Self.HpStones = (int)e.B; else Self.SpStones = (int)e.B;
                 Bag.Stones = (Self.HpStones, Self.SpStones);
                 Bump(WorldComponent.Self);
@@ -1202,6 +1223,7 @@ public sealed class WorldState
             }
             case InboundKind.QuestState:
                 Quests.Done((int)e.A);
+                Ledger.Cause(now, MoneyCause.Quest, (int)e.A, 1, +1);
                 Bump(WorldComponent.Quests);
                 if (Self.InWorld) ev.Raise(EventKind.QuestDone, e.A);
                 break;
@@ -1380,6 +1402,7 @@ public sealed class WorldState
             {
                 var was = Trade.Phase;
                 Trade.Apply(e, now);
+                if (Trade.Phase == TradePhase.Done && was != TradePhase.Done) Ledger.Cause(now, MoneyCause.Trade, -1, 1, 0);
                 if (e.A == 2) ev.Raise(EventKind.TradeAsked, e.B);
                 if (e.A == 9) ev.Raise(EventKind.TradeStarted, e.B);
                 if (Trade.Phase != was && Trade.Phase is TradePhase.Done or TradePhase.Failed or TradePhase.Cancelled && was is TradePhase.Open or TradePhase.Proposed or TradePhase.Asked)

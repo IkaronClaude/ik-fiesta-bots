@@ -706,6 +706,26 @@ public static class ObservationEndpoints
             });
             return Results.Json(r, Http.Json);
         });
+        // the money ledger (operator: what every cen went to and when, from level 1): the entries, and the totals by cause,
+        // by level (each level's spend and income per cause) and by item (what the buys and sales were)
+        api.MapGet("/bots/{id}/ledger", (string id, int? last, HostServices h) =>
+        {
+            var path = Fiesta.Bot.Fleet.LedgerWriter.PathOf(h.DataDir, id);
+            var rows = new List<System.Text.Json.JsonElement>();
+            if (File.Exists(path))
+                foreach (var line in File.ReadLines(path))
+                    if (line.Length > 2) { try { rows.Add(System.Text.Json.JsonDocument.Parse(line).RootElement.Clone()); } catch (System.Text.Json.JsonException) { } }
+            static string S(System.Text.Json.JsonElement e, string k) => e.TryGetProperty(k, out var v) ? v.ToString() : "";
+            static long L(System.Text.Json.JsonElement e, string k) => e.TryGetProperty(k, out var v) && v.TryGetInt64(out var x) ? x : 0;
+            var byCause = rows.GroupBy(r => S(r, "cause")).ToDictionary(g => g.Key, g => new { spent = -g.Where(r => L(r, "d") < 0).Sum(r => L(r, "d")), earned = g.Where(r => L(r, "d") > 0).Sum(r => L(r, "d")), changes = g.Count() });
+            var byLevel = rows.GroupBy(r => L(r, "lv")).OrderBy(g => g.Key).ToDictionary(g => g.Key.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                g => g.GroupBy(r => S(r, "cause")).ToDictionary(c => c.Key, c => c.Sum(r => L(r, "d"))));
+            var byItem = rows.Where(r => S(r, "cause") is "buy" or "sell").GroupBy(r => (S(r, "cause"), L(r, "id"), S(r, "name")))
+                .Select(g => new { cause = g.Key.Item1, item = g.Key.Item2, name = g.Key.Item3, total = g.Sum(r => L(r, "d")), count = g.Sum(r => Math.Max(1, L(r, "n"))) })
+                .OrderBy(x => x.total).ToList();
+            var take = last is > 0 ? rows.Skip(Math.Max(0, rows.Count - last.Value)) : rows;
+            return Results.Json(new { bot = id, changes = rows.Count, byCause, byLevel, byItem, entries = take }, Http.Json);
+        });
         api.MapGet("/knowledge/mobs/{mobId:int}", (int mobId, HostServices h) =>
         {
             Estimate E(MobFact f) => h.Knowledge.Mob(mobId, f);

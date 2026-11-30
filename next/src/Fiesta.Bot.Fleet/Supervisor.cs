@@ -463,6 +463,20 @@ public sealed class BotRuntime
         _h.SaveKnowledge();
     }
 
+    // every money change with its cause, appended as it happens (operator: an exact cen mapping of what was spent on what
+    // and when, from level 1); an Info line each, so the tail shows it too
+    private void DrainLedger(AgentContext ctx)
+    {
+        var q = ctx.World.Ledger.Out;
+        if (q.IsEmpty) return;
+        var path = LedgerWriter.PathOf(_h.DataDir, Record.Id);
+        while (q.TryDequeue(out var e))
+        {
+            LedgerWriter.Append(path, LedgerWriter.Line(e, ctx.Data));
+            Log.Text(LogCategory.Item, LogLevel.Info, $"ledger: {(e.Delta > 0 ? "+" : "")}{e.Delta} cen {e.Cause.ToString().ToLowerInvariant()}{(e.Id >= 0 ? $" {e.Id}" : "")}{(e.Count > 1 ? $" x{e.Count}" : "")} (balance {e.Balance}, lv {e.Level})");
+        }
+    }
+
     // the economy ledger (rates, per-mob costs) outlives sessions and host restarts: efficiency is compared over time
     private string EconFile => Path.Combine(_h.DataDir, $"econ-{Record.Id}.json");
     private void SaveEconomy(AgentContext ctx)
@@ -530,6 +544,7 @@ public sealed class BotRuntime
         var now = a.Context.Now;
         var w = a.Context.World;
         NoteExp(a);
+        DrainLedger(a.Context);
         if (w.Self.InWorld)
         {
             // an instance gives no exp (the job change's rooms): its confirmed areas and waves count as progress
