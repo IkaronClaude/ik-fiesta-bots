@@ -1466,6 +1466,9 @@ public sealed class TripFightLearner
 /// detect radius.</summary>
 public sealed class AggroLearner : ILearner
 {
+    /// <summary>A run this soon after the mob came into view is the leg it was on as it came in (bot behaviour: the
+    /// appearance and its move arrive together).</summary>
+    public const long AppearedRunMs = 1000;
     /// <inheritdoc/>
     public void Observe(in InboundEvent e, AgentContext ctx)
     {
@@ -1480,6 +1483,14 @@ public sealed class AggroLearner : ILearner
         if (w.NewChaserRan) return;
         var s = w.Entities.SlotOf(e.Handle);
         if (s < 0 || w.Entities.MobId(s) < 0 || w.Entities.LastHitUsAt(s) >= 0 || w.Entities.DamageByUs[s] > 0) return;
+        // ... and not one that was on us when we died: death and revive forget its hits and target, yet it still wants us -
+        // the MasicStaff that killed NextA ran at it from 1449 u 10 s after the revive (EldCem01 21:08:15), and four such
+        // runs made the type's sight 1144 u (Zombies of the same field measure ~260): every spot near a MasicStaff read 'held'
+        if (w.Entities.HadUs[s]) return;
+        // ... and not one that came into view running: its leg began before we saw it (out of our view, often at its very
+        // edge - the 'sightings' from ~1600 u, 1136-1149 after the sight factor, piled up over a dozen types), so where it
+        // started says nothing of where it saw us
+        if (ctx.Now - w.Entities.AppearedAt[s] < AppearedRunMs) return;
         var (px, py) = w.Self.Pos;
         double d0 = MoveController.Dist(e.A, e.B, px, py), d1 = MoveController.Dist(e.X, e.Y, px, py);
         // the sight circle sits 0.4 r ahead of the mob: one that saw us from d has r >= d / 1.4 (its facing then unknown)

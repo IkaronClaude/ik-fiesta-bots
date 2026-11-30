@@ -191,6 +191,9 @@ public sealed class EntityTable
     internal readonly bool[] Dead = new bool[Cap];
     internal readonly long[] DamageByUs = new long[Cap];
     internal readonly long[] FirstHitByUsAt = new long[Cap];
+    /// <summary>The entity was on us (hit us or had us as its target) when we died or revived: it may still want us, and
+    /// a run at us from anywhere is its old chase, not a first sight.</summary>
+    internal readonly bool[] HadUs = new bool[Cap];
     internal readonly string?[] Name = new string?[Cap];
     internal readonly double[] Body = new double[Cap];
     internal readonly long[] LastSwingAt = new long[Cap];
@@ -307,7 +310,7 @@ public sealed class EntityTable
             _slotOf[handle] = (short)s;
             _livePos[s] = LiveN; Live[LiveN++] = s;
             Handle[s] = handle; HpV[s] = -1; MaxHpV[s] = -1; Lvl[s] = -1; TargetH[s] = -1; TargetAt[s] = -1; HitUsAt[s] = -1; DamagedAt[s] = -1;
-            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
+            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
             LastSwingAt[s] = -1; SwingStartAt[s] = -1; SkillStartAt[s] = -1; HitDist[s] = -1; AbN[s] = 0;
         }
         Kinds[s] = kind; Mob[s] = mob; X[s] = x; Y[s] = y; ToX[s] = x; ToY[s] = y; Spd[s] = 0; MoveAt[s] = now; Ran[s] = false;
@@ -787,6 +790,23 @@ public sealed class WorldState
     public SpatialGrid Grid { get; } = new();
     /// <summary>The mob whose run at us in the move just applied made it aggro (it was not on us before); -1 none.</summary>
     public int NewChaser { get; private set; } = -1;
+    // handles of mobs that were on us (or we on them) when they left our view: one that comes back still wanting us runs
+    // at us from anywhere, which is no first sight of us (the slot it comes back in knows nothing of it). Kept per map.
+    private readonly int[] _hadUsH = new int[HadUsCap];
+    private int _hadUsN, _hadUsAt;
+    /// <summary>Handles remembered as having had us (bot behaviour: more than ever chase one bot on a map visit).</summary>
+    public const int HadUsCap = 64;
+    private void RememberHadUs(int h)
+    {
+        for (var i = 0; i < _hadUsN; i++) if (_hadUsH[i] == h) return;
+        if (_hadUsN < HadUsCap) _hadUsH[_hadUsN++] = h;
+        else { _hadUsH[_hadUsAt] = h; _hadUsAt = (_hadUsAt + 1) % HadUsCap; }
+    }
+    private bool HadUsBefore(int h)
+    {
+        for (var i = 0; i < _hadUsN; i++) if (_hadUsH[i] == h) return true;
+        return false;
+    }
     /// <summary>That mob's distance from us where its chase leg started.</summary>
     public double NewChaserDist { get; private set; }
     /// <summary>The new chaser's leg before this one was a run already: it was chasing (us before a death or a revive,
@@ -879,6 +899,7 @@ public sealed class WorldState
                 if ((e.A & Fiesta.Bot.Protocol.EntityDecoder.KSpawning) != 0) Entities.SpawnAt[s] = now;
                 if (e.C >= 0) Entities.Lvl[s] = (int)e.C;
                 Entities.Name[s] = e.Text;
+                if (HadUsBefore(e.Handle)) Entities.HadUs[s] = true;
                 if (Scenario.WaveAt >= 0 && (kind & EntityKind.Mob) != 0) Scenario.Wave.Add(e.Handle);
                 if ((kind & (EntityKind.Mob | EntityKind.Npc)) != 0 && Data?.Mob((int)e.B) is { } mi)
                 {
@@ -898,6 +919,7 @@ public sealed class WorldState
                 var s = Entities.SlotOf(e.Handle);
                 if (s < 0) break;
                 var wasAggro = Entities.HitUsAt[s] >= 0 && now - Entities.HitUsAt[s] < EntityTable.AggroWindowMs;
+                if (Entities.HadUs[s] || Entities.HitUsAt[s] >= 0 || Entities.TargetH[s] == me || Entities.DamageByUs[s] > 0) RememberHadUs(e.Handle);
                 Grid.Remove(s);
                 Entities.Remove(e.Handle);
                 Bump(WorldComponent.Entities);
@@ -1298,7 +1320,7 @@ public sealed class WorldState
             case InboundKind.MapLink:
             {
                 var prev = Map.MapId;
-                Entities.Clear(); Grid.Clear();
+                Entities.Clear(); Grid.Clear(); _hadUsN = 0;
                 Bag.StorageOpenAt = -1;
                 Scenario.Clear();
                 var name = Data?.Map((int)e.A)?.MapName ?? "";
@@ -1312,7 +1334,7 @@ public sealed class WorldState
             case InboundKind.Revive:
             {
                 Self.Dead = false;
-                if (e.B == 0 && e.A != Map.MapId) { Entities.Clear(); Grid.Clear(); SetMap((int)e.A, Data?.Map((int)e.A)?.MapName ?? ""); }
+                if (e.B == 0 && e.A != Map.MapId) { Entities.Clear(); Grid.Clear(); _hadUsN = 0; SetMap((int)e.A, Data?.Map((int)e.A)?.MapName ?? ""); }
                 Self.ServerPos = (e.X, e.Y); Self.Pos = (e.X, e.Y); Self.SpawnedAt = now;
                 // again at the revive: hits and chases that landed between the death menu and here re-marked their mobs as
                 // on us (judged against the old spawn), and the fight picked the Zombie that killed us and walked 7.9k u back
@@ -1321,6 +1343,7 @@ public sealed class WorldState
                 for (var i = 0; i < Entities.Count; i++)
                 {
                     var sl = Entities.LiveSlot(i);
+                    if (Entities.HitUsAt[sl] >= 0 || Entities.TargetH[sl] == Self.Handle) Entities.HadUs[sl] = true;
                     Entities.HitUsAt[sl] = -1;
                     if (Entities.TargetH[sl] == Self.Handle) Entities.TargetH[sl] = -1;
                 }
@@ -1352,6 +1375,7 @@ public sealed class WorldState
                 for (var i = 0; i < Entities.Count; i++)
                 {
                     var sl = Entities.LiveSlot(i);
+                    if (Entities.HitUsAt[sl] >= 0 || Entities.TargetH[sl] == Self.Handle) Entities.HadUs[sl] = true;
                     Entities.HitUsAt[sl] = -1;
                     if (Entities.TargetH[sl] == Self.Handle) Entities.TargetH[sl] = -1;
                 }
