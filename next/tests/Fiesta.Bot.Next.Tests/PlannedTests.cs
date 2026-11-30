@@ -536,6 +536,23 @@ public class ActionTests
     }
 
     [Fact]
+    public void Swing_starts_refused_on_a_moving_target_take_no_resync_step()
+    {
+        // a chasing mob slides out of reach and the game ends the stream: no desync (27 such steps in an hour, NextA 09:04)
+        using var t = new TestBot();
+        t.Tick();
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5016, y: 5000);
+        t.Tick();
+        t.Ev(InboundKind.EntityMoved, h: 2000, a: 5016, b: 5000, x: 5300, y: 5000, c: 20);
+        t.Tick();
+        t.Ctx.Combat.Bash(2000, 1, t.Ctx);
+        t.Tick();
+        t.Ev(InboundKind.BashStop, h: 1000); t.Tick(3);
+        t.Ev(InboundKind.BashStop, h: 1000); t.Tick(3);
+        Assert.False(t.Ctx.Combat.Resyncing);
+    }
+
+    [Fact]
     public void A_swing_stream_that_landed_is_rearmed()
     {
         using var t = new TestBot();

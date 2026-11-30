@@ -60,6 +60,8 @@ public sealed class MoveController
 
     /// <summary>Moving now?</summary>
     public bool Moving => _leg >= 0 && _leg < _path.Count;
+    /// <summary>When the game last answered a move with MOVEFAIL (its position for us), -inf never.</summary>
+    public long LastMoveFailAt { get; private set; } = long.MinValue / 2;
     /// <summary>Where the current order goes, null without one.</summary>
     public (double X, double Y)? Destination => _order is { } o ? (o.X, o.Y) : null;
     /// <summary>The leg being walked now (its end point), null standing.</summary>
@@ -288,7 +290,7 @@ public sealed class MoveController
         {
             case InboundKind.MoveFail:
             {
-                MoveFails++;
+                MoveFails++; LastMoveFailAt = ctx.Now;
                 var kind = Classify(_lastSentFrom, (evt.X, evt.Y));
                 ctx.World.Self.Pos = (evt.X, evt.Y);
                 if (kind == MoveFailKind.Desync) Desyncs++;
@@ -389,7 +391,7 @@ public sealed class CombatController
         _rangeAt = ctx.Now; _rangeN++;
         if (_rangeSkill >= 0 && _rangeSkill != skill) _rangeMixed = true;
         _rangeSkill = skill;
-        if ((_rangeMixed && _rangeN >= 2) || _rangeN >= RangeRefusalsOneSkill) ResyncStep_(ctx, target, layer, $"{_rangeN} casts", false);
+        if (((_rangeMixed && _rangeN >= 2) || _rangeN >= RangeRefusalsOneSkill) && ctx.Now - ctx.Move.LastMoveFailAt > ResyncGapMs) ResyncStep_(ctx, target, layer, $"{_rangeN} casts", false);
     }
 
     // The game refuses by range what our positions put in reach: we, the mob, or both are not where we believe - our own
@@ -554,6 +556,14 @@ public sealed class CombatController
             else _castDist = -1;
         }
         return id;
+    }
+
+    // the target stands (no move leg running by our view of it)
+    private static bool TargetStanding(AgentContext ctx, int h)
+    {
+        var s = ctx.World.Entities.SlotOf(h); if (s < 0) return false;
+        var (vx, vy) = ctx.World.Entities.Velocity(s, ctx.Now);
+        return vx == 0 && vy == 0;
     }
 
     // within bash reach of the target by our own positions
@@ -762,7 +772,11 @@ public sealed class CombatController
                     if (_landedSinceStart) { _refusedStarts = 0; _rearm = true; }
                     else if (++_refusedStarts >= 2)
                     {
-                        if (InBashReachNow(ctx, _bashTarget)) ResyncStep_(ctx, _bashTarget, _bashLayer, "swing starts", true);
+                        // only when nothing else explains it: a target that moves slides out of reach and the game ends the
+                        // stream (27 steps in an hour on chasing DesertWolfs / Spiders, none a desync - NextA 09:04-09:24), and a
+                        // MOVEFAIL just now already gave us the game's position (a step 150 ms after a correction, 09:08:57)
+                        if (InBashReachNow(ctx, _bashTarget) && TargetStanding(ctx, _bashTarget) && ctx.Now - ctx.Move.LastMoveFailAt > ResyncGapMs)
+                            ResyncStep_(ctx, _bashTarget, _bashLayer, "swing starts", true);
                         _bashWanted = false; _rearm = false; _refusedStarts = 0;
                         ctx.Events.Raise(EventKind.CastResult, -1, (long)LocalRefusal.OutOfRange);
                         RefusedTarget = _bashTarget; RefusedAt = ctx.Now;
