@@ -467,6 +467,53 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         var t = l2 <= 0 ? 0 : Math.Clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
         return MoveController.Dist(px, py, ax + t * dx, ay + t * dy);
     }
+    /// <summary>Is (x,y) inside the sight of a mob in view that the burst backs off from (its fight, its pack joining, kills
+    /// us first)? Mobs of type <paramref name="except"/> (the one we came for), mobs already on us, mobs that would not
+    /// notice us and gather objects are not judged. The verdicts are taken once per tick for the mobs in view.
+    /// NextA's hunt walked to a FlyingStaff spot 200 u from a KingStaff and four MasicStaffs it had seen 18 s before -
+    /// the burst had just refused that very FlyingStaff for those MasicStaffs - and fled from them (EldCem01 21:07:26-38).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public bool SpotHeld(double x, double y, int except, bool swings)
+    {
+        if (_heldAt != Ctx.Now || _heldSwings != swings) RefreshHeld(swings);
+        for (var i = 0; i < _heldN; i++)
+            if (_heldMob[i] != except && MoveController.Dist(_heldX[i], _heldY[i], x, y) < _heldR[i]) return true;
+        return false;
+    }
+    /// <summary>The mob in view whose burst refusal holds (x,y) (as <see cref="SpotHeld"/>); -1 none.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public int SpotHeldBy(double x, double y, int except, bool swings)
+    {
+        if (_heldAt != Ctx.Now || _heldSwings != swings) RefreshHeld(swings);
+        for (var i = 0; i < _heldN; i++)
+            if (_heldMob[i] != except && MoveController.Dist(_heldX[i], _heldY[i], x, y) < _heldR[i]) return _heldH[i];
+        return -1;
+    }
+    private void RefreshHeld(bool swings)
+    {
+        _heldAt = Ctx.Now; _heldSwings = swings; _heldN = 0;
+        var s = Ctx.Scratch(1024); var (px, py) = W.Self.Pos;
+        var n = W.Grid.Query(px, py, HeldView, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
+        for (var i = 0; i < n && _heldN < MaxHeld; i++)
+        {
+            var sl = s[i];
+            if ((W.KindOf(sl, Ctx.Now) & EntityKind.Aggro) != 0 || !MobSight.Notices(Ctx, sl)) continue;
+            var mob = W.Entities.MobId(sl);
+            if (Ctx.Data.Mob(mob) is not { } mi || GameRules.GatherTypes.Contains(mi.Type)) continue;
+            var p = Fiesta.Bot.Api.Burst.Decide(Ctx, W.Entities.HandleOf(sl), swings);
+            if (p.Commit) continue;
+            var (cx, cy, r) = MobSight.Circle(Ctx, sl);
+            _heldX[_heldN] = cx; _heldY[_heldN] = cy; _heldR[_heldN] = r; _heldMob[_heldN] = mob; _heldH[_heldN] = W.Entities.HandleOf(sl);
+            _heldN++;
+        }
+    }
+    private long _heldAt = long.MinValue; private bool _heldSwings; private int _heldN;
+    private readonly double[] _heldX = new double[MaxHeld], _heldY = new double[MaxHeld], _heldR = new double[MaxHeld];
+    private readonly int[] _heldMob = new int[MaxHeld], _heldH = new int[MaxHeld];
+    /// <summary>Mobs one held-spot check judges (bot behaviour: more than a view holds of noticing mobs).</summary>
+    public const int MaxHeld = 48;
+    /// <summary>How far round us the held-spot check looks (bot behaviour: the burst's own query radius).</summary>
+    public const double HeldView = 2500;
     /// <summary>A safe spot is no escape when the walk to it is longer than this times the straight distance: the escape
     /// runs nearly straight (operator), not round a wall or back through the pack.</summary>
     public const double SafeDetour = 1.25;
