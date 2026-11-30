@@ -1017,7 +1017,7 @@ public sealed class WorldState
                     Self.ExpGained += e.A; Economy.Exp(e.A, now);
                     // EXPGAIN names the mob that paid it; exp with no mob in view came from a quest
                     var xs = e.Handle >= 0 ? Entities.SlotOf(e.Handle) : -1;
-                    if (xs >= 0 && Entities.Mob[xs] >= 0) Economy.KillExp(Entities.Mob[xs], e.A); else Economy.OtherExp(e.A);
+                    if (xs >= 0 && Entities.Mob[xs] >= 0) Economy.KillExp(Entities.Mob[xs], e.A, now); else Economy.OtherExp(e.A, now);
                 }
                 Bump(WorldComponent.Self);
                 break;
