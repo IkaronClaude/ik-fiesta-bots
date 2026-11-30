@@ -420,7 +420,12 @@ public sealed class CombatController
         double toX = px + ux * ResyncStep, toY = py + uy * ResyncStep, awX = px - ux * ResyncStep, awY = py - uy * ResyncStep;
         var toward = Exposure(ctx, toX, toY, targetHandle, nav);
         var away = Exposure(ctx, awX, awY, targetHandle, nav);
-        var go = away <= toward;   // away unless toward is strictly safer: out of reach the mob chases and the game re-sends it
+        // away unless toward is strictly safer: out of reach the mob chases and the game re-sends it - but never away from a
+        // mob that hits from range (its learned spell reach beyond the step): the step keeps us under its spells and the run
+        // back eats a second round (NextA zigzagged at Lamp ViVis, operator 2026-11-30)
+        var sr = ctx.Knowledge.Mob(ctx.World.Entities.MobId(s), MobFact.SpellReach);
+        var ranged = sr.Samples > 0 && sr.Value > ResyncStep;
+        var go = !ranged && away <= toward;
         var (x, y) = go ? (awX, awY) : (toX, toY);
         if (Math.Min(toward, away) == int.MaxValue) return;   // neither spot walkable
         _probeAt = ctx.Now; _rangeN = 0; _rangeSkill = -1; _rangeMixed = false;
