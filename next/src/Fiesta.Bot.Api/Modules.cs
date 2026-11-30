@@ -1435,6 +1435,48 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
         }
         return (px + (px - mx) / d * gap, py + (py - my) / d * gap);
     }
+    /// <summary>Where to run from what is on us: of 16 directions from where we stand, the point <paramref name="dist"/>
+    /// away (then half, then a quarter) that a straight run reaches on walkable ground and that leaves the mobs on us
+    /// farthest - its distance to the nearest of them, less what it walks into other mobs' sight; (-1, -1) when no
+    /// direction is walkable. kiteStep (a point at a gap from ONE mob, 135 degrees of directions, the unwalkable straight
+    /// line when none fit) fed the flee goals off the walkable ground eleven times running: NextA circled within 40 u by a
+    /// wall, mounted, until a SkelKnight caught it (RouTemDn02 19:35:25-36).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public (double X, double Y) FleeStep(double dist)
+    {
+        var (px, py) = W.Self.Pos;
+        var l = Ctx.Nav.Layer(W.Map.MapName);
+        var s = Ctx.Scratch(1024);
+        var n = W.Grid.Query(px, py, 1500, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
+        for (var scale = 1.0; scale >= 0.25; scale /= 2)
+        {
+            double bx = -1, by = -1, best = double.NegativeInfinity;
+            var d = dist * scale;
+            for (var k = 0; k < FleeDirections; k++)
+            {
+                var a = 2 * Math.PI * k / FleeDirections;
+                double x = px + Math.Cos(a) * d, y = py + Math.Sin(a) * d;
+                if (x < 0 || y < 0 || (l is not null && !GameRules.MoveSegmentAccepted(l, px, py, x, y))) continue;
+                // away from the nearest mob on us; with none on us yet, from the nearest that would notice us
+                double nearOn = double.MaxValue, nearAny = double.MaxValue, sight = 0;
+                for (var i = 0; i < n; i++)
+                {
+                    var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
+                    var md = MoveController.Dist(mx, my, x, y);
+                    if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) != 0) { nearOn = Math.Min(nearOn, md); continue; }
+                    if (MobSight.AvoidCircle(Ctx, s[i]) is not { } c) continue;
+                    nearAny = Math.Min(nearAny, md);
+                    if (MoveController.Dist(c.X, c.Y, x, y) < c.R) sight += c.R * c.Weight;
+                }
+                var score = (nearOn < double.MaxValue ? nearOn : nearAny < double.MaxValue ? nearAny : d) - sight;
+                if (score > best) { best = score; bx = x; by = y; }
+            }
+            if (bx >= 0) return (bx, by);
+        }
+        return (-1, -1);
+    }
+    /// <summary>Directions fleeStep tries (bot behaviour).</summary>
+    public const int FleeDirections = 16;
     /// <summary>Map short name of a map id.</summary>
     [LuaFn(Alloc = Alloc.LuaString)] public string MapOf(int mapId) => Ctx.Data.Map(mapId)?.MapName ?? "";
     /// <summary>Distance between two points.</summary>

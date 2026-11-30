@@ -49,4 +49,21 @@ public class ReplanTests
         t.Tick(60);
         Assert.Equal(1, t.Ctx.Move.Replans);
     }
+
+    /// <summary>The flee steps away from what threatens us over walkable ground, from where WE stand (kiteStep placed its
+    /// point at a gap from one mob and fed a flee unwalkable goals by a wall: NextA circled until a SkelKnight caught it).</summary>
+    [Fact]
+    public void A_flee_step_leads_away_from_mobs_on_walkable_ground()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)(px + 200), y: (uint)py);
+        t.Tick();
+        var (x, y) = new Fiesta.Bot.Api.NavModule(t.Ctx).FleeStep(600);
+        Assert.True(x >= 0, "no flee step on open ground");
+        Assert.True(Math.Sqrt((x - px) * (x - px) + (y - py) * (y - py)) > 500, "the step is from us, its full length");
+        Assert.True(x < px, $"the step ({x:0},{y:0}) leads toward the mob at ({px + 200:0},{py:0})");
+    }
 }
