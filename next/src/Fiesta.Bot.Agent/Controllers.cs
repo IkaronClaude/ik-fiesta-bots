@@ -987,10 +987,14 @@ public static class MobSight
     private static double Typical(AgentContext ctx)
     {
         var c = _typical.GetOrCreateValue(ctx.Knowledge);
+        // the cheap check first, no lock and no store walk: Detect runs for every mob of every burst, and asking the store
+        // for its measured types each time (a ConcurrentDictionary Count takes every bucket lock) suspended L1Archer's and
+        // L1Cleric's brains on their tick budget (p99 18 ms, 22:55)
+        if (ctx.Now - Volatile.Read(ref c.At) < TypicalRefreshMs) return c.Value;
         var ids = ctx.Knowledge.MobsWith(MobFact.DetectRadius);
         lock (c)
         {
-            if (c.Count == ids.Count && ctx.Now - c.At < TypicalRefreshMs) return c.Value;
+            if (ctx.Now - c.At < TypicalRefreshMs) return c.Value;
             // each type's estimate is a lower bound that rises toward its true radius with its readings: weighted by them
             // (one-reading types sat at 80-145 u, the 6-13-reading ones at 220-260)
             var vals = new List<(double V, int W)>(ids.Count);
@@ -1000,7 +1004,7 @@ public static class MobSight
             vals.Sort((a, b) => a.V.CompareTo(b.V));
             c.Value = -1;
             for (int i = 0, acc = 0; i < vals.Count; i++) { acc += vals[i].W; if (acc * 2 >= total) { c.Value = vals[i].V; break; } }
-            c.Count = ids.Count; c.At = ctx.Now;
+            c.Count = ids.Count; Volatile.Write(ref c.At, ctx.Now);   // the value first, then its time (the unlocked reader)
             return c.Value;
         }
     }
