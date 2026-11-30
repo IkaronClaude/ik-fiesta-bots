@@ -277,7 +277,11 @@ public static class Burst
             if (!onUs && i < n && !double.IsPositiveInfinity(fightX) && (w.Entities.TargetOf(sl) < 0 || w.Entities.TargetOf(sl) == w.Self.Handle) && MobSight.Notices(ctx, sl) && targetSlot >= 0)
             {
                 var (cx, cy, r) = MobSight.Circle(ctx, sl);
-                var (tx, ty) = double.IsNaN(fightX) ? w.Entities.Pos(targetSlot, ctx.Now) : (fightX, fightY);
+                // the spot we fight from, except for the target's own kind: a packmate comes to help a hit one wherever we
+                // stand (four GoldrySlimes on L1Archer, who shot from range, RouVal02 23:30-23:32; it died) - judged where
+                // the target stands, as before the fight spot was used (a learned assist radius would replace this)
+                var sameKind = w.Entities.MobId(sl) == w.Entities.MobId(targetSlot);
+                var (tx, ty) = double.IsNaN(fightX) || sameKind ? w.Entities.Pos(targetSlot, ctx.Now) : (fightX, fightY);
                 onUs = joins = MoveController.Dist(cx, cy, tx, ty) < r;
             }
             if (!onUs) continue;

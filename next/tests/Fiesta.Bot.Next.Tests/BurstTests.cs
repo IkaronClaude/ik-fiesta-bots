@@ -115,21 +115,42 @@ public class BurstTests
     [Fact]
     public void A_mob_beyond_the_target_does_not_join_a_fight_from_range()
     {
-        using var t = new TestBot(new BurstData());
+        // mob 2: another kind (its packmates are judged where the target stands; other kinds where we fight from)
+        using var t = new TestBot(new TwoKindsData());
         t.Ev(InboundKind.SkillLearned, a: 1);
         t.Tick(2);
         var (px, py) = t.Ctx.World.Self.Pos;
         t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 600), y: (uint)py);   // the target
-        // beyond it: 400 u from the target (its sight, 420 u unmeasured, covers the target's spot) but 550 u from where we
-        // stand to cast (the shortest damage skill's reach, 150 u from the target)
-        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 1000), y: (uint)py);
-        t.Ev(InboundKind.EntityAppeared, h: 2002, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 150), y: (uint)py);   // beside us
+        // another kind beyond it: 400 u from the target (its sight, 420 u unmeasured, covers the target's spot) but 550 u
+        // from where we stand to cast (the shortest damage skill's reach, 150 u from the target)
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 2, x: (uint)(px + 1000), y: (uint)py);
+        t.Ev(InboundKind.EntityAppeared, h: 2002, a: (long)EntityKind.Mob, b: 2, x: (uint)(px + 150), y: (uint)py);   // beside us
+        // the target's own kind beyond it, out of our fight spot's sight: a packmate - it comes to help the one we hit
+        t.Ev(InboundKind.EntityAppeared, h: 2003, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 600), y: (uint)(py + 400));
         t.Tick();
-        for (var i = 0; i < 4; i++) { t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, 20); t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000); }
-        var on = new System.Text.StringBuilder(); var seq = new System.Text.StringBuilder();
-        var plan = Burst.Decide(t.Ctx, 2000, swings: false, sequence: seq, attackers: on);
-        var text = on.ToString() + " | plan" + seq + " | " + plan.Why;
-        Assert.True(System.Text.RegularExpressions.Regex.Matches(text, "joins").Count == 1, text);   // the one beside us, not the one beyond
+        for (var k = 1; k <= 2; k++)
+            for (var i = 0; i < 4; i++) { t.Ctx.Knowledge.Sample(k, MobFact.HitAvg, 20); t.Ctx.Knowledge.Sample(k, MobFact.AttackInterval, 1000); }
+        var on = new System.Text.StringBuilder();
+        Burst.Decide(t.Ctx, 2000, swings: false, attackers: on);
+        var text = on.ToString();
+        Assert.True(System.Text.RegularExpressions.Regex.Matches(text, "Test Mob 2 joins").Count == 1, text);   // beside us only
+        Assert.True(System.Text.RegularExpressions.Regex.Matches(text, "Test Mob joins").Count == 1, text);     // the packmate
+    }
+
+    private sealed class TwoKindsData : IClientData
+    {
+        private readonly BurstData _b = new();
+        public MobInfoRow? Mob(int id) => id == 2 && _b.Mob(1) is { } m ? m with { Id = 2, InxName = "TestMob2", Name = "Test Mob 2" } : _b.Mob(id);
+        public ActiveSkillRow? Skill(int id) => _b.Skill(id);
+        public ItemInfoRow? Item(int id) => _b.Item(id);
+        public MapInfoRow? Map(int id) => _b.Map(id);
+        public MapInfoRow? Map(string mapName) => _b.Map(mapName);
+        public QuestDef? Quest(int id) => _b.Quest(id);
+        public string? Dialog(int id) => null;
+        public int ClassFamily(int classId) => 1;
+        public string ClassName(int classId) => "";
+        public IReadOnlyCollection<QuestDef> Quests => [];
+        public string Dir => "";
     }
 
     /// <summary>A mob hits from when it can reach the spot we fight from: a slow one 300 u off gives a caster its run-in
