@@ -26,6 +26,9 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     /// Once per death; false when it was counted already.</summary>
     [LuaFn] public bool DiedHunting(int mobId) => Ctx.World.Economy.CreditDeath(mobId);
 
+    /// <summary>Cen given to us in trades over the bot's life: what a production bot may spend on recipes.</summary>
+    [LuaFn] public long Donated() => Ctx.World.Economy.DonatedCen;
+
     /// <summary>The share of the last <paramref name="minutes"/> minutes spent walking on foot (0..1) and the minutes
     /// measured: what a mount would shorten.</summary>
     [LuaFn] public (double Share, double Minutes) WalkShare(int minutes) => Ctx.World.Economy.WalkShare(minutes, Ctx.Now);

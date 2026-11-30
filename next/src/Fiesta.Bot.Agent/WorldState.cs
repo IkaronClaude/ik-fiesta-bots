@@ -802,6 +802,9 @@ public sealed class WorldState
     public Economy Economy { get; } = new();
     /// <summary>Every money change with its cause (persisted by the supervisor).</summary>
     public MoneyLedger Ledger { get; } = new();
+
+    /// <summary>Wires the ledger's finished entries into the economy (trade income = donated cen).</summary>
+    public WorldState() { Ledger.Emitted = e => { if (e.Cause == MoneyCause.Trade && e.Delta > 0) Economy.Donated(e.Delta); }; }
     /// <summary>Instance scenario state.</summary>
     public ScenarioState Scenario { get; } = new();
     /// <summary>Map.</summary>

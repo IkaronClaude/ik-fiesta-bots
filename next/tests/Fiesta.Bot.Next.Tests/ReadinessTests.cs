@@ -224,3 +224,20 @@ public class TripFightLearnerTests
         Assert.True(t.Ctx.World.Economy.Mob(9).TripFightMs > 0);
     }
 }
+
+public class DonatedCenTests
+{
+    [Fact]
+    public void Trade_income_counts_as_donated_and_nothing_else_does()
+    {
+        using var t = new TestBot();
+        var w = t.Ctx.World;
+        w.Ledger.Cause(1000, MoneyCause.Trade, -1, 0, 0);
+        w.Ledger.Changed(1000, 0, 500, 1500, 10, 1);            // given 500 in a trade
+        w.Ledger.Cause(2000, MoneyCause.Quest, 7, 0, +1);
+        w.Ledger.Changed(2000, 0, 300, 1800, 10, 1);            // a quest reward: earned, not donated
+        w.Ledger.Cause(3000, MoneyCause.Trade, -1, 0, 0);
+        w.Ledger.Changed(3000, 0, -200, 1600, 10, 1);           // paid out in a trade
+        Assert.Equal(500, w.Economy.DonatedCen);
+    }
+}
