@@ -83,6 +83,24 @@ public class LeashLearnerTests
     }
 }
 
+/// <summary>A type not measured yet sees like a typical measured type - the median of their estimates weighted by their
+/// readings - not like the farthest-seeing one (every Kebing 'joined' every pull at the pooled 362 u, L1Archer 22:39-47).</summary>
+public class TypicalSightTests
+{
+    [Fact]
+    public void An_unmeasured_type_sees_like_the_typical_measured_one()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        t.Ctx.Knowledge.ObserveAtLeast(5, MobFact.DetectRadius, 100);                                // one reading
+        for (var i = 0; i < 6; i++) t.Ctx.Knowledge.ObserveAtLeast(6, MobFact.DetectRadius, 240);    // six
+        for (var i = 0; i < 2; i++) t.Ctx.Knowledge.ObserveAtLeast(7, MobFact.DetectRadius, 300);    // two
+        t.Ctx.Knowledge.ObserveAtLeast(MobSight.PooledMob, MobFact.DetectRadius, 300);
+        Assert.Equal(240, MobSight.Detect(t.Ctx, 9), 0);    // weighted median, not the pooled 300 nor the plain median 240/100
+        Assert.Equal(100, MobSight.Detect(t.Ctx, 5), 0);    // a measured type keeps its own
+    }
+}
+
 /// <summary>The sight learner counts only a first sight: a run that began out of our view (the mob came in running) or
 /// the chase of a mob that was on us before our death is no reading of how far it sees.</summary>
 public class AggroLearnerTests

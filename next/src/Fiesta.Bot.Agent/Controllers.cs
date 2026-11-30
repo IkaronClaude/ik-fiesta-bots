@@ -964,12 +964,45 @@ public static class MobSight
     /// each other (operator 2026-11-29), so a type not measured yet sees like the measured ones, not like nothing (the
     /// pull judge skipped unmeasured mobs and NextA met 4 at once after the sight radii were relearned).</summary>
     public const int PooledMob = Fiesta.Bot.Services.KnowledgeStore.PooledMob;
-    /// <summary>Sight radius of a mob type: its own estimate once it has one, else the pooled one over all mobs, else
+    /// <summary>Sight radius of a mob type: its own estimate once it has one, else what the measured types see typically
+    /// (the median of their estimates weighted by their readings), else the pooled bound over all sightings, else
     /// <see cref="DetectPrior"/>.</summary>
     public static double Detect(AgentContext ctx, int mobId)
     {
         if (mobId >= 0 && ctx.Knowledge.Mob(mobId, MobFact.DetectRadius) is { Samples: > 0 } own) return own.Value;
+        var typical = Typical(ctx);
+        if (typical > 0) return typical;
         return ctx.Knowledge.Mob(PooledMob, MobFact.DetectRadius) is { Samples: > 0 } all ? all.Value : DetectPrior;
+    }
+
+    // The pooled estimate is the largest reading over every type (fenced): a bound for the farthest-seeing type, and every
+    // unmeasured mob became that type - 362 u (a 507 u circle with the facing unknown) after the relearn, so each Kebing of
+    // RouCos03's camp 'joined' every pull and 'saw' every rest spot, and L1Archer stood 8 min (22:39-22:47). Types see about
+    // as far as each other (operator 2026-11-29): the typical one is their median. Kept per store, refreshed as types are
+    // measured (and every TypicalRefreshMs, as their estimates grow).
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, TypicalCache> _typical = new();
+    private sealed class TypicalCache { public int Count = -1; public long At = long.MinValue / 2; public double Value = -1; }
+    /// <summary>How often the typical sight radius is recomputed while the measured types stay the same (bot behaviour).</summary>
+    public const long TypicalRefreshMs = 60_000;
+    private static double Typical(AgentContext ctx)
+    {
+        var c = _typical.GetOrCreateValue(ctx.Knowledge);
+        var ids = ctx.Knowledge.MobsWith(MobFact.DetectRadius);
+        lock (c)
+        {
+            if (c.Count == ids.Count && ctx.Now - c.At < TypicalRefreshMs) return c.Value;
+            // each type's estimate is a lower bound that rises toward its true radius with its readings: weighted by them
+            // (one-reading types sat at 80-145 u, the 6-13-reading ones at 220-260)
+            var vals = new List<(double V, int W)>(ids.Count);
+            var total = 0;
+            foreach (var id in ids)
+                if (id >= 0 && ctx.Knowledge.Mob(id, MobFact.DetectRadius) is { Samples: > 0 } e && e.Value > 0) { vals.Add((e.Value, e.Samples)); total += e.Samples; }
+            vals.Sort((a, b) => a.V.CompareTo(b.V));
+            c.Value = -1;
+            for (int i = 0, acc = 0; i < vals.Count; i++) { acc += vals[i].W; if (acc * 2 >= total) { c.Value = vals[i].V; break; } }
+            c.Count = ids.Count; c.At = ctx.Now;
+            return c.Value;
+        }
     }
     /// <summary>How far a mob type chases from where its chase began (<see cref="LeashLearner"/>): its own estimate once it
     /// has one, else the pooled one over all mobs, else -1 (unknown).</summary>
