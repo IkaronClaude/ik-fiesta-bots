@@ -99,7 +99,7 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         if (w.Map.MapId == target.Id)
         {
             if (double.IsNaN(x) || Dist(px, py, x, y) <= within) { Done(); return; }
-            _move = ctx.Move.Order(new MoveOrder(x, y, true, within, ActionId.None), ctx, 0);
+            _move = ctx.Move.Order(new MoveOrder(x, y, true, within, ActionId.None), ctx, OwnerLayer(ctx));
             Go("walkFinal", ctx, 600000);
             return;
         }
@@ -125,7 +125,7 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
             if (best is not { } e) { Fail($"no route from {w.Map.MapName} to {TargetMap}"); return; }
             _explored.Add(((int)e.X / 100, (int)e.Y / 100));
             ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"travel: no known route {w.Map.MapName} -> {TargetMap}; exploring the gate exit at ({e.X:0},{e.Y:0})");
-            _move = ctx.Move.Order(new MoveOrder(e.X, e.Y, true, 200, ActionId.None), ctx, 0);
+            _move = ctx.Move.Order(new MoveOrder(e.X, e.Y, true, 200, ActionId.None), ctx, OwnerLayer(ctx));
             Go("explore", ctx, 600000);
             return;
         }
@@ -141,7 +141,7 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
             return;
         }
         if (TryHop(ctx)) return;
-        _move = ctx.Move.Order(new MoveOrder(_next.X, _next.Y, true, 120, ActionId.None), ctx, 0);
+        _move = ctx.Move.Order(new MoveOrder(_next.X, _next.Y, true, 120, ActionId.None), ctx, OwnerLayer(ctx));
         Go("walkGate", ctx, 600000);
     }
 
@@ -175,7 +175,8 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         if (r.Id != 0 && r.Pending && !Expired(ctx)) return;
         // our walk was taken over by another move (a higher layer fighting, looting, fleeing): not a failure of the trip.
         // Wait while that layer holds the legs or its walk runs, then plan again from wherever we are.
-        if (r.State == ActionState.Cancelled && Status == ProcedureStatus.Running)
+        // ... or refused at the start (its moves are its layer's now: a higher layer holding the legs refuses them)
+        if ((r.State == ActionState.Cancelled || _move.Value <= 0) && Status == ProcedureStatus.Running)
         {
             if (ctx.Actions.Preempted(ctx.Actions.Get(Action).Layer, Resource.Movement) || ctx.Move.Moving || ctx.Move.Planning) { _waited = true; return; }
             if (_waited) ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"travel: the legs are free again, walking on to {TargetMap}");

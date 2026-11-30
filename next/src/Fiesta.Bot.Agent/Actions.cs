@@ -528,6 +528,10 @@ public abstract class ProcedureBase : IProcedure
     protected void Go(string step, AgentContext ctx, int timeoutMs) { Step = step; StepSince = ctx.Now; Deadline = ctx.Now + timeoutMs; }
     /// <summary>Did the step time out?</summary>
     protected bool Expired(AgentContext ctx) => ctx.Now > Deadline;
+    /// <summary>The layer that started this procedure: its moves are that layer's, not the host's (layer 0). Issued as
+    /// layer 0 every travel leg outranked the ride layer and cancelled each mount summon - NextA walked every trip on
+    /// foot through the mobs, the summon stopping it every 20 s (21:23 - 08:35).</summary>
+    protected byte OwnerLayer(AgentContext ctx) => Action.Value > 0 ? ctx.Actions.Get(Action).Layer : (byte)0;
     /// <summary>Fail the procedure with a reason.</summary>
     protected void Fail(string reason) { if (Status == ProcedureStatus.Running) { Status = ProcedureStatus.Failed; FailReason = reason; } }
     /// <summary>At an NPC or gate about to be clicked: get off the mount first (the mount item used again; a mounted
@@ -565,7 +569,7 @@ public class UpgradeAtNpcProcedure(int npcHandle, byte itemSlot, byte stoneSlot,
         {
             if (Camp.FoldFirst(ctx, Action.Value)) return;
             if (Camp.NotClickable(ctx, npcHandle) is { } why) { Fail(why); return; }
-            if (!Camp.Approach(ctx, npcHandle, ref _walk, out var wf)) { if (wf is not null) Fail(wf); return; }
+            if (!Camp.Approach(ctx, npcHandle, ref _walk, out var wf, OwnerLayer(ctx))) { if (wf is not null) Fail(wf); return; }
             _started = true;
             ctx.Actions.Send(IntentEncoder.Raw(IntentEncoder.OpEndOfTrade, default, Action.Value));
             ctx.World.Bag.StorageOpenAt = -1;
@@ -625,7 +629,7 @@ public class OpenShopProcedure(int npcHandle, int menuReply = 1) : ProcedureBase
         {
             if (Camp.FoldFirst(ctx, Action.Value)) return;
             if (Camp.NotClickable(ctx, NpcHandle) is { } why) { Fail(why); return; }
-            if (!Camp.Approach(ctx, NpcHandle, ref _walk, out var wf)) { if (wf is not null) Fail(wf); return; }
+            if (!Camp.Approach(ctx, NpcHandle, ref _walk, out var wf, OwnerLayer(ctx))) { if (wf is not null) Fail(wf); return; }
             _started = true;
             ctx.Actions.Send(IntentEncoder.Raw(IntentEncoder.OpEndOfTrade, default, Action.Value));
             ctx.World.Bag.StorageOpenAt = -1;
@@ -712,7 +716,7 @@ public sealed class QuestDialogueProcedure(int npcHandle, int questId, int rewar
         {
             if (NpcHandle >= 0 && Camp.FoldFirst(ctx, Action.Value)) return;
             if (NpcHandle >= 0 && Camp.NotClickable(ctx, NpcHandle) is { } why) { Fail(why); return; }
-            if (NpcHandle >= 0 && !Camp.Approach(ctx, NpcHandle, ref _walk, out var wf)) { if (wf is not null) Fail(wf); return; }
+            if (NpcHandle >= 0 && !Camp.Approach(ctx, NpcHandle, ref _walk, out var wf, OwnerLayer(ctx))) { if (wf is not null) Fail(wf); return; }
             _started = true;
             if (QuestId >= 0 && ctx.Data.Quest(QuestId) is { } q) _answers = QuestScripts.MenuAnswers(q.Script);
             if (NpcHandle >= 0)
@@ -927,7 +931,7 @@ public sealed class PortalHopProcedure(int portalIndex, double spotX, double spo
                 if (_npc < 0)
                 {
                     // not in view yet: walk to the spot (paths only - every walk is a pathfinder walk)
-                    _move = ctx.Move.Order(new MoveOrder(spotX, spotY, true, Camp.NpcWalkShort, ActionId.None), ctx, 0);
+                    _move = ctx.Move.Order(new MoveOrder(spotX, spotY, true, Camp.NpcWalkShort, ActionId.None), ctx, OwnerLayer(ctx));
                     Go("walkSpot", ctx, 120000);
                     return;
                 }
@@ -937,7 +941,7 @@ public sealed class PortalHopProcedure(int portalIndex, double spotX, double spo
                 if (d >= Camp.NpcReach)
                 {
                     var k = Camp.NpcWalkShort / d;
-                    _move = ctx.Move.Order(new MoveOrder(nx + (px - nx) * k, ny + (py - ny) * k, true, 10, ActionId.None), ctx, 0);
+                    _move = ctx.Move.Order(new MoveOrder(nx + (px - nx) * k, ny + (py - ny) * k, true, 10, ActionId.None), ctx, OwnerLayer(ctx));
                     Go("walk", ctx, 120000);
                 }
                 else Go("click", ctx, 0);
@@ -1045,7 +1049,7 @@ public sealed class GateHopProcedure(int gateHandle, string? destMap) : Procedur
                 // the client's click walk: to NpcWalkShort short of the gate (or round it when a wall is in the way),
                 // clicked when the walk ends
                 var (wx, wy) = Camp.WalkInSpot(ctx, gx, gy);
-                _move = ctx.Move.Order(new MoveOrder(wx, wy, true, 10, ActionId.None), ctx, 0);
+                _move = ctx.Move.Order(new MoveOrder(wx, wy, true, 10, ActionId.None), ctx, OwnerLayer(ctx));
                 Go("walk", ctx, 60000);
             }
             else Go("click", ctx, 0);
@@ -1360,7 +1364,7 @@ public static class Camp
     /// walk to <see cref="NpcWalkShort"/> short of the NPC and true when the walk ends (the move kept in
     /// <paramref name="move"/>); <paramref name="fail"/> set when the walk failed. A walk that ends short of the reach
     /// (no nearer walkable point) clicks from there - the game decides.</summary>
-    public static bool Approach(AgentContext ctx, int npcHandle, ref ActionId move, out string? fail)
+    public static bool Approach(AgentContext ctx, int npcHandle, ref ActionId move, out string? fail, byte layer = 0)
     {
         fail = null;
         var s = ctx.World.Entities.SlotOf(npcHandle);
@@ -1381,7 +1385,7 @@ public static class Camp
             return true;
         }
         var (wx, wy) = WalkInSpot(ctx, nx, ny);
-        move = ctx.Move.Order(new MoveOrder(wx, wy, true, 10, ActionId.None), ctx, 0);
+        move = ctx.Move.Order(new MoveOrder(wx, wy, true, 10, ActionId.None), ctx, layer);
         if (move.Value <= 0) { fail = $"walk to npc {npcHandle} refused"; return false; }
         if (ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Info))
             ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"npc {npcHandle}: {d:0} away (over the client reach {NpcReach:0}), walking to {NpcWalkShort:0} short of it before the click");
