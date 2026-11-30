@@ -19,6 +19,20 @@ public class SpawnTests
         Assert.All(wolf, a => Assert.Equal(50, a.HalfW));
     }
 
+    /// <summary>Sightings on ground we cannot walk to make no hunt area (a tower's floors seen from outside: four bots stood
+    /// hunting T_HungryWolves they could see but never reach, RouVal01, quest 871).</summary>
+    [Fact]
+    public void Sightings_on_unreachable_ground_make_no_area()
+    {
+        var sv = new SurveyStore(null);
+        for (var i = 0; i < 10; i++) sv.SawMob("M", 7, 10, 5000 + i * 10, 5000, 1000 + i);   // inside the 'tower'
+        Assert.NotNull(sv.ObservedArea("M", 7));
+        Func<double, double, bool> outside = (x, y) => x < 4000;                             // only the ground west of 4000
+        Assert.Null(sv.ObservedArea("M", 7, outside));
+        Assert.Empty(sv.Spots("M", 7, outside));
+        Assert.NotEmpty(sv.Spots("M", 7));
+    }
+
     [Fact]
     public void Survey_respawn_gaps_come_from_spawns_and_drops_name_their_mob()
     {

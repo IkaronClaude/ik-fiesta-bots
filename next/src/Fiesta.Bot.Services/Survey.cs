@@ -171,8 +171,9 @@ public sealed class SurveyStore
     }
 
     /// <summary>A mob's observed spawn area on a map: the densest cluster of its sightings (cells of the sight radius),
-    /// its centroid and the spread around it; null when never seen.</summary>
-    public (double X, double Y, double R, int N)? ObservedArea(string map, int mobId)
+    /// its centroid and the spread around it; null when never seen. <paramref name="keep"/>: only sightings at points it
+    /// accepts (the walkable ground we can reach: a tower's floors are seen from outside but not walked to).</summary>
+    public (double X, double Y, double R, int N)? ObservedArea(string map, int mobId, Func<double, double, bool>? keep = null)
     {
         var s = Of(map);
         List<Sight>? sp = null, seen = null;
@@ -180,6 +181,11 @@ public sealed class SurveyStore
         {
             if (s.Spawns.TryGetValue(mobId, out var a) && a.Count > 0) sp = a.ToList();
             if (s.Mobs.TryGetValue(mobId, out var x) && x.Count > 0) seen = x.ToList();
+        }
+        if (keep is not null)
+        {
+            sp = sp?.Where(p => keep(p.X, p.Y)).ToList(); if (sp is { Count: 0 }) sp = null;
+            seen = seen?.Where(p => keep(p.X, p.Y)).ToList(); if (seen is { Count: 0 }) seen = null;
         }
         // its spawn points (where it appears, not where it wandered or chased us to) when they cluster - two or more in one
         // cell; one respawn seen is a point, not an area: EchoCave's Ec_PhinoFlie had 2 respawns in 2 cells and 200
@@ -200,7 +206,7 @@ public sealed class SurveyStore
     /// <summary>Every spot a mob has been seen on a map: its spawns and sightings grouped by cell (one sight radius), each
     /// cell's centroid and how many were seen there, the most seen first; empty when never seen. A hunt walks these, not
     /// random points (operator: from spot to spot, closest first).</summary>
-    public List<(double X, double Y, int N)> Spots(string map, int mobId)
+    public List<(double X, double Y, int N)> Spots(string map, int mobId, Func<double, double, bool>? keep = null)
     {
         var s = Of(map);
         var all = new List<Sight>();
@@ -209,6 +215,7 @@ public sealed class SurveyStore
             if (s.Spawns.TryGetValue(mobId, out var a)) all.AddRange(a);
             if (s.Mobs.TryGetValue(mobId, out var x)) all.AddRange(x);
         }
+        if (keep is not null) all = all.Where(p => keep(p.X, p.Y)).ToList();
         return all.GroupBy(p => (Cell(p.X), Cell(p.Y)))
             .Select(g => (g.Average(p => p.X), g.Average(p => p.Y), g.Count()))
             .OrderByDescending(t => t.Item3).ToList();
