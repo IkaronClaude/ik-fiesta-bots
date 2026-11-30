@@ -177,11 +177,15 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     {
         var h = HoodOf(Ctx.Atlas, Ctx.Data);
         var list = new List<(SpawnArea, int)>();
+        // only ordinary field mobs are ground (MobInfo GradeType 0; not a gather object): the band's level alone took a
+        // boss-grade quest mob for a grind spot - L1Sentinel 'ground' Q_A_KaraTempler (lv 59, grade 4, 5,434 HP) on
+        // EldPri01 at -273 exp/s and died to it 7 times (20:08-20:22)
+        bool Grindable(int k) => Ctx.Data.Mob(h.Areas[k].MobId) is { GradeType: 0 } m && !GameRules.GatherTypes.Contains(m.Type);
         for (var i = 0; i < h.Areas.Length; i++)
         {
-            if (h.Level[i] < minLv || h.Level[i] > maxLv) continue;
+            if (h.Level[i] < minLv || h.Level[i] > maxLv || !Grindable(i)) continue;
             var n = 0;
-            foreach (var j in h.Near[i]) if (h.Level[j] >= minLv && h.Level[j] <= maxLv) n++;
+            foreach (var j in h.Near[i]) if (h.Level[j] >= minLv && h.Level[j] <= maxLv && Grindable(j)) n++;
             list.Add((h.Areas[i], n));
         }
         return list.ToArray();
