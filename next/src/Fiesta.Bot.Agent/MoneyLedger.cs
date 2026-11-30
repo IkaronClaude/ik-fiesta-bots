@@ -53,6 +53,8 @@ public sealed class MoneyLedger
 
     /// <summary>Finished entries, oldest first (drained by the supervisor).</summary>
     public ConcurrentQueue<MoneyEntry> Out { get; } = new();
+    /// <summary>Raised on the tick thread for each finished entry (the economy counts donated cen from it).</summary>
+    public Action<MoneyEntry>? Emitted { get; set; }
 
     /// <summary>A cause event. Sign: -1 a spend (stones, a buy), +1 an income (a sale, a reward, loot), 0 either (a trade).</summary>
     public void Cause(long now, MoneyCause cause, int id, int count, int sign)
@@ -109,6 +111,10 @@ public sealed class MoneyLedger
 
     private static bool SignFits(int sign, long delta) => sign == 0 || (sign < 0 ? delta < 0 : delta > 0);
 
-    private void Emit(in Pending p, MoneyCause cause, int id, int count) =>
-        Out.Enqueue(new MoneyEntry(p.UnixMs, p.Delta, p.Balance, p.Level, p.MapId, cause, id, count));
+    private void Emit(in Pending p, MoneyCause cause, int id, int count)
+    {
+        var e = new MoneyEntry(p.UnixMs, p.Delta, p.Balance, p.Level, p.MapId, cause, id, count);
+        Out.Enqueue(e);
+        Emitted?.Invoke(e);
+    }
 }

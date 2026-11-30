@@ -160,6 +160,11 @@ public sealed class Economy
     internal void DiedTo(int mobId) { if (mobId >= 0 && _deathTypes.Add(mobId)) { var c = _mobs.GetValueOrDefault(mobId); c.Deaths++; _mobs[mobId] = c; } }
     // the mob types the current death was counted against (each once)
     private readonly HashSet<int> _deathTypes = new();
+    /// <summary>Cen given to us in trades, over the bot's life (persisted): the only money a production bot spends on
+    /// recipes (operator 2026-11-30).</summary>
+    public long DonatedCen { get; private set; }
+    internal void Donated(long cen) { if (cen > 0) DonatedCen += cen; }
+
     /// <summary>A new death: the types it counts against start empty.</summary>
     internal void DeathBegins() => _deathTypes.Clear();
     /// <summary>The death also counts against a type that did not hit us (the target we died hunting), once.</summary>
@@ -202,7 +207,7 @@ public sealed class Economy
     // ---- persistence across sessions and host restarts (times as Unix minutes / ms)
     /// <summary>The ledger as plain data: the last hour's buckets keyed by Unix minute, the per-mob numbers, quest exp.</summary>
     public sealed record Saved(long StartedUnixMs, long QuestExp, List<long[]> Buckets, Dictionary<int, long[]> Mobs, long ExpLostSum = 0, int ExpLostCount = 0,
-        int NoLossMaxLevel = -1, Dictionary<int, long[]>? LossByLevel = null, List<long>? DeathRecoveries = null);
+        int NoLossMaxLevel = -1, Dictionary<int, long[]>? LossByLevel = null, List<long>? DeathRecoveries = null, long DonatedCen = 0);
 
     /// <summary>Export for saving (<paramref name="unixNow"/> is the wall clock matching <paramref name="now"/>).</summary>
     public Saved Export(long now, long unixNow)
@@ -214,7 +219,7 @@ public sealed class Economy
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i]]);
         var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
-            -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList());
+            -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen);
     }
 
     /// <summary>Restore a saved ledger (buckets older than an hour are dropped).</summary>
@@ -234,6 +239,7 @@ public sealed class Economy
             if (v.Length >= 5) _mobs[id] = new MobCost { Kills = (int)v[0], FightMs = v[1], Stones = (int)v[2], Exp = v[3], Deaths = (int)v[4],
                 TripFightMs = v.Length >= 7 ? v[5] : 0, TripStretch = v.Length >= 7 ? v[6] : 0 };
         _questExp = s.QuestExp;
+        DonatedCen = Math.Max(DonatedCen, s.DonatedCen);
         if (s.DeathRecoveries is { } dr) { _recoveries.Clear(); foreach (var ms in dr.TakeLast(RecoveriesKept)) if (ms > 0) _recoveries.Add(ms); }
         _expLostSum = s.ExpLostSum; _expLostN = s.ExpLostCount;
         if (s.LossByLevel is { } lb)
