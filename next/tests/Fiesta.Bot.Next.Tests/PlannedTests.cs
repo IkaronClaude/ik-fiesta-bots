@@ -553,6 +553,24 @@ public class ActionTests
     }
 
     [Fact]
+    public void A_hit_between_the_death_menu_and_the_revive_does_not_leave_its_mob_on_us()
+    {
+        // NextA died, a Zombie's swing landed after the death menu and re-marked it as on us; the fight picked it from the
+        // revive point and walked 7.9k u back into the pack (EldCem01 10:13:37)
+        using var t = new TestBot();
+        t.Tick();
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5040, y: 5000);
+        t.Tick();
+        t.Ev(InboundKind.DeadMenu, a: 180); t.Tick();
+        t.Ev(InboundKind.Damage, h: 2000, h2: 1000, a: 40, b: 0); t.Tick();
+        var s = t.Ctx.World.Entities.SlotOf(2000);
+        Assert.Equal(1000, t.Ctx.World.Entities.TargetOf(s));                     // marked again while dead
+        t.Ev(InboundKind.Revive, a: t.Ctx.World.Map.MapId, b: 1, x: 9000, y: 9000); t.Tick();
+        Assert.Equal(-1, t.Ctx.World.Entities.TargetOf(s));
+        Assert.True(t.Ctx.World.Entities.LastHitUsAt(s) < 0);
+    }
+
+    [Fact]
     public void A_swing_stream_that_landed_is_rearmed()
     {
         using var t = new TestBot();

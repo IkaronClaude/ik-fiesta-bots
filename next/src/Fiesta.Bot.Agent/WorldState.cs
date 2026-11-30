@@ -1284,6 +1284,17 @@ public sealed class WorldState
                 Self.Dead = false;
                 if (e.B == 0 && e.A != Map.MapId) { Entities.Clear(); Grid.Clear(); SetMap((int)e.A, Data?.Map((int)e.A)?.MapName ?? ""); }
                 Self.ServerPos = (e.X, e.Y); Self.Pos = (e.X, e.Y); Self.SpawnedAt = now;
+                // again at the revive: hits and chases that landed between the death menu and here re-marked their mobs as
+                // on us (judged against the old spawn), and the fight picked the Zombie that killed us and walked 7.9k u back
+                // into the pack from the revive point (NextA, EldCem01 10:13:37). We now stand elsewhere: a mob that still
+                // wants us hits or targets us again and is counted afresh.
+                for (var i = 0; i < Entities.Count; i++)
+                {
+                    var sl = Entities.LiveSlot(i);
+                    Entities.HitUsAt[sl] = -1;
+                    if (Entities.TargetH[sl] == Self.Handle) Entities.TargetH[sl] = -1;
+                }
+                Bump(WorldComponent.Entities);
                 ev.Raise(EventKind.Revived, e.A);
                 break;
             }
