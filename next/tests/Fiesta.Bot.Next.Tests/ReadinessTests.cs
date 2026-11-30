@@ -91,7 +91,7 @@ public class RootedMidLegTests
     }
 }
 
-/// <summary>NC_QUEST_NOTIFY_MOB_KILL_CMD is {nMobID, nQuestID} (Zone.pdb): a credited kill counts on the kill objective
+/// <summary>NC_QUEST_NOTIFY_MOB_KILL_CMD is {nMobID, nQuestID}: a credited kill counts on the kill objective
 /// for that mob. It was taken as the objective index and dropped - quest 83 sat at 0/8 Bats after 27 credited kills.</summary>
 public class QuestKillCreditTests
 {

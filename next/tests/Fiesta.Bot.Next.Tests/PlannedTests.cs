@@ -953,7 +953,7 @@ public class ActionTests
     public void Quest_counters_are_the_npc_mob_list_slots()
     {
         // the server keeps one counter per NPCMobList slot, talk slots included (PLAYER_QUEST_DATA.End_NPCMobCount[5],
-        // incremented at slot i in CQuestZone::QuestPlayer_NPCMobKill - Zone.pdb). Quest 83 {talk 90, Bat, Zombie, 2015}:
+        // counted at slot i). Quest 83 {talk 90, Bat, Zombie, 2015}:
         // after 27 credited Bats byte 1 read 8 and byte 2 read 3 - the old 'kill objectives in order' rule showed the Bats
         // 0/8 and the Zombies 8/8, one slot off
         var q83 = new QuestDef(83, "Purging", 30, 40, true, 90,
