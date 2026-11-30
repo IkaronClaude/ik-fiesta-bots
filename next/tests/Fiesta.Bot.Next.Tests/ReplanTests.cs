@@ -69,6 +69,25 @@ public class ReplanTests
         Assert.Equal(ActionState.Acked, t.Ctx.Actions.Get(a).State);
     }
 
+    /// <summary>A bash from a lower layer does not stop a higher layer's walk (a flee): it is refused and the walk goes on
+    /// (L1Archer: a RUN and a STOP ten times a second for 45 s, neither fleeing nor fighting, RouCos03 22:36:40-22:37:25).</summary>
+    [Fact]
+    public void A_bash_does_not_stop_a_higher_layers_walk()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var (sx, sy) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)(sx + 20), y: (uint)sy);
+        t.Tick();
+        t.Ctx.Actions.SetClaims(0, Resource.Movement);                                          // the flee state claims the legs
+        t.Ctx.Move.Order(new MoveOrder(sx - 2000, sy, true, 10, ActionId.None), t.Ctx, 0);   // the flee (layer 0: highest)
+        t.TickUntil(() => t.Ctx.Move.Moving);
+        var a = t.Ctx.Combat.Bash(2000, 1, t.Ctx);                                              // the fight (a lower layer)
+        Assert.Equal(ActionState.Refused, t.Ctx.Actions.Get(a).State);
+        Assert.True(t.Ctx.Move.Moving, "the flee's walk was stopped");
+    }
+
     /// <summary>The flee steps away from what threatens us over walkable ground, from where WE stand (kiteStep placed its
     /// point at a gap from one mob and fed a flee unwalkable goals by a wall: NextA circled until a SkelKnight caught it).</summary>
     [Fact]

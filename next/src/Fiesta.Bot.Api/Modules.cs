@@ -594,6 +594,11 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     /// judged: L1Cleric (lv 21, 450 HP) stood 3 min by quest 38's Mara (lv 19 elite, 5458 HP) (RouCos03 21:45-21:48).</summary>
     [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) BurstAtContact(int h, bool swings = false)
     { var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, atContact: true); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
+    /// <summary>The burst decision on the fight already on us: what has us (targets us, hits us) and the target, no joiner
+    /// predicted. The flee's question - is the fight we are in lost - not the pull's: a predicted joiner made L1Archer flee
+    /// at 100 % HP from a LittleLizardMan at 24 % that was on it (RouCos03 22:36:40).</summary>
+    [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) BurstOnUs(int h, bool swings = false)
+    { var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, joiners: false); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
     /// <summary>A desync re-sync is under way (a step out and back that makes the game re-send where it holds us and the
     /// target): the melee's own walk and swing requests wait for it.</summary>
     [LuaFn] public bool Resyncing() => Ctx.Combat.Resyncing;
