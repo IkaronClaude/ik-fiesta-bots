@@ -206,6 +206,8 @@ public sealed partial class EntsModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public (double X, double Y) PredictPos(int h, int ms) { var s = Slot(h); return s < 0 ? (-1, -1) : W.Entities.Pos(s, Ctx.Now + ms); }
     /// <summary>Dead (corpses stay listed until removed).</summary>
     [LuaFn] public bool IsDead(int h) { var s = Slot(h); return s >= 0 && W.Entities.IsDead(s); }
+    /// <summary>A gather object (herb, flower, tree: the client's gather MobInfo types) - it never attacks or sees us.</summary>
+    [LuaFn] public bool IsGather(int h) { var s = Slot(h); return s >= 0 && GameRules.IsGather(Ctx, s); }
     /// <summary>Who it targets, -1 unknown.</summary>
     [LuaFn] public int TargetOf(int h) { var s = Slot(h); return s < 0 ? -1 : W.Entities.TargetOf(s); }
     /// <summary>Hit us or targets us (confident).</summary>
@@ -344,7 +346,7 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn]
     public bool InAggroShape(int h, double x, double y)
     {
-        var sl = W.Entities.SlotOf(h); if (sl < 0) return false;
+        var sl = W.Entities.SlotOf(h); if (sl < 0 || GameRules.IsGather(Ctx, sl)) return false;
         var (cx, cy, r) = DetectCircle(sl);
         return MoveController.Dist(cx, cy, x, y) < r;
     }
@@ -430,6 +432,9 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
                 for (var i = 0; i < n && ok; i++)
                 {
                     if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) != 0) continue;   // the chasers: judged above
+                    // a herb or a tree sees nothing: counted, NextA's tent read 'WOOD1 can see this spot and no safe spot is in
+                    // reach' 7 times in 10 min (EldCem01 21:44-21:54), and rests were refused beside flowers
+                    if (GameRules.IsGather(Ctx, s[i])) continue;
                     var (cx, cy, rad) = DetectCircle(s[i]);
                     if (MoveController.Dist(cx, cy, x, y) < rad) ok = false;
                 }
@@ -451,7 +456,7 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         {
             for (var i = 0; i < n; i++)
             {
-                if ((W.KindOf(mobs[i], Ctx.Now) & EntityKind.Aggro) != 0) continue;
+                if ((W.KindOf(mobs[i], Ctx.Now) & EntityKind.Aggro) != 0 || GameRules.IsGather(Ctx, mobs[i])) continue;
                 var (cx, cy, rad) = DetectCircle(mobs[i]);
                 // a mob we outrun (mounted) only catches us inside its catch circle - a rider may pass the rest
                 rad = Math.Min(rad, MobSight.CatchRadius(Ctx, mobs[i], rad));
