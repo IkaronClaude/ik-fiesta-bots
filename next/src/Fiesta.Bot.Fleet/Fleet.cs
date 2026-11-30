@@ -38,6 +38,9 @@ public sealed record BotSummary(string Id, string State, string? Map, int Level,
 {
     /// <summary>Character.</summary>
     public string Character { get; init; } = "";
+    /// <summary>The map we stand on is an instance (the server's field attribute): a host restart now would put the bot
+    /// outside it on relog and lose the run - the deploy waits.</summary>
+    public bool InInstance { get; init; }
     /// <summary>Economy over the last 30 minutes (per hour) and quest exp this session.</summary>
     public object? Econ { get; init; }
     /// <summary>Account.</summary>
