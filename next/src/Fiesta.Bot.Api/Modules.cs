@@ -380,6 +380,22 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
     public (double X, double Y) SafeSpot(double r)
     {
+        // asked by the rest check on every tick, and each answer is up to 64 points against every mob in view and up to
+        // SafeSpotSearches path searches: the same answer stands for SafeSpotCacheMs while we stand near where it was found
+        // (L1Archer and L1Cleric's survival ticks over budget in RouCos03's camp, 23:00)
+        var (qx, qy) = W.Self.Pos;
+        if (r == _safeR && W.Map.MapId == _safeMap && Ctx.Now - _safeAt < SafeSpotCacheMs && MoveController.Dist(qx, qy, _safeQx, _safeQy) < SafeSpotCacheMove)
+            return _safe;
+        _safe = SafeSpotNow(r); _safeR = r; _safeMap = W.Map.MapId; _safeAt = Ctx.Now; _safeQx = qx; _safeQy = qy;
+        return _safe;
+    }
+    private (double X, double Y) _safe = (-1, -1); private double _safeR = -1, _safeQx, _safeQy; private int _safeMap = -1; private long _safeAt = long.MinValue / 2;
+    /// <summary>How long a safe-spot answer stands (bot behaviour).</summary>
+    public const long SafeSpotCacheMs = 1000;
+    /// <summary>How far we may move before a safe-spot answer is asked again (bot behaviour).</summary>
+    public const double SafeSpotCacheMove = 50;
+    private (double X, double Y) SafeSpotNow(double r)
+    {
         // the spot used to be checked walkable at its end only: NextA's flee targets were refused "goal not near walkable
         // ground" / "no path" by the pathfinder and it stood 26 s under two skeletons until it died (RouTemDn01 17:27).
         // Now: the spot's region must be in our connected component of the nav mesh (O(1)), and the first few such
@@ -480,7 +496,7 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
     public bool SpotHeld(double x, double y, int except, bool swings)
     {
-        if (_heldAt != Ctx.Now || _heldSwings != swings) RefreshHeld(swings);
+        if (Ctx.Now - _heldAt >= HeldRefreshMs || _heldSwings != swings || W.Map.MapId != _heldMap) RefreshHeld(swings);
         for (var i = 0; i < _heldN; i++)
             if (_heldMob[i] != except && MoveController.Dist(_heldX[i], _heldY[i], x, y) < _heldR[i]) return true;
         return false;
@@ -489,14 +505,14 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
     public int SpotHeldBy(double x, double y, int except, bool swings)
     {
-        if (_heldAt != Ctx.Now || _heldSwings != swings) RefreshHeld(swings);
+        if (Ctx.Now - _heldAt >= HeldRefreshMs || _heldSwings != swings || W.Map.MapId != _heldMap) RefreshHeld(swings);
         for (var i = 0; i < _heldN; i++)
             if (_heldMob[i] != except && MoveController.Dist(_heldX[i], _heldY[i], x, y) < _heldR[i]) return _heldH[i];
         return -1;
     }
     private void RefreshHeld(bool swings)
     {
-        _heldAt = Ctx.Now; _heldSwings = swings; _heldN = 0;
+        _heldAt = Ctx.Now; _heldSwings = swings; _heldMap = W.Map.MapId; _heldN = 0;
         var s = Ctx.Scratch(1024); var (px, py) = W.Self.Pos;
         var n = W.Grid.Query(px, py, HeldView, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
         for (var i = 0; i < n && _heldN < MaxHeld; i++)
@@ -512,7 +528,10 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
             _heldN++;
         }
     }
-    private long _heldAt = long.MinValue; private bool _heldSwings; private int _heldN;
+    private long _heldAt = long.MinValue / 2; private bool _heldSwings; private int _heldN, _heldMap = -1;
+    /// <summary>How long the held-spot verdicts stand (bot behaviour): each refresh runs the burst for every noticing mob in
+    /// view; refreshed every tick it took L1Archer's and L1Cleric's hunt ticks over budget in RouCos03's camp (23:00).</summary>
+    public const long HeldRefreshMs = 1000;
     private readonly double[] _heldX = new double[MaxHeld], _heldY = new double[MaxHeld], _heldR = new double[MaxHeld];
     private readonly int[] _heldMob = new int[MaxHeld], _heldH = new int[MaxHeld];
     /// <summary>Mobs one held-spot check judges (bot behaviour: more than a view holds of noticing mobs).</summary>
