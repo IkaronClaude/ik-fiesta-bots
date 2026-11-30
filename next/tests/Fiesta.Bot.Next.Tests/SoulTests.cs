@@ -157,5 +157,59 @@ GOTO MARK0
         var a = QuestScripts.MenuAnswers(Q430);
         Assert.Equal(3u, a[20206]);
     }
+
+    // quest 385 (Register License 2) as the client's QuestData carries it: its talk objective is the hand-in NPC, and
+    // while the weapon title is not registered the NPC runs [SCRIPT_DOING] (page 224, the instructions) again
+    private const string Q385 = @"[SCRIPT_START]
+SAY 227 NPC
+IF RESULT == 1 GOTO MARK1
+END
+
+:MARK1
+ACCEPT
+LINK
+END
+[SCRIPT_DOING]
+SAY 224 NPC
+IF RESULT == 1 GOTO WEAPONUP
+END
+
+:WEAPONUP
+END
+[SCRIPT_END]
+SAY 225 NPC
+SAY 226 ME
+IF RESULT == 1 GOTO MARK1
+END
+
+:MARK1
+DONE
+END
+";
+
+    [Fact]
+    public void A_page_of_the_in_progress_script_is_known_as_such()
+    {
+        Assert.True(QuestScripts.InDoing(Q385, 224));
+        Assert.False(QuestScripts.InDoing(Q385, 227));   // the accept's page
+        Assert.False(QuestScripts.InDoing(Q385, 225));   // the hand-in's page
+        Assert.False(QuestScripts.InDoing(null, 224));
+    }
+
+    [Fact]
+    public void A_talk_answered_in_progress_holds_the_quest_until_it_changes()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var log = t.Ctx.World.Quests;
+        t.Ev(InboundKind.QuestProgress, a: 385, b: 6, c: 0); t.Tick();
+        Assert.False(log.TalkStillUndone(385));
+        log.TalkedUndone(385);
+        Assert.True(log.TalkStillUndone(385));
+        t.Ev(InboundKind.QuestProgress, a: 385, b: 6, c: 0); t.Tick();   // the same state sent again: still undone
+        Assert.True(log.TalkStillUndone(385));
+        t.Ev(InboundKind.QuestProgress, a: 385, b: 8, c: 0); t.Tick();   // the quest moved on
+        Assert.False(log.TalkStillUndone(385));
+    }
 }
 

@@ -804,6 +804,14 @@ public sealed class QuestDialogueProcedure(int npcHandle, int questId, int rewar
                 ctx.Actions.Send(IntentEncoder.Raw(IntentEncoder.OpQuestRewardSelect, rb, Action.Value));
                 ctx.Log.Log(LogCategory.Quest, LogLevel.Info, $"talk: quest {Q(ctx, quest)} reward choice: row {pick}");
             }
+            // the talk ran the quest's in-progress script: what it asks for is not done (a hand-in planned on the last talk
+            // objective). Quest 385 sends the player to register a weapon title with a license first; NextA rode to its
+            // NPC four times for the same instructions page (Rou, 21:31 the fourth)
+            if (quest == QuestId && ctx.World.Quests.IsActive(quest) && ctx.Data.Quest(quest) is { } qd && QuestScripts.InDoing(qd.Script, dialog))
+            {
+                ctx.World.Quests.TalkedUndone(quest);
+                ctx.Log.Log(LogCategory.Quest, LogLevel.Note, $"talk: quest {Q(ctx, quest)} answered with its in-progress page {dialog}: what the talk asks for is not done - not ready until the quest changes");
+            }
             ctx.Actions.Send(IntentEncoder.QuestScriptAck((ushort)quest, (byte)cmd, answer, Action.Value));
             Pages++;
             if (ctx.Log.IsEnabled(LogCategory.Quest, LogLevel.Info))
@@ -842,6 +850,25 @@ public sealed class QuestDialogueProcedure(int npcHandle, int questId, int rewar
 /// <summary>Quest script reading (client QuestData script text).</summary>
 public static class QuestScripts
 {
+    /// <summary>Does the SAY page <paramref name="dialog"/> belong to the script's [SCRIPT_DOING] section (the talk while
+    /// the quest is still under way)?</summary>
+    public static bool InDoing(string? script, int dialog)
+    {
+        if (string.IsNullOrWhiteSpace(script)) return false;
+        var section = "";
+        foreach (var raw in script.Split('\n'))
+        {
+            var l = raw.Trim();
+            if (l.StartsWith('[')) { section = l.ToUpperInvariant(); continue; }
+            if (section == "[SCRIPT_DOING]" && l.StartsWith("SAY ", StringComparison.OrdinalIgnoreCase))
+            {
+                var parts = l.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (parts.Length > 1 && int.TryParse(parts[1], out var d) && d == dialog) return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>For each SAY page followed by an IF RESULT branch, the answer whose branch reaches ACCEPT or DONE.</summary>
     public static Dictionary<int, uint> MenuAnswers(string? script)
     {
