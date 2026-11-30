@@ -195,8 +195,15 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         if (Step == "walkGate")
         {
             if (TryHop(ctx)) return;
-            ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"travel: at the gate exit ({_next.X:0},{_next.Y:0}) but no gate to {ctx.Data.Map(_next.To)?.MapName} in view");
-            if (++_hopFails > 3) { Fail("the gate to the next map never came into view"); return; }
+            var (gx, gy) = ctx.World.Self.Pos; var gd = Dist(gx, gy, _next.X, _next.Y);
+            // only a walk that got there says the gate is missing; one that ended short (timed out, failed) is just retried
+            if (gd > GateSight)
+                ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"travel: the walk to the gate exit ({_next.X:0},{_next.Y:0}) ended {gd:0} u short ({r.State}): again");
+            else
+            {
+                ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"travel: at the gate exit ({_next.X:0},{_next.Y:0}) but no gate to {ctx.Data.Map(_next.To)?.MapName} in view");
+                if (++_hopFails > 3) { Fail("the gate to the next map never came into view"); return; }
+            }
         }
         Go("start", ctx, 0);   // explore arrival or a retry: plan again
         Plan(ctx);

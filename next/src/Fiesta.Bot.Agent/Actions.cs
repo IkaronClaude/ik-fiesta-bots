@@ -285,6 +285,14 @@ public sealed class ActionSystem
         return r.Id == id.Value ? r : default;
     }
 
+    /// <summary>Move a pending action's deadline later (never earlier): a walk learns its real length once its path is planned.</summary>
+    public void ExtendDeadline(ActionId id, long deadline)
+    {
+        if (id.Value <= 0) return;
+        ref var r = ref Slot(id.Value);
+        if (r.Id == id.Value && r.Deadline < deadline) r.Deadline = deadline;
+    }
+
     /// <summary>Resolve (controllers, procedures, matchers).</summary>
     public void Resolve(ActionId id, ActionState state, ushort code)
     {
