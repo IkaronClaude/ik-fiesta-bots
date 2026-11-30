@@ -111,6 +111,18 @@ public static class Burst
         // time to die first: it bounds the simulation
         Span<int> pSlot = stackalloc int[MaxPack]; Span<double> pDps = stackalloc double[MaxPack], pVar = stackalloc double[MaxPack];
         var (ttd, unknown) = TimeToDie(ctx, slot, attackers, pSlot, pDps, pVar, out var pn, out var restDps, out var restVar, out var hpEff, joiners ? fx : double.PositiveInfinity, fy);
+        // each attacker hits from when it can reach the spot we fight from: a melee mob 400 u off runs there first (its
+        // run speed, MobInfo; its reach, learned) - from t 0 a caster's every pull read as if the mob stood on it: L1Mage
+        // (lv 20, 312 HP) refused every lone Kebing at 'ttk 14.7 s vs ttd 11.3 s' from 400 u (RouVal01 23:13-23:22)
+        Span<double> pStart = stackalloc double[MaxPack];
+        for (var i = 0; i < pn; i++)
+        {
+            var ms = pSlot[i];
+            var (mx, my) = w.Entities.Pos(ms, ctx.Now);
+            var gap = MoveController.Dist(mx, my, fx, fy) - MobSight.Reach(ctx, w.Entities.MobId(ms)) - GameRules.PlayerBody;
+            var v = d.Mob(w.Entities.MobId(ms)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
+            pStart[i] = gap > 0 && v > 0 ? gap / v : 0;
+        }
 
         // the fight is won when everything on us (and what joins it) is dead, not the target alone: NextA committed on a
         // Ghost at 'ttk 10.0 s vs ttd 10.0 s' with a Fox and two Ghosts joining, killed it in 18 s on two stones and its
@@ -132,10 +144,10 @@ public static class Burst
                 var bFirst = pSlot[ib] == slot ? 2 : pDps[ib] / pHp[ib];
                 if (pSlot[ib] == slot || (pSlot[ia] != slot && bFirst > aFirst)) { order[a] = ib; order[b2] = ia; }
             }
-        double Damage(double at, Span<double> dps, Span<double> var, Span<double> dead, int count)
+        double Damage(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count)
         {
             double sum = restDps * at, v = restVar * at;
-            for (var i = 0; i < count; i++) { var tt = Math.Min(at, dead[i]); sum += dps[i] * tt; v += var[i] * tt; }
+            for (var i = 0; i < count; i++) { var tt = Math.Max(0, Math.Min(at, dead[i]) - start[i]); sum += dps[i] * tt; v += var[i] * tt; }
             return sum + ConfidenceSd * Math.Sqrt(Math.Max(0, v));
         }
 
@@ -181,14 +193,14 @@ public static class Burst
                 if (cur >= on) { allDeadAt = t; break; }
                 left = pHp[order[cur]];   // the next of the pack (they stand on us: no walk)
             }
-            if (Damage(t, pDps, pVar, pDead, pn) >= hpEff) break;   // dead by now: the answer is already no
+            if (Damage(t, pDps, pVar, pDead, pStart, pn) >= hpEff) break;   // dead by now: the answer is already no
         }
         if (on == 0 && left <= 0) allDeadAt = killedAt;
-        var commit = !double.IsPositiveInfinity(allDeadAt) && Damage(allDeadAt, pDps, pVar, pDead, pn) < hpEff;
+        var commit = !double.IsPositiveInfinity(allDeadAt) && Damage(allDeadAt, pDps, pVar, pDead, pStart, pn) < hpEff;
         var why = commit ? "we kill first"
             : k == 0 && swingDmg <= 0 ? "no damage source"
             : !double.IsPositiveInfinity(killedAt) && on > 1 ? "the rest of the pack kills us"
-            : left > 0 && Damage(t, pDps, pVar, pDead, pn) < hpEff ? "runs out of SP / actions"
+            : left > 0 && Damage(t, pDps, pVar, pDead, pStart, pn) < hpEff ? "runs out of SP / actions"
             : "it kills us first";
         return new(commit, killedAt, ttd, first, steps, why, unknown);
     }
