@@ -611,8 +611,10 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     /// ttk from <see cref="Burst"/> says only that we die first, the walk included; this asks whether the fight is ever
     /// ours. A melee bot never walks up to a mob it refuses, so a 'beyond us' judged within its swing reach was never
     /// judged: L1Cleric (lv 21, 450 HP) stood 3 min by quest 38's Mara (lv 19 elite, 5458 HP) (RouCos03 21:45-21:48).</summary>
-    [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) BurstAtContact(int h, bool swings = false)
-    { var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, atContact: true); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
+    /// <para><paramref name="joiners"/> false: the type alone, one on one - what 'beyond us' asks. With the joiners a dense
+    /// camp read every type of it 'beyond us' (L1Archer marked 8 types of RouCos03 at level 21 and pulled nothing).</para>
+    [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) BurstAtContact(int h, bool swings = false, bool joiners = true)
+    { var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, atContact: true, joiners: joiners); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
     /// <summary>The burst decision on the fight already on us: what has us (targets us, hits us) and the target, no joiner
     /// predicted. The flee's question - is the fight we are in lost - not the pull's: a predicted joiner made L1Archer flee
     /// at 100 % HP from a LittleLizardMan at 24 % that was on it (RouCos03 22:36:40).</summary>
