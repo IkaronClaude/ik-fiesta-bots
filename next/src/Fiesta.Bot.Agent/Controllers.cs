@@ -348,6 +348,108 @@ public sealed class CombatController
     private int _castSkill = -1;
     private int _castTarget = -1;
     private double _castDist = -1;
+    private byte _castLayer, _bashLayer;
+    private long _probeAt = long.MinValue / 2;
+    /// <summary>The re-sync step (operator: a ~50 u step toward or away from the mob makes the game snap every position
+    /// back, ours and the mobs'; then wait for the mob to chase / send a position, then run straight back at it).</summary>
+    public const double ResyncStep = 50;
+    /// <summary>How long the re-sync waits after its step for the target's next position from the game before running
+    /// back anyway (bot behaviour: a chasing mob answers a step within a few hundred ms).</summary>
+    public const int ResyncWaitMs = 1500;
+    // the re-sync in progress: 0 none, 1 stepping, 2 waiting for the target's position, 3 running back
+    private int _rsPhase, _rsTarget = -1; private byte _rsLayer; private bool _rsBash; private long _rsAt, _rsMoveAt;
+    /// <summary>A re-sync (step out, wait for the target's position, run back) holds the fight's actions.</summary>
+    public bool Resyncing => _rsPhase != 0;
+    /// <summary>At most one re-sync step this often (bot behaviour: the game answers a step within a round trip).</summary>
+    public const int ResyncGapMs = 3000;
+    /// <summary>Range refusals that count as repeated (bot behaviour: two of different skills, or this many of one).</summary>
+    public const int RangeRefusalsOneSkill = 3;
+    /// <summary>Refusals older than this no longer count together (bot behaviour).</summary>
+    public const int RangeRefusalWindowMs = 10000;
+    private int _rangeN, _rangeSkill = -1; private bool _rangeMixed; private long _rangeAt = long.MinValue / 2;
+
+    // A cast refused out of range by the game while the client's range rule had it in range: counted; repeated (two
+    // different skills, or RangeRefusalsOneSkill of one) it is a desync, not one bad shot.
+    private void RangeRefused(AgentContext ctx, int skill, int target, byte layer)
+    {
+        if (ctx.Now - _rangeAt > RangeRefusalWindowMs) { _rangeN = 0; _rangeSkill = -1; _rangeMixed = false; }
+        _rangeAt = ctx.Now; _rangeN++;
+        if (_rangeSkill >= 0 && _rangeSkill != skill) _rangeMixed = true;
+        _rangeSkill = skill;
+        if ((_rangeMixed && _rangeN >= 2) || _rangeN >= RangeRefusalsOneSkill) ResyncStep_(ctx, target, layer, $"{_rangeN} casts", false);
+    }
+
+    // The game refuses by range what our positions put in reach: we, the mob, or both are not where we believe - our own
+    // position run on (NextA's ran 186 u past the game's, 08:50) or the game's snapshot of the mob's. A real step of
+    // ResyncStep toward or away from the mob, whichever spot fewer other mobs' sight covers: the game answers with where
+    // it holds us (MOVEFAIL, taken as the truth) and moves everyone on its own word, so the next approach starts from
+    // positions it agrees with. (The old 're-sync' copied ServerPos - our own last STOP - into our position: a no-op.)
+    private void ResyncStep_(AgentContext ctx, int targetHandle, byte layer, string what, bool bash)
+    {
+        if (ctx.Move.Moving || ctx.Now - _probeAt < ResyncGapMs) return;
+        var s = ctx.World.Entities.SlotOf(targetHandle); if (s < 0) return;
+        var (tx, ty) = ctx.World.Entities.Pos(s, ctx.Now);
+        var (px, py) = ctx.World.Self.Pos;
+        var d = MoveController.Dist(px, py, tx, ty);
+        double ux = 1, uy = 0;
+        if (d > 1e-3) { ux = (tx - px) / d; uy = (ty - py) / d; }
+        var nav = ctx.Nav.Layer(ctx.World.Map.MapName);
+        double toX = px + ux * ResyncStep, toY = py + uy * ResyncStep, awX = px - ux * ResyncStep, awY = py - uy * ResyncStep;
+        var toward = Exposure(ctx, toX, toY, targetHandle, nav);
+        var away = Exposure(ctx, awX, awY, targetHandle, nav);
+        var go = away <= toward;   // away unless toward is strictly safer: out of reach the mob chases and the game re-sends it
+        var (x, y) = go ? (awX, awY) : (toX, toY);
+        if (Math.Min(toward, away) == int.MaxValue) return;   // neither spot walkable
+        _probeAt = ctx.Now; _rangeN = 0; _rangeSkill = -1; _rangeMixed = false;
+        _rsPhase = 1; _rsTarget = targetHandle; _rsLayer = layer; _rsBash = bash; _rsAt = ctx.Now;
+        ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"{what} refused out of reach of {targetHandle} at {d:0} u by our position: a desync - stepping {ResyncStep:0} u {(go ? "away from" : "toward")} it (other mobs seeing the spot: toward {(toward == int.MaxValue ? "blocked" : toward.ToString())}, away {(away == int.MaxValue ? "blocked" : away.ToString())}) so the game re-sends where it holds us and them");
+        if (ctx.Move.Order(new MoveOrder(x, y, false, 5, ActionId.None), ctx, layer).Value <= 0) _rsPhase = 0;
+    }
+
+    // the re-sync's steps after the step out: wait for the target's next position from the game (it chases, or the game
+    // re-sends it), then run straight back into reach; the swings re-arm on arrival
+    private void AdvanceResync(AgentContext ctx)
+    {
+        if (_rsPhase == 0) return;
+        var s = ctx.World.Entities.SlotOf(_rsTarget);
+        if (s < 0 || ctx.World.Entities.IsDead(s) || ctx.Now - _rsAt > ResyncGapMs * 4) { _rsPhase = 0; return; }
+        if (_rsPhase == 1)
+        {
+            if (ctx.Move.Moving) return;
+            _rsPhase = 2; _rsAt = ctx.Now; _rsMoveAt = ctx.World.Entities.MoveAt[s];
+            return;
+        }
+        if (_rsPhase == 2)
+        {
+            if (ctx.World.Entities.MoveAt[s] == _rsMoveAt && ctx.Now - _rsAt < ResyncWaitMs) return;
+            var (tx, ty) = ctx.World.Entities.Pos(s, ctx.Now);
+            var reach = _rsBash ? GameRules.Attackable(ctx, s) - 1 : Math.Max(1, _castSkill >= 0 && ctx.Data.Skill(_castSkill) is { } sk ? GameRules.Skillable(ctx, sk, s) - 1 : GameRules.Attackable(ctx, s) - 1);
+            ctx.Log.Log(LogCategory.Combat, LogLevel.Info, $"re-sync: {(ctx.World.Entities.MoveAt[s] != _rsMoveAt ? "the game moved" : "no word on")} {_rsTarget} after the step - running back to it at ({tx:0},{ty:0})");
+            _rsPhase = 3; _rsAt = ctx.Now;
+            if (ctx.Move.Order(new MoveOrder(tx, ty, true, reach, ActionId.None), ctx, _rsLayer).Value <= 0) _rsPhase = 0;
+            return;
+        }
+        if (ctx.Move.Moving) return;
+        _rsPhase = 0;
+        if (_rsBash) { _bashTarget = _rsTarget; _bashWanted = true; _rearm = true; _landedSinceStart = false; _refusedStarts = 0; }
+    }
+
+    // how many live mobs other than the target, not already on us, whose sight circle covers a spot (int.MaxValue: not
+    // walkable)
+    private static int Exposure(AgentContext ctx, double x, double y, int target, BlockLayer? nav)
+    {
+        if (nav is not null && !nav.WalkableWorld(x, y)) return int.MaxValue;
+        var w = ctx.World; var s = ctx.Scratch(1024);
+        var n = w.Grid.Query(x, y, 2000, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
+        var c = 0;
+        for (var i = 0; i < n; i++)
+        {
+            if (w.Entities.HandleOf(s[i]) == target || w.Entities.TargetOf(s[i]) == w.Self.Handle || !MobSight.Notices(ctx, s[i])) continue;
+            var (cx, cy, r) = MobSight.Circle(ctx, s[i]);
+            if (MoveController.Dist(cx, cy, x, y) < r) c++;
+        }
+        return c;
+    }
     /// <summary>Casts the game started (SKILLBASH_HIT_OBJ_START for us) and casts it refused (CAST_FAIL), since the bot
     /// started: a fight's own count is the difference across it.</summary>
     public long CastsStarted, CastsRefused;
@@ -389,6 +491,7 @@ public sealed class CombatController
     /// <summary>Cast a skill at an object; sequencing (target, mode, stop, face) is handled here.</summary>
     public ActionId Cast(int skillId, int targetHandle, byte layer, AgentContext ctx)
     {
+        if (_rsPhase != 0) return ctx.Actions.Refuse(ActionKind.Cast, layer, LocalRefusal.Moving);   // the re-sync holds the legs
         var why = GameRules.CanUse(ctx, skillId, targetHandle);
         if (why != CanUseReason.Ok) return ctx.Actions.Refuse(ActionKind.Cast, layer, MapReason(why));
         var sk = ctx.Data.Skill(skillId)!;
@@ -403,7 +506,11 @@ public sealed class CombatController
         // inside an instance, while our swings on this target land, we already face it (the swing stream turns us): the
         // face step's MOVERUN is refused in tight rooms and turns us away again (all casts refused 0x0FCA there)
         else if (ctx.World.Map.IsInstance && Bashing && BashTarget == targetHandle && LastSwingAt >= 0 && ctx.Now - LastSwingAt < 2500) { }
-        else if (!self && sk.UsableDegree > 0 && ctx.World.Entities.SlotOf(targetHandle) is var s and >= 0)
+        // ... and never while the move controller walks (a moving skill cast on the way): the step + STOP would stop us at
+        // the game while the controller's leg ran on, carrying our position along it - NextA's position ran 186 u past the
+        // game's, every swing drew a cease fire and every cast 'out of range' at 16 u, and it tanked an ArchMageBook it
+        // never hit (RouTemDn02 08:50:49-08:56)
+        else if (!self && !ctx.Move.Moving && sk.UsableDegree > 0 && ctx.World.Entities.SlotOf(targetHandle) is var s and >= 0)
         {
             // a skill with a usable arc must be cast facing the target: a short face step + STOP when we are not
             var (tx, ty) = ctx.World.Entities.Pos(s, ctx.Now);
@@ -428,12 +535,20 @@ public sealed class CombatController
         var id = ctx.Actions.Issue(ActionKind.Cast, layer, skillId, targetHandle, buf[..n], 1500 + sk.CastTimeMs);
         if (id.Value > 0)
         {
-            _castSkill = skillId; _castTarget = targetHandle; _castUntil = ctx.Now + sk.CastTimeMs + 300;
+            _castSkill = skillId; _castTarget = targetHandle; _castUntil = ctx.Now + sk.CastTimeMs + 300; _castLayer = layer;
             var ts = ctx.World.Entities.SlotOf(targetHandle);
             if (ts >= 0) { var (cx, cy) = ctx.World.Entities.Pos(ts, ctx.Now); _castDist = MoveController.Dist(ctx.World.Self.Pos.X, ctx.World.Self.Pos.Y, cx, cy); }
             else _castDist = -1;
         }
         return id;
+    }
+
+    // within bash reach of the target by our own positions
+    private static bool InBashReachNow(AgentContext ctx, int h)
+    {
+        var s = ctx.World.Entities.SlotOf(h); if (s < 0) return false;
+        var (tx, ty) = ctx.World.Entities.Pos(s, ctx.Now);
+        return MoveController.Dist(ctx.World.Self.Pos.X, ctx.World.Self.Pos.Y, tx, ty) <= GameRules.BashReach(ctx.World.Entities.BodyOf(s), GameRules.Weapon(ctx));
     }
 
     // our move is a walk towards the target: its destination is nearer the target than we are
@@ -476,6 +591,7 @@ public sealed class CombatController
     public ActionId Bash(int targetHandle, byte layer, AgentContext ctx)
     {
         if (GameRules.Stunned(ctx)) return ctx.Actions.Refuse(ActionKind.Bash, layer, LocalRefusal.NotReady);
+        if (_rsPhase != 0) return ctx.Actions.Refuse(ActionKind.Bash, layer, LocalRefusal.Moving);   // the re-sync holds the legs
         var s = ctx.World.Entities.SlotOf(targetHandle);
         if (s < 0 || ctx.World.Entities.IsDead(s)) return ctx.Actions.Refuse(ActionKind.Bash, layer, LocalRefusal.InvalidTarget);
         Span<Intent> buf = _buf;
@@ -490,7 +606,7 @@ public sealed class CombatController
         if (id.Value > 0)
         {
             if (_bashTarget != targetHandle) _refusedStarts = 0;
-            _bashTarget = targetHandle; _bashWanted = true; _rearm = false; _landedSinceStart = false;
+            _bashTarget = targetHandle; _bashWanted = true; _rearm = false; _landedSinceStart = false; _bashLayer = layer;
             if (_fightStart < 0) { _fightStart = ctx.Now; FightDamage = 0; }
         }
         return id;
@@ -526,7 +642,8 @@ public sealed class CombatController
     /// <summary>Step 5 of the tick: re-arm the bash after moves, drop a dead target.</summary>
     public void Advance(AgentContext ctx)
     {
-        if (!_bashWanted) return;
+        AdvanceResync(ctx);
+        if (_rsPhase != 0 || !_bashWanted) return;
         var s = ctx.World.Entities.SlotOf(_bashTarget);
         if (s < 0 || ctx.World.Entities.IsDead(s)) { _bashWanted = false; _bashTarget = -1; _rearm = false; if (_fightStart >= 0 && !ctx.World.Self.InCombat(ctx.Now)) _fightStart = -1; return; }
         if (_rearm && !ctx.Move.Moving)
@@ -611,8 +728,10 @@ public sealed class CombatController
                 // held like the other refusals: re-sent every tick it drew 36 refusals in 2 s at a ranged mob (NextA,
                 // Job1_Dn01, 18:36:57); the re-sync below lets the next try start from the game's position
                 _castUntil = ctx.Now + RefusedCastHoldMs;
-                ctx.Log.Log(LogCategory.Combat, LogLevel.Info, $"skill {_castSkill}: refused out of range at {_castDist:0} by our position: re-syncing to the game's ({ctx.World.Self.ServerPos.X},{ctx.World.Self.ServerPos.Y})");
+                // the last position the game gave us (MOVEFAIL, our STOP echoed; after our own STOP it is our own and this
+                // changes nothing - the repeated-refusal step below is what learns then)
                 ctx.World.Self.Pos = (ctx.World.Self.ServerPos.X, ctx.World.Self.ServerPos.Y);
+                if (_castTarget >= 0) RangeRefused(ctx, _castSkill, _castTarget, _castLayer);
                 break;
             case InboundKind.CastFail:
                 CastsRefused++;
@@ -630,6 +749,7 @@ public sealed class CombatController
                     if (_landedSinceStart) { _refusedStarts = 0; _rearm = true; }
                     else if (++_refusedStarts >= 2)
                     {
+                        if (InBashReachNow(ctx, _bashTarget)) ResyncStep_(ctx, _bashTarget, _bashLayer, "swing starts", true);
                         _bashWanted = false; _rearm = false; _refusedStarts = 0;
                         ctx.Events.Raise(EventKind.CastResult, -1, (long)LocalRefusal.OutOfRange);
                         RefusedTarget = _bashTarget; RefusedAt = ctx.Now;

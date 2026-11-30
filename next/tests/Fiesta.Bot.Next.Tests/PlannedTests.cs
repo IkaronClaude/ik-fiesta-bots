@@ -502,6 +502,40 @@ public class ActionTests
     }
 
     [Fact]
+    public void Swing_starts_refused_in_reach_by_our_position_take_a_resync_step()
+    {
+        // NextA tanked an ArchMageBook at 16 u by our position for 5 min, every swing start drawing a cease fire: the game
+        // held it 186 u away (RouTemDn02 08:50-08:56). Two refused starts in reach mean a desync: a real step (ResyncStep)
+        // makes the game answer with where it holds us
+        using var t = new TestBot();
+        t.Tick();
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5016, y: 5000);
+        t.Tick();
+        t.Ctx.Combat.Bash(2000, 1, t.Ctx);
+        t.Tick();
+        t.Sent.Clear();
+        t.Ev(InboundKind.BashStop, h: 1000); t.Tick(3);
+        Assert.DoesNotContain(IntentEncoder.OpMoveRun, t.Sent);                     // one refusal: retried only
+        t.Ev(InboundKind.BashStop, h: 1000); t.Tick(3);
+        Assert.True(t.Ctx.Combat.Resyncing);
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
+        Assert.Contains(IntentEncoder.OpMoveRun, t.Sent);                           // the second: a step
+        var dest = t.Ctx.Move.Destination;
+        Assert.NotNull(dest);
+        var d = Math.Sqrt(Math.Pow(dest!.Value.X - 5000, 2) + Math.Pow(dest.Value.Y - 5000, 2));
+        Assert.InRange(d, CombatController.ResyncStep - 1, CombatController.ResyncStep + 1);
+        // then: wait for the mob's word (here none comes: the wait runs out), run straight back at it, swing again
+        t.TickUntil(() => !t.Ctx.Move.Moving);
+        t.Sent.Clear();
+        t.Clock.NowMs += CombatController.ResyncWaitMs + 100;
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
+        Assert.Contains(IntentEncoder.OpMoveRun, t.Sent);
+        t.TickUntil(() => !t.Ctx.Combat.Resyncing);
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpBashStart));
+        Assert.Contains(IntentEncoder.OpBashStart, t.Sent);
+    }
+
+    [Fact]
     public void A_swing_stream_that_landed_is_rearmed()
     {
         using var t = new TestBot();
