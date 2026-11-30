@@ -69,7 +69,13 @@ public sealed class Economy
     {
         /// <summary>Kills, total fight ms over them, stones used in them, exp they paid, deaths by this type.</summary>
         public int Kills; public long FightMs; public int Stones; public long Exp; public int Deaths;
+        /// <summary>On trips: ms we spent fighting this type, and the distance walked inside its spawn areas.</summary>
+        public long TripFightMs; public long TripStretch;
     }
+    /// <summary>A trip walked <paramref name="units"/> inside a spawn area of this type.</summary>
+    internal void TripWalked(int mobId, double units) { if (mobId < 0 || units <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripStretch += (long)units; _mobs[mobId] = c; }
+    /// <summary>A trip lost <paramref name="ms"/> to a fight with this type.</summary>
+    internal void TripFought(int mobId, long ms) { if (mobId < 0 || ms <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripFightMs += ms; _mobs[mobId] = c; }
     private readonly Dictionary<int, MobCost> _mobs = new();
     private int _fightMob = -1; private long _fightStart = -1;
     private long _questExp;
@@ -172,7 +178,7 @@ public sealed class Economy
         for (var i = 0; i < Minutes; i++)
             if (_exp[i] != 0 || _earn[i] != 0 || _spend[i] != 0 || _stones[i] != 0 || _deaths[i] != 0)
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i]]);
-        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths });
+        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }));
     }
@@ -191,7 +197,8 @@ public sealed class Economy
             _bucketMinute[i] = local; _exp[i] = b[1]; _earn[i] = b[2]; _spend[i] = b[3]; _stones[i] = b[4]; _deaths[i] = (int)b[5];
         }
         foreach (var (id, v) in s.Mobs)
-            if (v.Length >= 5) _mobs[id] = new MobCost { Kills = (int)v[0], FightMs = v[1], Stones = (int)v[2], Exp = v[3], Deaths = (int)v[4] };
+            if (v.Length >= 5) _mobs[id] = new MobCost { Kills = (int)v[0], FightMs = v[1], Stones = (int)v[2], Exp = v[3], Deaths = (int)v[4],
+                TripFightMs = v.Length >= 7 ? v[5] : 0, TripStretch = v.Length >= 7 ? v[6] : 0 };
         _questExp = s.QuestExp;
         _expLostSum = s.ExpLostSum; _expLostN = s.ExpLostCount;
         if (s.LossByLevel is { } lb)

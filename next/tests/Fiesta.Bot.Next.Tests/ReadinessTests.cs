@@ -179,3 +179,48 @@ public class WalkDeadlineTests
         Assert.True(MoveController.WalkTimeoutMs(15000, 335) > 41_000 + 60_000);
     }
 }
+
+/// <summary>Fights lost on trips price a route through the mob type's spawn areas, fading to nothing 10 levels above it
+/// (operator: Sand Hill's HobB fights made the Graveyard route slow; the cost must decay as we outlevel them).</summary>
+public class TripFightCostTests
+{
+    private static Economy.MobCost Hob(long fightMs, long stretch) => new() { TripFightMs = fightMs, TripStretch = stretch };
+
+    [Fact]
+    public void The_cost_is_the_measured_fight_time_per_unit_walked_as_walking_distance()
+    {
+        var c = Hob(60_000, 8_000);                           // a minute of fighting over 8,000 u walked through its areas
+        var full = TravelProcedure.TripFightCost(c, 39, 35, 335);
+        Assert.Equal(60.0 * 335 / (8_000 + TravelProcedure.TripStretchPrior), full, 6);
+        Assert.Equal(0, TravelProcedure.TripFightCost(Hob(0, 8_000), 39, 35, 335));            // never fought: free
+    }
+
+    [Fact]
+    public void It_fades_from_the_mobs_level_to_nothing_ten_levels_above()
+    {
+        var c = Hob(60_000, 8_000);
+        var full = TravelProcedure.TripFightCost(c, 30, 30, 335);
+        Assert.Equal(full, TravelProcedure.TripFightCost(c, 30, 25, 335), 9);                   // below it: full
+        Assert.Equal(full / 2, TravelProcedure.TripFightCost(c, 30, 35, 335), 9);               // +5: half
+        Assert.Equal(0, TravelProcedure.TripFightCost(c, 30, 30 + GameRules.MobIgnoresLevelGap, 335));
+        Assert.Equal(0, TravelProcedure.TripFightCost(c, 30, 45, 335));
+    }
+}
+
+public class TripFightLearnerTests
+{
+    [Fact]
+    public void A_fight_on_a_trip_is_charged_to_the_type_that_hit_us_and_none_off_a_trip()
+    {
+        using var t = new TestBot();
+        var self = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 9, x: 5040, y: 5000);
+        t.Ev(InboundKind.Damage, h: 2000, h2: self, a: 5, b: 40);
+        t.Tick(10);
+        Assert.Equal(0, t.Ctx.World.Economy.Mob(9).TripFightMs);          // no trip: nothing
+        t.Ctx.Actions.Begin(ActionKind.Travel, 1, 0, 0, 600_000);
+        t.Ev(InboundKind.Damage, h: 2000, h2: self, a: 5, b: 40);
+        t.Tick(20);
+        Assert.True(t.Ctx.World.Economy.Mob(9).TripFightMs > 0);
+    }
+}

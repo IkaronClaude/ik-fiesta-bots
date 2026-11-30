@@ -14,6 +14,23 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     /// per unit (bot behaviour): danger grows much faster than the gap - a +1 mob is a fair fight, a +7 kills in seconds.
     /// Linear, Sand Hill's walk past lv 34-39 still beat Eld > Moonlight Tomb to the Graveyard; squared, it does not.</summary>
     public const double RouteAboveCost = 0.5;
+    /// <summary>Distance walked through a type's areas assumed fight-free before any is measured (bot behaviour): one short
+    /// walk with a fight in it does not price the type's every area as a wall.</summary>
+    public const double TripStretchPrior = 2000;
+
+    /// <summary>What fighting a mob type costs a walk through its spawn areas, per unit walked: the seconds trips lost to it
+    /// over the distance walked inside its areas, as walking distance at our speed. Full up to its level, falling linearly to
+    /// 0 at <see cref="GameRules.MobIgnoresLevelGap"/> levels above it (operator: once we are 10 levels above, it no longer
+    /// fights us and the cost goes).</summary>
+    public static double TripFightCost(Economy.MobCost c, int mobLevel, int level, double speed)
+    {
+        if (c.TripFightMs <= 0 || speed <= 0) return 0;
+        var gap = GameRules.MobIgnoresLevelGap;
+        var f = level <= mobLevel ? 1.0 : Math.Max(0, 1 - (double)(level - mobLevel) / gap);
+        if (f <= 0) return 0;
+        return f * (c.TripFightMs / 1000.0) * speed / (c.TripStretch + TripStretchPrior);
+    }
+
     /// <summary>Extra cost per unit of a walk through a danger mark of weight 1 (bot behaviour).</summary>
     public const double MarkCost = 6;
 
@@ -54,9 +71,11 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     {
         var w = ctx.World;
         var lv = w.Self.Level; var maxHp = w.Self.MaxHp; var speed = w.Self.RunSpeed;
+        var econ = w.Economy;
         return (m => ctx.Refused(m),
-            a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi && mi.Level > lv
-                ? RouteAboveCost * (mi.Level - lv) * (mi.Level - lv) : 0,
+            a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi
+                ? (mi.Level > lv ? RouteAboveCost * (mi.Level - lv) * (mi.Level - lv) : 0) + TripFightCost(econ.Mob(a.MobId), mi.Level, lv, speed)
+                : 0,
             m => MarkWeight(m, lv, maxHp, speed));
     }
 

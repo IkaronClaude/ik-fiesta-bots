@@ -1253,6 +1253,70 @@ public sealed class QuestKillLog : ILearner
     }
 }
 
+/// <summary>What fights cost a trip, per mob type, for the route search (operator: Sand Hill's HobB fights made the route
+/// to the Graveyard slow when Eld > EldCem01 > CemDn01 fights less). On a trip (a TRAVEL or GATE pending) every
+/// <see cref="SampleMs"/>: the distance walked is added to each mob type whose spawn area (plus the route's margin) we are
+/// in, and the time we stood fighting (in combat, not riding on) is shared among the types that hit us in the combat
+/// window. <see cref="TravelProcedure"/> prices a walk through a type's areas by that rate.</summary>
+public sealed class TripFightLearner
+{
+    /// <summary>Sampling period (bot behaviour).</summary>
+    public const int SampleMs = 250;
+    /// <summary>The margin round a spawn area that counts as inside it: the route search's own.</summary>
+    public const double AreaMargin = 300;
+    private long _at = -1; private int _map = -1; private double _x, _y;
+    private bool _fighting; private long _foughtMs;
+    private readonly HashSet<int> _types = new();
+
+    /// <summary>Per tick.</summary>
+    public void Tick(AgentContext ctx, long now)
+    {
+        if (_at >= 0 && now - _at < SampleMs) return;
+        var w = ctx.World; var (x, y) = w.Self.Pos;
+        var dt = _at < 0 ? 0 : Math.Min(1000, now - _at);
+        var moved = _map == w.Map.MapId && _at >= 0 ? Math.Min(1000, Math.Sqrt((x - _x) * (x - _x) + (y - _y) * (y - _y))) : 0;
+        _at = now; _map = w.Map.MapId; _x = x; _y = y;
+        var trip = ctx.Actions.Pending(ActionKind.Travel).Value > 0 || ctx.Actions.Pending(ActionKind.Gate).Value > 0;
+        if (!trip || w.Self.Dead) { EndFight(ctx); return; }
+        if (moved > 0)
+        {
+            _types.Clear();
+            foreach (var a in ctx.Atlas.SpawnsOn(w.Map.MapId))
+            {
+                var r = Math.Max(a.HalfW, a.HalfH) + AreaMargin;
+                if ((a.X - x) * (a.X - x) + (a.Y - y) * (a.Y - y) <= r * r && _types.Add(a.MobId)) w.Economy.TripWalked(a.MobId, moved);
+            }
+        }
+        // standing to fight (riding on past a mob costs the trip nothing)
+        if (dt > 0 && w.Self.InCombat(now) && !(w.Self.Mounted && ctx.Move.Moving))
+        {
+            _types.Clear();
+            for (var i = 0; i < w.Entities.Count; i++)
+            {
+                var sl = w.Entities.LiveSlot(i); var at = w.Entities.HitUsAt[sl];
+                if (at >= 0 && now - at < WorldState.CombatWindowMs && w.Entities.Mob[sl] >= 0) _types.Add(w.Entities.Mob[sl]);
+            }
+            if (_types.Count > 0)
+            {
+                var share = dt / _types.Count;
+                foreach (var t in _types) w.Economy.TripFought(t, share);
+                _fighting = true; _foughtMs += dt;
+                return;
+            }
+        }
+        EndFight(ctx);
+    }
+
+    private void EndFight(AgentContext ctx)
+    {
+        if (!_fighting) return;
+        _fighting = false;
+        if (ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Info))
+            ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"trip: lost {_foughtMs / 1000.0:0.0} s to a fight on {ctx.World.Map.MapName} - the route search prices the spawn areas of who fought us by it");
+        _foughtMs = 0;
+    }
+}
+
 /// <summary>Detect radius: when a mob that never touched us starts running at us, the distance is a lower bound of its
 /// detect radius.</summary>
 public sealed class AggroLearner : ILearner
