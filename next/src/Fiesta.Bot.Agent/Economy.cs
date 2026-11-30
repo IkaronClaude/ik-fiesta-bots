@@ -129,7 +129,13 @@ public sealed class Economy
     internal void StoneUsed() { if (_fightMob >= 0) { var c = _mobs.GetValueOrDefault(_fightMob); c.Stones++; _mobs[_fightMob] = c; } }
     internal void KillExp(int mobId, long exp) { if (mobId >= 0) { var c = _mobs.GetValueOrDefault(mobId); c.Exp += exp; _mobs[mobId] = c; } }
     internal void OtherExp(long exp) { _questExp += exp; }
-    internal void DiedTo(int mobId) { if (mobId >= 0) { var c = _mobs.GetValueOrDefault(mobId); c.Deaths++; _mobs[mobId] = c; } }
+    internal void DiedTo(int mobId) { if (mobId >= 0 && _deathTypes.Add(mobId)) { var c = _mobs.GetValueOrDefault(mobId); c.Deaths++; _mobs[mobId] = c; } }
+    // the mob types the current death was counted against (each once)
+    private readonly HashSet<int> _deathTypes = new();
+    /// <summary>A new death: the types it counts against start empty.</summary>
+    internal void DeathBegins() => _deathTypes.Clear();
+    /// <summary>The death also counts against a type that did not hit us (the target we died hunting), once.</summary>
+    public bool CreditDeath(int mobId) { if (mobId < 0 || _deathTypes.Contains(mobId)) return false; DiedTo(mobId); return true; }
 
     /// <summary>Per-hour rates over the last <paramref name="minutes"/> minutes (or since the first sample when younger):
     /// exp, money earned minus spent, deaths, money spent on stones.</summary>

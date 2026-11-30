@@ -1315,6 +1315,7 @@ public sealed class WorldState
             case InboundKind.DeadMenu:
                 Self.Dead = true; Self.Deaths++; Self.Hp = 0;
                 Economy.Death(now);
+                Economy.DeathBegins();
                 {   // the death counts against every mob type that hit us in the fight (within the combat window), once each - not
                     // only the last hitter: a boss fought with its adds died to an add's last swing and the boss type never
                     // learned it kills us alone (operator: the bot figures party content out itself)
