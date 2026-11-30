@@ -170,6 +170,10 @@ public static class Burst
             var sl = i < n ? s[i] : targetSlot;
             if (i < n && sl == targetSlot) continue;
             if (sl < 0) continue;
+            // a gather object (herb, flower, mushroom, wood: the client's gather MobInfo types) never attacks: counted as an
+            // unmeasured joiner it took the strongest attacker's dps, and nearly every fight in a field read 'it kills us
+            // first' - 'dps from [HERB6 joins ?, FLOWER1 joins ?, ...]' - and the mounted flee fired (NextA 11:10-11:12)
+            if (i < n && ctx.Data.Mob(w.Entities.MobId(sl)) is { } gm && GameRules.GatherTypes.Contains(gm.Type)) continue;
             // on us: the target, anything that has us as its target, or hit us within its last few intervals
             var iv = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.AttackInterval);
             var recent = iv.Samples > 0 ? 3 * iv.Value : 0;
