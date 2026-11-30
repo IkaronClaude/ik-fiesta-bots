@@ -133,7 +133,35 @@ public class UnmeasuredAttackerPriorTests
     }
 
     [Fact]
-    public void An_unmeasured_mob_takes_the_strongest_measured_type_of_its_level()
+    public void An_unmeasured_mob_takes_the_mean_of_its_band_not_the_strongest()
+    {
+        var data = Client();
+        if (data is null) return;
+        // three measured types of one level and grade: 25, 25 and 125 dps (hit 50 / 100 / 250 every 2 s)
+        var picks = new List<Fiesta.Bot.Services.MobInfoRow>();
+        Fiesta.Bot.Services.MobInfoRow? probe = null;
+        for (var id = 1; id < 5000 && (picks.Count < 3 || probe is null); id++)
+        {
+            if (data.Mob(id) is not { IsNpc: false, MaxHp: > 0 } m || m.Level != 33 || m.GradeType != 0) continue;
+            if (picks.Count < 3) picks.Add(m); else probe = m;
+        }
+        Assert.Equal(3, picks.Count);
+        Assert.NotNull(probe);
+        using var t = new TestBot(data);
+        t.Tick();
+        var hits = new[] { 50.0, 50.0, 250.0 };
+        for (var k = 0; k < 3; k++)
+            for (var i = 0; i < 5; i++) { t.Ctx.Knowledge.Sample(picks[k].Id, MobFact.HitAvg, hits[k]); t.Ctx.Knowledge.Sample(picks[k].Id, MobFact.AttackInterval, 2000); }
+        var (prior, var) = Fiesta.Bot.Api.Burst.LevelPrior(t.Ctx, probe!.Level, probe.GradeType);
+        Assert.InRange(prior, 58, 59);             // (25 + 25 + 125) / 3, not 125
+        Assert.True(var > 0, "the spread between the types is the prior's uncertainty");
+        // a grade with nothing measured falls back to the whole band
+        var (other, _) = Fiesta.Bot.Api.Burst.LevelPrior(t.Ctx, probe.Level, 99);
+        Assert.InRange(other, 58, 59);
+    }
+
+    [Fact]
+    public void An_unmeasured_mob_takes_its_measured_band()
     {
         var data = Client();
         if (data is null) return;
