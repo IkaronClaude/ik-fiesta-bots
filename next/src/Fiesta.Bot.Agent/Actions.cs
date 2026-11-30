@@ -871,18 +871,26 @@ public static class QuestScripts
             }
             return false;
         }
-        var lastSay = -1;
+        // a branch that only comes back to the menu being answered does not reach anything: the menu's own label counts as
+        // seen. Quest 430's hand-in menu (page 20206) loops its answers 1, 2, 4 and 5 back to it and finishes on 3; answer 1
+        // 'reached' DONE through the menu itself, and NextA answered 1 to pages 20206 / 20207 dozens of times a second
+        // for 30 s, four times over (Eld 19:50:44; quest 430 given up for 270 min)
+        var lastSay = -1; string? curLabel = null, sayLabel = null;
         for (var i = 0; i < lines.Count; i++)
         {
+            if (lines[i].StartsWith(':')) { curLabel = lines[i][1..].Trim(); continue; }
+            if (lines[i].StartsWith('[')) { curLabel = null; continue; }   // a new script section
             var p = lines[i].Split(' ', StringSplitOptions.RemoveEmptyEntries);
-            if (p.Length >= 2 && p[0].Equals("SAY", StringComparison.OrdinalIgnoreCase) && int.TryParse(p[1], out var say)) { lastSay = say; continue; }
+            if (p.Length >= 2 && p[0].Equals("SAY", StringComparison.OrdinalIgnoreCase) && int.TryParse(p[1], out var say)) { lastSay = say; sayLabel = curLabel; continue; }
             var f = ParseIf(lines[i]);
             if (!f.If || lastSay < 0) continue;
             for (var j = i; j < lines.Count; j++)
             {
                 var g = ParseIf(lines[j]);
                 if (!g.If) break;
-                if (Reaches(g.Lbl, new HashSet<string>(StringComparer.OrdinalIgnoreCase))) { map[lastSay] = g.Val; break; }
+                var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                if (sayLabel is not null) seen.Add(sayLabel);
+                if (Reaches(g.Lbl, seen)) { map[lastSay] = g.Val; break; }
             }
             lastSay = -1;
         }
