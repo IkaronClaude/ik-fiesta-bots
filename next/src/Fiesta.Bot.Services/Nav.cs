@@ -492,8 +492,34 @@ public static class PathSearch
                 }
             }
             if (first is not { } fc) break;
+            // the circles touching it, and theirs (a swarm): a bend beside the first circle alone lands in the next one,
+            // so the swarm's own edge on either side is tried too (operator: the route ran straight through a swarm with a
+            // clean, mob-free path right next to it)
+            var cluster = Cluster(act, fc);
             PathResult? pick = null; double pickCost = bestCost; (double, double) pickVia = default;
             foreach (var side in (ReadOnlySpan<int>)[1, -1])
+            {
+                if (cluster.Count > 1 && searches < AvoidSearches)
+                {
+                    double nx = -ldy * side, ny = ldx * side, ext = 0, along = 0;
+                    foreach (var c in cluster)
+                    {
+                        ext = Math.Max(ext, (c.X - fc.X) * nx + (c.Y - fc.Y) * ny + c.R);
+                        along += (c.X - fc.X) * ldx + (c.Y - fc.Y) * ldy;
+                    }
+                    along /= cluster.Count;
+                    double vx = fc.X + ldx * along + nx * (ext + ClusterMargin), vy = fc.Y + ldy * along + ny * (ext + ClusterMargin);
+                    if (vx >= 0 && vy >= 0)
+                    {
+                        var chain = Chain(mesh, fx, fy, tx, ty, extraBlocked, vias, (vx, vy), limit, ref searches);
+                        if (chain is not null)
+                        {
+                            var cost = Cost(chain.Waypoints);
+                            if (cost < pickCost || (cost == pickCost && pick is not null && chain.Length < pick.Length))
+                            { pick = chain; pickCost = cost; pickVia = (vx, vy); }
+                        }
+                    }
+                }
                 foreach (var m in (ReadOnlySpan<double>)[1.2, 1.6])
                 {
                     if (searches >= AvoidSearches) break;
@@ -505,11 +531,30 @@ public static class PathSearch
                     if (cost < pickCost || (cost == pickCost && pick is not null && chain.Length < pick.Length))
                     { pick = chain; pickCost = cost; pickVia = (vx, vy); }
                 }
+            }
             if (pick is null) break;
             vias.Add(pickVia); best = pick; bestCost = pickCost;
         }
         if (vias.Count == 0) return plain;
         return best with { Note = $"bent round mob sight ({vias.Count} bend(s)): weight {Cost(plain.Waypoints):0.#} -> {bestCost:0.#}, {plain.Length:0} -> {best.Length:0} u" };
+    }
+
+    /// <summary>How far outside a swarm's edge its bend goes (bot behaviour).</summary>
+    public const double ClusterMargin = 100;
+
+    // the circles connected to c by overlap (a swarm), c included
+    private static List<PathAvoid> Cluster(List<PathAvoid> all, PathAvoid c)
+    {
+        var res = new List<PathAvoid> { c };
+        var used = new bool[all.Count];
+        for (var k = 0; k < res.Count; k++)
+            for (var i = 0; i < all.Count; i++)
+                if (!used[i] && Hyp(all[i].X - res[k].X, all[i].Y - res[k].Y) < all[i].R + res[k].R)
+                {
+                    used[i] = true;
+                    if (!res.Contains(all[i])) res.Add(all[i]);
+                }
+        return res;
     }
 
     // start -> each via -> the new via -> goal, every piece a complete path; null when one is not or it runs too long

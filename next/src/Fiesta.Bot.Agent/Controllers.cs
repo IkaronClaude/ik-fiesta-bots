@@ -46,6 +46,20 @@ public sealed class MoveController
     private bool _jobOk;
     private int _fails;
     private bool _waitMesh;
+    // re-planning a walk under way: the mobs the plan knew (handles), when the path ahead was last checked / re-planned
+    private readonly HashSet<int> _planSeen = new();
+    private long _replanCheckAt, _replanAt = long.MinValue / 2;
+    private bool _replanning;
+    /// <summary>How often a walk checks the path ahead for mobs it was not planned round (bot behaviour).</summary>
+    public const int ReplanCheckMs = 500;
+    /// <summary>At most one re-plan in this long (bot behaviour).</summary>
+    public const int ReplanGapMs = 1500;
+    /// <summary>How far along the path ahead a newly seen mob counts (bot behaviour: about the view).</summary>
+    public const double ReplanLookahead = 2500;
+    /// <summary>Re-plans started (a newly seen mob's sight on the path ahead).</summary>
+    public long Replans;
+    /// <summary>A re-plan of the walk under way is out.</summary>
+    public bool Replanning => _replanning;
     private (uint X, uint Y) _lastSentFrom;
     /// <summary>How long a refused leg's tiles stay blocked in an instance (bot behaviour: scripted doors there open
     /// within a room's fight).</summary>
@@ -90,6 +104,7 @@ public sealed class MoveController
         var id = order.Action.Value > 0 ? order.Action : ctx.Actions.Begin(kind, layer, (long)order.X, (long)order.Y, timeout);
         if (id.Value < 0) return id;
         if (_action.Value > 0 && _action != id) ctx.Actions.Resolve(_action, ActionState.Cancelled, 0);
+        DropReplan(ctx);
         _action = id; _order = order; _fails = 0;
         _path.Clear(); _leg = -1;
         if (d <= order.ArriveWithin) { Arrive(ctx); return id; }
@@ -121,6 +136,7 @@ public sealed class MoveController
         }
         ctx.Overlay.OnMap(ctx.World.Map.MapName);   // the blocks learned on this map (kept across visits)
         var (sx, sy) = ctx.World.Self.Pos;
+        if (!_replanning) RememberSeen(ctx);
         // the walk bends round the sight of mobs that would pick us (snapshot now; the job reads only the snapshot)
         _ticket = ctx.Nav.RequestPath(ctx.BotIndex, ctx.World.Map.MapName, ctx.Overlay.Count > 0 ? ctx.Overlay.SnapshotBlocked(ctx.Now) : null,
             (uint)sx, (uint)sy, (uint)o.X, (uint)o.Y, (_, ok) => { _jobOk = ok; _jobDone = true; ctx.PostJobDone(_ticket, ok); },
@@ -132,6 +148,7 @@ public sealed class MoveController
     public void Stop(AgentContext ctx, bool resolveCancelled = true)
     {
         var was = Moving;
+        DropReplan(ctx);
         if (_action.Value > 0 && resolveCancelled) ctx.Actions.Resolve(_action, ActionState.Cancelled, 0);
         _action = ActionId.None; _order = null; _path.Clear(); _leg = -1;
         if (was)
@@ -154,6 +171,8 @@ public sealed class MoveController
             ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move {_action.Value} ended from outside ({ctx.Actions.Get(_action).State}): stopping");
             Stop(ctx, resolveCancelled: false);
         }
+        // a re-plan of the walk under way came back: walk it from here
+        if (_replanning && _jobDone && Moving) AdoptReplan(ctx);
         // believed position along the current leg
         if (Moving)
         {
@@ -178,6 +197,7 @@ public sealed class MoveController
                 NextLeg(ctx);
             }
             else self.Pos = (_legFx + (_legTx - _legFx) / d * t, _legFy + (_legTy - _legFy) / d * t);
+            CheckAhead(ctx);
             return;
         }
         if (_order is null) return;
@@ -203,6 +223,86 @@ public sealed class MoveController
             if (ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Debug))
                 ctx.Log.Log(LogCategory.Nav, LogLevel.Debug, $"path to ({_order.Value.X:0},{_order.Value.Y:0}): {_path.Count} waypoints, {r.Length:0} u{(r.Partial ? " (partial: goal not reachable, walking to the nearest point)" : "")}");
         }
+        _leg = 0;
+        StartLeg(ctx);
+    }
+
+    // every mob in view now: what a plan made now knows about
+    private void RememberSeen(AgentContext ctx)
+    {
+        _planSeen.Clear();
+        var w = ctx.World; var s = ctx.Scratch(1024); var (x, y) = w.Self.Pos;
+        var n = w.Grid.Query(x, y, 100_000, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
+        for (var i = 0; i < n; i++) _planSeen.Add(w.Entities.HandleOf(s[i]));
+    }
+
+    // A path is planned round the mobs in view when the walk starts; a long walk meets mobs that were out of view then,
+    // and ran straight through them (operator: 'the travel pathfinding fully ignores a swarm of mobs in the middle of the
+    // path, we still run straight through even though there's a clean, mob-free path right next to it'). Every
+    // ReplanCheckMs: a mob seen since, whose avoid circle crosses the path within ReplanLookahead ahead, re-plans the walk
+    // from here (the old path is walked until the new one is in).
+    private void CheckAhead(AgentContext ctx)
+    {
+        if (_replanning || _order is not { UsePath: true } o || ctx.Now - _replanCheckAt < ReplanCheckMs || ctx.Now - _replanAt < ReplanGapMs) return;
+        _replanCheckAt = ctx.Now;
+        var w = ctx.World; var s = ctx.Scratch(1024); var (px, py) = w.Self.Pos;
+        var n = w.Grid.Query(px, py, ReplanLookahead + MobSight.AvoidMargin, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
+        for (var i = 0; i < n; i++)
+        {
+            var h = w.Entities.HandleOf(s[i]);
+            if (!_planSeen.Add(h)) continue;   // known to the plan, or checked already
+            if (MobSight.AvoidCircle(ctx, s[i]) is not { } c) continue;
+            // the path still ahead, up to the lookahead
+            double ax = px, ay = py, walked = 0;
+            for (var k = _leg; k < _path.Count && walked < ReplanLookahead; k++)
+            {
+                double bx = _path[k].X, by = _path[k].Y;
+                // (a circle holding the goal is not walked round: we must go there)
+                if (MoveController.Dist(c.X, c.Y, o.X, o.Y) > c.R && SegDist(c.X, c.Y, ax, ay, bx, by) < c.R)
+                {
+                    _replanning = true; _replanAt = ctx.Now; Replans++;
+                    ctx.Log.Log(LogCategory.Nav, LogLevel.Info,
+                        $"move: {ctx.Data.Mob(w.Entities.MobId(s[i]))?.Name ?? "?"} ({h}) came into view with its sight on the path ~{walked:0} u ahead - re-planning the walk round it");
+                    Plan(ctx);
+                    if (_ticket.Value < 0) _replanning = false;
+                    return;
+                }
+                walked += MoveController.Dist(ax, ay, bx, by); ax = bx; ay = by;
+            }
+        }
+    }
+
+    private static double SegDist(double px, double py, double ax, double ay, double bx, double by)
+    {
+        double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        var t = l2 <= 0 ? 0 : Math.Clamp(((px - ax) * dx + (py - ay) * dy) / l2, 0, 1);
+        return Dist(px, py, ax + t * dx, ay + t * dy);
+    }
+
+    // a re-plan still out when the walk ends or is replaced: its result is not wanted
+    private void DropReplan(AgentContext ctx)
+    {
+        if (!_replanning) return;
+        _replanning = false;
+        if (_ticket.Value >= 0) ctx.Jobs.Forget(_ticket);
+        _ticket = JobTicket.None;
+    }
+
+    private void AdoptReplan(AgentContext ctx)
+    {
+        _replanning = false;
+        var r = _ticket.Value >= 0 ? ctx.Nav.Result(_ticket) : null;
+        if (_ticket.Value >= 0) ctx.Jobs.Forget(_ticket);
+        _ticket = JobTicket.None;
+        if (r is null || r.Status != PathStatus.Ready || !_jobOk || r.Partial)
+        {
+            ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: the re-plan came back {(r is null ? "empty" : r.Partial ? "partial" : r.Status.ToString())} - keeping the walk");
+            return;   // keep the old path
+        }
+        _path.Clear();
+        foreach (var p in r.Waypoints) _path.Add(p);
+        ctx.Actions.ExtendDeadline(_action, ctx.Now + WalkTimeoutMs(r.Length, ctx.World.Self.RunSpeed));
+        ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: re-planned to ({_order?.X:0},{_order?.Y:0}): {r.Note ?? "no mob sight to bend round now"}, {r.Length:0} u");
         _leg = 0;
         StartLeg(ctx);
     }
@@ -276,6 +376,7 @@ public sealed class MoveController
 
     private void Arrive(AgentContext ctx)
     {
+        DropReplan(ctx);
         var id = _action;
         _leg = -1; _path.Clear(); _order = null; _action = ActionId.None;
         ctx.World.Self.ServerPos = ((uint)ctx.World.Self.Pos.X, (uint)ctx.World.Self.Pos.Y);
@@ -285,6 +386,7 @@ public sealed class MoveController
 
     private void Fail(AgentContext ctx, LocalRefusal why, string text)
     {
+        DropReplan(ctx);
         var id = _action;
         _leg = -1; _path.Clear(); _order = null; _action = ActionId.None;
         ctx.Actions.Resolve(id, ActionState.Failed, (ushort)why);
@@ -886,6 +988,21 @@ public static class MobSight
     /// <summary>The sight circles a walk from (fx,fy) to (tx,ty) should stay out of: live mobs that would notice us and
     /// are not on us already (those we run from or fight), weighted 1 plus the levels they have over us - waking a
     /// stronger mob costs more. Null when there are none or the walk is short.</summary>
+    /// <summary>The circle a walk should stay out of for one mob (null: it is on us already, or would not notice us): its
+    /// sight circle, weighted 1 plus the levels it has over us. Faster than the mob (mounted), it may see us but cannot
+    /// catch us unless we pass inside the circle of points it reaches before we do from the moment it sees us (the
+    /// Apollonius circle of speed ratio k from its sight edge, radius ~ k r / (1 - k^2)), plus its reach - so a rider
+    /// threads between mobs a walker must go round.</summary>
+    public static PathAvoid? AvoidCircle(AgentContext ctx, int sl)
+    {
+        var w = ctx.World;
+        if ((w.KindOf(sl, ctx.Now) & EntityKind.Aggro) != 0 || !Notices(ctx, sl)) return null;
+        var (cx, cy, r) = Circle(ctx, sl, anyFacing: true);
+        var catchR = CatchRadius(ctx, sl, r);
+        if (catchR < r) r = catchR;
+        return new PathAvoid(cx, cy, r, 1 + Math.Max(0, w.Entities.Level(sl) - w.Self.Level));
+    }
+
     public static List<PathAvoid>? ForWalk(AgentContext ctx, double fx, double fy, double tx, double ty)
     {
         var len = MoveController.Dist(fx, fy, tx, ty);
@@ -896,16 +1013,9 @@ public static class MobSight
         List<PathAvoid>? list = null;
         for (var i = 0; i < n; i++)
         {
-            var sl = s[i];
-            if ((w.KindOf(sl, ctx.Now) & EntityKind.Aggro) != 0 || !Notices(ctx, sl)) continue;
-            var (cx, cy, r) = Circle(ctx, sl, anyFacing: true);
-            // faster than the mob (mounted): it may see us, it cannot catch us unless we pass inside the circle of points
-            // it reaches before we do from the moment it sees us (the Apollonius circle of speed ratio k from its sight
-            // edge, radius ~ k r / (1 - k^2)), plus its reach - so a rider threads between mobs a walker must go round
-            var catchR = CatchRadius(ctx, sl, r);
-            if (catchR < r) r = catchR;
-            if (SegDist(cx, cy, fx, fy, tx, ty) > r + AvoidMargin) continue;
-            (list ??= new()).Add(new PathAvoid(cx, cy, r, 1 + Math.Max(0, w.Entities.Level(sl) - w.Self.Level)));
+            if (AvoidCircle(ctx, s[i]) is not { } c) continue;
+            if (SegDist(c.X, c.Y, fx, fy, tx, ty) > c.R + AvoidMargin) continue;
+            (list ??= new()).Add(c);
         }
         if (list is { Count: > AvoidMax })
         {

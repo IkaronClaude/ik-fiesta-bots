@@ -1,0 +1,52 @@
+using Fiesta.Bot.Agent;
+using Fiesta.Bot.Protocol;
+using Fiesta.Bot.Services;
+using Xunit;
+
+namespace Fiesta.Bot.Next.Tests;
+
+/// <summary>A walk under way is re-planned round a mob that came into view with its sight on the path ahead (operator:
+/// the travel ran straight through a swarm with a clean path right next to it - the plan only knew the mobs in view
+/// when the walk began).</summary>
+public class ReplanTests
+{
+    [Fact]
+    public void A_mob_seen_on_the_path_ahead_bends_the_walk_round_it()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Ctx.Log.SetLevel(Fiesta.Bot.Services.Logging.LogCategory.Nav, Fiesta.Bot.Services.Logging.LogLevel.Debug, null);
+        t.Tick(30);
+        var (sx, sy) = t.Ctx.World.Self.Pos;
+        t.Ctx.Move.Order(new MoveOrder(sx + 6000, sy, true, 10, ActionId.None), t.Ctx, 1);
+        t.TickUntil(() => t.Ctx.Move.Moving);
+        Assert.Equal(0, t.Ctx.Move.Replans);
+        // a mob comes into view 2000 u ahead, right on the line
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)(sx + 2000), y: (uint)sy);
+        t.TickUntil(() => t.Ctx.Move.Replans > 0, 60);
+        Assert.Equal(1, t.Ctx.Move.Replans);
+        // the walk now passes outside its sight circle
+        t.TickUntil(() => !t.Ctx.Move.Replanning, 400);
+        var c = MobSight.AvoidCircle(t.Ctx, t.Ctx.World.Entities.SlotOf(2000));
+        Assert.NotNull(c);
+        var (cx, cy, cr) = (c!.Value.X, c.Value.Y, c.Value.R);
+        double best = double.MaxValue; var (ax, ay) = t.Ctx.World.Self.Pos;
+        var path = t.Ctx.Move.Path; var pts = new List<string>();
+        for (var k = Math.Max(0, t.Ctx.Move.Leg); k < path.Count; k++)
+        {
+            var (bx, by) = path[k];
+            pts.Add($"({bx},{by})");
+            double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+            var u = l2 <= 0 ? 0 : Math.Clamp(((cx - ax) * dx + (cy - ay) * dy) / l2, 0, 1);
+            best = Math.Min(best, Math.Sqrt(Math.Pow(cx - (ax + u * dx), 2) + Math.Pow(cy - (ay + u * dy), 2)));
+            ax = bx; ay = by;
+        }
+        var buf = new Fiesta.Bot.Services.Logging.LogEntry[256];
+        var n = t.Ctx.Log.Ring.Read(Fiesta.Bot.Services.Logging.LogLevel.Trace, Fiesta.Bot.Services.Logging.LogCategory.Nav, 0, long.MaxValue, buf);
+        var nav = string.Join(" / ", buf.Take(n).Select(e => Fiesta.Bot.Services.Logging.LogRenderer.Render(e)));
+        Assert.True(best >= cr, $"the re-planned walk passes {best:0} u from a circle of {cr:0} at ({cx:0},{cy:0}); from ({t.Ctx.World.Self.Pos.X:0},{t.Ctx.World.Self.Pos.Y:0}) via {string.Join(" ", pts)}; nav log: {nav}");
+        // the same mob does not re-plan again
+        t.Tick(60);
+        Assert.Equal(1, t.Ctx.Move.Replans);
+    }
+}
