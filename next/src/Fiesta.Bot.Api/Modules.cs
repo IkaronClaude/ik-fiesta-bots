@@ -731,11 +731,22 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
         var slot = Mounts.FindMount(Ctx);
         if (slot < 0) return Id(Ctx.Actions.Refuse(ActionKind.Mount, CallingLayer, LocalRefusal.InvalidTarget));
         if (Ctx.Actions.Preempted(CallingLayer, Resource.Movement)) return Id(Ctx.Actions.Refuse(ActionKind.Mount, CallingLayer, LocalRefusal.Preempted));
+        // the mount's cooldown since we got off (MoverMain CoolTime, 3-10 s): inside it the game refuses the summon 0x10C2,
+        // and a 3 s retry asked six times in a row (L1Sentinel, L1Joker 19:3x)
+        if (MountCoolLeftMs(slot) > 0) return Id(Ctx.Actions.Refuse(ActionKind.Mount, CallingLayer, LocalRefusal.NotReady));
         // the summon is a cast: stand still first (a walking leg cancels it); the trip re-plans and its legs wait for the
         // mount (MoveController.StartLeg)
         if (Ctx.Move.Moving) Ctx.Move.Stop(Ctx);
         return One(ActionKind.Mount, slot, 0, IntentEncoder.UseItem((byte)slot, 9, -1));
     }
+    private long MountCoolLeftMs(int slot)
+    {
+        var at = Ctx.World.Self.DismountedAt;
+        if (at < 0 || (Ctx.Data as ClientData)?.Mount(Ctx.World.Bag.At(slot).ItemId) is not { CoolMs: > 0 } m) return 0;
+        return Math.Max(0, m.CoolMs - (Ctx.Now - at));
+    }
+    /// <summary>Milliseconds until our mount can be summoned again (its cooldown since we got off), 0 ready, -1 no mount.</summary>
+    [LuaFn] public double MountReadyMs() { var slot = Mounts.FindMount(Ctx); return slot < 0 ? -1 : MountCoolLeftMs(slot); }
     /// <summary>Dismount (procedure).</summary>
     [LuaFn] public int Dismount() => Id(Ctx.Procedures.Start(new DismountProcedure(), ActionKind.Dismount, CallingLayer, Ctx));
     /// <summary>Use the item in a bag slot.</summary>

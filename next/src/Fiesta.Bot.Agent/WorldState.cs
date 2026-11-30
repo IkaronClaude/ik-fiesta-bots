@@ -62,6 +62,9 @@ public sealed class SelfState
     public double WalkSpeed { get; internal set; } = 33;
     /// <summary>Mounted.</summary>
     public bool Mounted { get; internal set; }
+    /// <summary>When we last got off a mount (monotonic ms, -1 never): the mount's cooldown (MoverMain CoolTime) runs from
+    /// here, and a summon inside it is refused 0x10C2.</summary>
+    public long DismountedAt { get; internal set; } = -1;
     /// <summary>Our mount's handle while riding (RIDE_ON), -1 on foot.</summary>
     public int MountHandle { get; internal set; } = -1;
     /// <summary>Our mount's hunger as the game last sent it (MOVER_HUNGRY), -1 never.</summary>
@@ -1358,6 +1361,7 @@ public sealed class WorldState
                 ev.Raise(EventKind.Died, e.A);
                 break;
             case InboundKind.Mount:
+                if (Self.Mounted && e.A != 1) Self.DismountedAt = now;
                 Self.Mounted = e.A == 1;
                 Self.MountHandle = e.A == 1 ? e.Handle : -1;
                 Bump(WorldComponent.Self);
