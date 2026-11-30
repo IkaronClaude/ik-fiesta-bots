@@ -66,4 +66,34 @@ public class ReplanTests
         Assert.True(Math.Sqrt((x - px) * (x - px) + (y - py) * (y - py)) > 500, "the step is from us, its full length");
         Assert.True(x < px, $"the step ({x:0},{y:0}) leads toward the mob at ({px + 200:0},{py:0})");
     }
+
+    /// <summary>A 0x0FCD long after a spawn, later than casts at spawned mobs have been taken, is not the spawn guard: a
+    /// 163 s 'guard' learned that way kept L1Mage's spells off every fresh MaraSailor for 20 s at a time.</summary>
+    [Fact]
+    public void A_refusal_later_than_casts_were_taken_is_no_spawn_guard()
+    {
+        using var t = new TestBot();
+        t.Tick(30);
+        const long spawning = (long)EntityKind.Mob | EntityDecoder.KSpawning;
+        // taken 100 ms after a spawn
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: spawning, b: 1, x: 5080, y: 5000);
+        t.Tick();
+        t.Clock.NowMs += 100;
+        t.Ctx.Combat.Cast(0, 2000, 1, t.Ctx);
+        t.Ev(InboundKind.SkillCastStart, a: 0, h2: 2000, b: 1);
+        t.Tick();
+        // refused 30 s after another one's spawn: not learned
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: spawning, b: 1, x: 5080, y: 5010);
+        t.Tick();
+        t.Clock.NowMs += 30000; t.Tick();
+        t.Ctx.Combat.Cast(0, 2001, 1, t.Ctx);
+        t.Tick();
+        t.Ev(InboundKind.CastFail, a: 0x0FCD);
+        t.Tick();
+        t.Ev(InboundKind.EntityAppeared, h: 2002, a: spawning, b: 1, x: 5080, y: 5020);
+        t.Tick();
+        Assert.Equal(0, GameRules.SpawnGuardLeftMs(t.Ctx, t.Ctx.World.Entities.SlotOf(2002)));
+        Assert.Equal(CanUseReason.Ok, GameRules.CanUse(t.Ctx, 0, 2002));
+    }
 }
+

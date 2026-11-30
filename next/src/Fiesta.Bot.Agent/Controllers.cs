@@ -805,6 +805,10 @@ public sealed class CombatController
         if (s < 0 || ctx.World.Entities.SpawnedAt(s) < 0) return false;
         var age = ctx.Now - ctx.World.Entities.SpawnedAt(s);
         var mob = ctx.World.Entities.MobId(s);
+        // a refusal later than casts at this type (else at any) were already taken is no spawn guard: 0x0FCD has other
+        // causes too. One at 163 s made the pooled guard 163 s against a 'taken from 87 ms', and L1Mage stood beside a
+        // MaraSailor holding every spell for 20 s at a time, 28 times (RouCos03 20:09-20:11)
+        if (refused && GameRules.TakenBound(ctx, mob) is var tb and >= 0 && age >= tb) return false;
         var f = refused ? MobFact.SpawnRefused : MobFact.SpawnTaken;
         if (refused) { ctx.Knowledge.ObserveAtLeast(mob, f, age); ctx.Knowledge.ObserveAtLeast(-1, f, age); }
         else { ctx.Knowledge.ObserveAtMost(mob, f, age); ctx.Knowledge.ObserveAtMost(-1, f, age); }
@@ -1223,10 +1227,21 @@ public static class GameRules
     {
         var at = ctx.World.Entities.SpawnedAt(slot);
         if (at < 0) return 0;
-        var g = ctx.Knowledge.Mob(ctx.World.Entities.MobId(slot), MobFact.SpawnRefused);
+        var mob = ctx.World.Entities.MobId(slot);
+        var g = ctx.Knowledge.Mob(mob, MobFact.SpawnRefused);
         if (g.Samples == 0) g = ctx.Knowledge.Mob(-1, MobFact.SpawnRefused);
         if (g.Samples == 0 || g.Value <= 0) return 0;
+        // refused at least as late as casts were taken: the evidence contradicts itself, no guard to wait out
+        if (TakenBound(ctx, mob) is var tb and >= 0 && g.Value >= tb) return 0;
         return Math.Max(0, (long)Math.Ceiling(g.Value) - (ctx.Now - at));
+    }
+
+    // the earliest age after a spawn a cast at this mob type (else at any) was taken; -1 never seen
+    internal static double TakenBound(AgentContext ctx, int mob)
+    {
+        var t = ctx.Knowledge.Mob(mob, MobFact.SpawnTaken);
+        if (t.Samples == 0) t = ctx.Knowledge.Mob(-1, MobFact.SpawnTaken);
+        return t.Samples > 0 && t.Value > 0 ? t.Value : -1;
     }
 
     /// <summary>Ms until our casts are taken after our map entry (0 = now): observed, casts right after a map entry are
