@@ -555,6 +555,23 @@ public class ActionTests
     }
 
     [Fact]
+    public void A_lower_layers_gate_hop_does_not_cancel_a_pending_mount()
+    {
+        // the quest layer's hop never takes the legs from the ride layer's summon (NextA never mounted 21:23 - 08:35)
+        using var t = new TestBot();
+        t.Tick(30);
+        var mount = t.Ctx.Actions.Issue(ActionKind.Mount, 2, 0, 0, [IntentEncoder.UseItem(0, 9, 0)]);   // the ride layer
+        Assert.True(mount.Value > 0);
+        t.Sent.Clear();
+        t.Ev(InboundKind.EntityAppeared, h: 3000, a: (long)(EntityKind.Gate | EntityKind.Npc), b: 1, x: 6000, y: 5000, text: "Other");
+        t.Tick();
+        t.Ctx.Procedures.Start(new GateHopProcedure(3000, "Other"), ActionKind.Gate, 6, t.Ctx, 30000);   // the quest layer's hop
+        t.Tick(80);
+        Assert.DoesNotContain(IntentEncoder.OpMoveRun, t.Sent);
+        Assert.True(t.Ctx.Actions.Get(mount).Pending);
+    }
+
+    [Fact]
     public void A_mounted_gate_hop_rides_to_the_gate_and_gets_off_only_to_click()
     {
         // NextA fled mounted "through the gate (1051 u, 3.1 s at 335 u/s)" and the hop got off before the walk: it ran the

@@ -209,7 +209,7 @@ public sealed class MoveController
         if (mount.Value > 0 && _action.Value > 0 && ctx.Actions.Get(_action).Layer < ctx.Actions.Get(mount).Layer)
         {
             ctx.Actions.Resolve(mount, ActionState.Cancelled, (ushort)LocalRefusal.Preempted);
-            ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"move: a higher layer's move cancels the mount summon");
+            ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"move: a higher layer's move cancels the mount summon (move {ctx.Actions.Get(_action).Kind} {_action.Value} layer {ctx.Actions.Get(_action).Layer}, mount layer {ctx.Actions.Get(mount).Layer})");
         }
         else if (mount.Value > 0)
         {
