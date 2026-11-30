@@ -37,6 +37,22 @@ public class SightAvoidTests
         Assert.Equal(2300u, ex); Assert.Equal(1250u, ey);
     }
 
+    /// <summary>A swarm (overlapping sight circles across the route) is gone round as one, not circle by circle: a bend
+    /// beside its first circle lands in the next one (operator: 'we still run straight through even though there's a
+    /// clean, mob-free path right next to it').</summary>
+    [Fact]
+    public void A_swarm_across_the_route_is_walked_round_as_one()
+    {
+        var mesh = Open();
+        var swarm = new List<PathAvoid>();
+        foreach (var (x, y) in new[] { (1100, 1000), (1250, 1100), (1150, 1250), (1300, 1300), (1200, 1450), (1350, 1500), (1250, 1600), (1050, 1350) })
+            swarm.Add(new PathAvoid(x, y, 220, 1));
+        var r = PathSearch.FindAvoiding(mesh, 200, 1250, 2300, 1250, null, swarm);
+        Assert.Equal(PathStatus.Ready, r.Status);
+        foreach (var c in swarm)
+            Assert.True(Closest(r, 200, 1250, c.X, c.Y) >= c.R, $"the route enters the swarm's circle at ({c.X},{c.Y}): {r.Note}");
+    }
+
     [Fact]
     public void A_circle_holding_the_goal_or_a_detour_too_long_keeps_the_plain_path()
     {
