@@ -1613,6 +1613,8 @@ public sealed partial class KnowModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public (double V, double Lo, double Hi, int N) Leash(int mobId) => E(mobId, MobFact.ChaseDistance);
     /// <summary>Attack reach.</summary>
     [LuaFn] public (double V, double Lo, double Hi, int N) Reach(int mobId) => E(mobId, MobFact.Reach);
+    /// <summary>How far its skills reached us (lower bounds; a caster mob's spell range).</summary>
+    [LuaFn] public (double V, double Lo, double Hi, int N) SpellReach(int mobId) => E(mobId, MobFact.SpellReach);
     /// <summary>Swing interval (ms).</summary>
     [LuaFn] public (double V, double Lo, double Hi, int N) Interval(int mobId) => E(mobId, MobFact.AttackInterval);
     /// <summary>Family assist radius.</summary>
