@@ -50,6 +50,25 @@ public class ReplanTests
         Assert.Equal(1, t.Ctx.Move.Replans);
     }
 
+    /// <summary>A walk that comes within its arrival radius before its last waypoint resolves its action (the stop on the
+    /// way forgot it: NextA stood 76 s at a portal 93 u away until 'walk to the portal timed out', EldGbl02 22:36-22:37).</summary>
+    [Fact]
+    public void A_walk_ending_early_within_its_radius_resolves_its_action()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var (sx, sy) = t.Ctx.World.Self.Pos;
+        // a mob on the straight line: the path bends round it, so it has more than one waypoint
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)(sx + 1500), y: (uint)sy);
+        t.Tick();
+        var a = t.Ctx.Move.Order(new MoveOrder(sx + 3000, sy, true, 1600, ActionId.None), t.Ctx, 1);
+        t.TickUntil(() => t.Ctx.Move.Moving);
+        Assert.True(t.Ctx.Move.Path.Count >= 2, $"path {t.Ctx.Move.Path.Count} waypoint(s)");
+        t.TickUntil(() => !t.Ctx.Move.Moving && t.Ctx.Move.Current.Value <= 0, 3000);
+        Assert.Equal(ActionState.Acked, t.Ctx.Actions.Get(a).State);
+    }
+
     /// <summary>The flee steps away from what threatens us over walkable ground, from where WE stand (kiteStep placed its
     /// point at a gap from one mob and fed a flee unwalkable goals by a wall: NextA circled until a SkelKnight caught it).</summary>
     [Fact]
