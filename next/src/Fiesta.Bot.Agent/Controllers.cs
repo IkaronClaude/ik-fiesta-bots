@@ -82,7 +82,7 @@ public sealed class MoveController
     {
         var kind = order.UsePath ? ActionKind.Move : ActionKind.MoveDirect;
         var d = Dist(ctx.World.Self.Pos.X, ctx.World.Self.Pos.Y, order.X, order.Y);
-        var timeout = (int)(d / Math.Max(30, ctx.World.Self.RunSpeed) * 1000 * 2.5) + 5000;
+        var timeout = WalkTimeoutMs(d, ctx.World.Self.RunSpeed);
         // the same destination again (a state tick re-issuing its move): keep the running order and its action
         if (_order is { } cur && _action.Value > 0 && cur.UsePath == order.UsePath && Dist(cur.X, cur.Y, order.X, order.Y) < Math.Max(25, order.ArriveWithin * 0.5)
             && !ctx.Actions.Preempted(layer, Resource.Movement))
@@ -96,6 +96,10 @@ public sealed class MoveController
         Plan(ctx);
         return id;
     }
+
+    /// <summary>How long a walk of <paramref name="length"/> may take at <paramref name="speed"/> (bot behaviour: 2.5x the
+    /// walking time for stops, bends and fights on the way, plus 5 s).</summary>
+    public static int WalkTimeoutMs(double length, double speed) => (int)(length / Math.Max(30, speed) * 1000 * 2.5) + 5000;
 
     private void Plan(AgentContext ctx)
     {
@@ -191,6 +195,10 @@ public sealed class MoveController
             if (r is null || r.Status != PathStatus.Ready || !_jobOk) { Fail(ctx, LocalRefusal.NoPath, r?.FailReason ?? "path job failed"); return; }
             _path.Clear();
             foreach (var p in r.Waypoints) _path.Add(p);
+            // the deadline was set from the straight line; the path is the walk: a route bending round a cliff ran out
+            // of time 3,700 u short of EldGbl02's gate to EldCem01, the trip re-planned on the spot among lv-39 HobB and
+            // fought 14 of them (NextA 12:19:56-12:24)
+            ctx.Actions.ExtendDeadline(_action, ctx.Now + WalkTimeoutMs(r.Length, ctx.World.Self.RunSpeed));
             if (r.Note is { } note) ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"path to ({_order.Value.X:0},{_order.Value.Y:0}): {note}");
             if (ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Debug))
                 ctx.Log.Log(LogCategory.Nav, LogLevel.Debug, $"path to ({_order.Value.X:0},{_order.Value.Y:0}): {_path.Count} waypoints, {r.Length:0} u{(r.Partial ? " (partial: goal not reachable, walking to the nearest point)" : "")}");

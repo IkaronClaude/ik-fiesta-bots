@@ -155,3 +155,27 @@ public class UnmeasuredAttackerPriorTests
         Assert.True(!double.IsPositiveInfinity(ttd), "an unmeasured attacker must not read as harmless");
     }
 }
+
+/// <summary>A walk's deadline comes from its planned path, not the straight line (NextA timed out 3,700 u short of a gate
+/// whose route bends round a cliff, EldGbl02 12:19:56).</summary>
+public class WalkDeadlineTests
+{
+    [Fact]
+    public void A_deadline_is_only_ever_moved_later()
+    {
+        using var t = new TestBot();
+        var id = t.Ctx.Actions.Begin(ActionKind.Move, 1, 0, 0, 1000);
+        var d0 = t.Ctx.Actions.Get(id).Deadline;
+        t.Ctx.Actions.ExtendDeadline(id, d0 - 500);
+        Assert.Equal(d0, t.Ctx.Actions.Get(id).Deadline);
+        t.Ctx.Actions.ExtendDeadline(id, d0 + 60_000);
+        Assert.Equal(d0 + 60_000, t.Ctx.Actions.Get(id).Deadline);
+    }
+
+    [Fact]
+    public void The_walk_timeout_scales_with_the_path_length()
+    {
+        Assert.True(MoveController.WalkTimeoutMs(15000, 335) > MoveController.WalkTimeoutMs(5870, 335) * 2);
+        Assert.True(MoveController.WalkTimeoutMs(15000, 335) > 41_000 + 60_000);
+    }
+}
