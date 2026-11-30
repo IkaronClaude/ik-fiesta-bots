@@ -241,3 +241,19 @@ public class DonatedCenTests
         Assert.Equal(500, w.Economy.DonatedCen);
     }
 }
+
+public class DeathRateTests
+{
+    [Fact]
+    public void The_overall_death_rate_is_deaths_over_fight_outcomes()
+    {
+        using var t = new TestBot();
+        var e = t.Ctx.World.Economy;
+        Assert.Equal(-1, e.DeathRate());
+        e.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]>
+        {
+            [37] = [2, 2000, 0, 200, 0], [33] = [1, 1000, 0, 100, 0], [4012] = [0, 0, 0, 0, 1],
+        }), 0, 0);
+        Assert.Equal(0.25, e.DeathRate(), 9);
+    }
+}

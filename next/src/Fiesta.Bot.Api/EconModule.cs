@@ -26,6 +26,9 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     /// Once per death; false when it was counted already.</summary>
     [LuaFn] public bool DiedHunting(int mobId) => Ctx.World.Economy.CreditDeath(mobId);
 
+    /// <summary>Our death rate per fight outcome over every mob type (deaths / (kills + deaths)), -1 none yet.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)] public double DeathRate() => Ctx.World.Economy.DeathRate();
+
     /// <summary>Cen given to us in trades over the bot's life: what a production bot may spend on recipes.</summary>
     [LuaFn] public long Donated() => Ctx.World.Economy.DonatedCen;
 
