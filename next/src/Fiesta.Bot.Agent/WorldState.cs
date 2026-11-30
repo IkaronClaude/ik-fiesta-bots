@@ -595,7 +595,15 @@ public sealed class QuestLog
         var have = (int)((a.Counts >> shift) & 0xFF) + 1;
         _active[q] = (a.Status, (a.Counts & ~(0xFFL << shift)) | ((long)Math.Min(255, have) << shift));
     }
-    internal void Clear() { _active.Clear(); _done.Clear(); _available.Clear(); _activeList.Clear(); }
+    internal void Clear() { _active.Clear(); _done.Clear(); _available.Clear(); _activeList.Clear(); _talkedUndone.Clear(); }
+
+    // quests whose talk ran their in-progress script ([SCRIPT_DOING]): the talk wants something done first, with the
+    // quest's status and counters as they were then
+    private readonly Dictionary<int, (int Status, long Counts)> _talkedUndone = new();
+    /// <summary>The quest's talk ran its in-progress script: not ready while its status and counters stay as they are.</summary>
+    public void TalkedUndone(int q) { if (_active.TryGetValue(q, out var a)) _talkedUndone[q] = a; }
+    /// <summary>Has the quest's talk run its in-progress script since its status or counters last changed?</summary>
+    public bool TalkStillUndone(int q) => _talkedUndone.TryGetValue(q, out var t) && _active.TryGetValue(q, out var a) && a == t;
 }
 
 /// <summary>Party membership.</summary>
