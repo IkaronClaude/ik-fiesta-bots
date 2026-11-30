@@ -86,6 +86,30 @@ public class BurstTests
         Assert.False(p3.Commit, $"three: {p3.Why} ttk {p3.TtkS} ttd {p3.TtdS}");
     }
 
+    /// <summary>The fight is won when everything on us is dead, not the target alone: a quick target with two strong
+    /// mobs on us is a back-off, the same target with two weak ones a commit.</summary>
+    [Fact]
+    public void The_pack_left_after_the_target_decides_the_fight()
+    {
+        Burst.Plan Decide(int packHp)
+        {
+            using var t = Fight(mobHp: 35, attackers: [2000, 2001, 2002]);   // 15 + 25 = 40 >= 35: the target dies at once
+            foreach (var h in new[] { 2001, 2002 })
+            {
+                t.Ev(InboundKind.EntityHp, h: h, a: packHp, b: 500);
+                t.Ev(InboundKind.Damage, h: h, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+            }
+            t.Tick();
+            return Burst.Decide(t.Ctx, 2000, swings: false);
+        }
+        var strong = Decide(500);
+        var weak = Decide(10);
+        Assert.True(strong.TtkS < 1, $"the target alone dies at once: ttk {strong.TtkS}");
+        Assert.False(strong.Commit, $"two 500-HP mobs stay on us: {strong.Why} ttk {strong.TtkS} ttd {strong.TtdS}");
+        Assert.Equal("the rest of the pack kills us", strong.Why);
+        Assert.True(weak.Commit, $"two 10-HP mobs die with it: {weak.Why} ttk {weak.TtkS} ttd {weak.TtdS}");
+    }
+
     [Fact]
     public void Damage_reaches_hp_at_the_root_of_mean_plus_spread()
     {
