@@ -98,9 +98,38 @@ public static class Burst
         var castFree = ctx.Combat.Casting(ctx.Now) ? spacing : 0.0;   // a cast in flight holds the next one by the spacing
 
         // time to die first: it bounds the simulation
-        var (ttd, unknown) = TimeToDie(ctx, slot, attackers);
+        Span<int> pSlot = stackalloc int[MaxPack]; Span<double> pDps = stackalloc double[MaxPack], pVar = stackalloc double[MaxPack];
+        var (ttd, unknown) = TimeToDie(ctx, slot, attackers, pSlot, pDps, pVar, out var pn, out var restDps, out var restVar, out var hpEff);
 
-        double t = 0, left = mobHp, sp = w.Self.Sp; var steps = 0; var first = -1; var killedAt = double.PositiveInfinity;
+        // the fight is won when everything on us (and what joins it) is dead, not the target alone: NextA committed on a
+        // Ghost at 'ttk 10.0 s vs ttd 10.0 s' with a Fox and two Ghosts joining, killed it in 18 s on two stones and its
+        // last potion, and the three left killed it (EldGbl02 22:10:54-22:11:23). The target dies first, then the rest in
+        // the order that takes their damage off us soonest (dps per HP), and what hits us falls as each one dies
+        Span<int> order = stackalloc int[MaxPack]; Span<double> pHp = stackalloc double[MaxPack], pDead = stackalloc double[MaxPack];
+        var on = 0;
+        for (var i = 0; i < pn; i++)
+        {
+            var hpI = pSlot[i] == slot ? mobHp : Math.Max(1, w.Entities.Hp(pSlot[i]) > 0 ? w.Entities.Hp(pSlot[i]) : d.Mob(w.Entities.MobId(pSlot[i]))?.MaxHp ?? 1);
+            pHp[i] = hpI; pDead[i] = double.PositiveInfinity; order[on++] = i;
+        }
+        // target first, the rest by dps / hp (an insertion sort: a pack is a handful)
+        for (var a = 0; a < on; a++)
+            for (var b2 = a + 1; b2 < on; b2++)
+            {
+                int ia = order[a], ib = order[b2];
+                var aFirst = pSlot[ia] == slot ? 2 : pDps[ia] / pHp[ia];
+                var bFirst = pSlot[ib] == slot ? 2 : pDps[ib] / pHp[ib];
+                if (pSlot[ib] == slot || (pSlot[ia] != slot && bFirst > aFirst)) { order[a] = ib; order[b2] = ia; }
+            }
+        double Damage(double at, Span<double> dps, Span<double> var, Span<double> dead, int count)
+        {
+            double sum = restDps * at, v = restVar * at;
+            for (var i = 0; i < count; i++) { var tt = Math.Min(at, dead[i]); sum += dps[i] * tt; v += var[i] * tt; }
+            return sum + ConfidenceSd * Math.Sqrt(Math.Max(0, v));
+        }
+
+        double t = 0, left = on > 0 ? pHp[order[0]] : mobHp, sp = w.Self.Sp; var steps = 0; var first = -1; var killedAt = double.PositiveInfinity;
+        var cur = 0; var allDeadAt = double.PositiveInfinity;
         while (left > 0 && steps < MaxSteps)
         {
             // the soonest action: a skill (ready, SP, the previous cast finished) or a swing
@@ -133,13 +162,22 @@ public static class Burst
                 if (first < 0) first = ids[best];
                 sequence?.Append(' ').Append(sk.Name).Append('@').Append(t.ToString("0.0"));
             }
-            if (left <= 0) killedAt = t;
-            if (t > ttd) break;   // beyond our death: the answer is already no
+            if (left <= 0)
+            {
+                if (cur < on) pDead[order[cur]] = t;
+                if (cur == 0) killedAt = t;
+                cur++;
+                if (cur >= on) { allDeadAt = t; break; }
+                left = pHp[order[cur]];   // the next of the pack (they stand on us: no walk)
+            }
+            if (Damage(t, pDps, pVar, pDead, pn) >= hpEff) break;   // dead by now: the answer is already no
         }
-        var commit = killedAt < ttd;
+        if (on == 0 && left <= 0) allDeadAt = killedAt;
+        var commit = !double.IsPositiveInfinity(allDeadAt) && Damage(allDeadAt, pDps, pVar, pDead, pn) < hpEff;
         var why = commit ? "we kill first"
             : k == 0 && swingDmg <= 0 ? "no damage source"
-            : left > 0 && t <= ttd ? "runs out of SP / actions"
+            : !double.IsPositiveInfinity(killedAt) && on > 1 ? "the rest of the pack kills us"
+            : left > 0 && Damage(t, pDps, pVar, pDead, pn) < hpEff ? "runs out of SP / actions"
             : "it kills us first";
         return new(commit, killedAt, ttd, first, steps, why, unknown);
     }
@@ -163,7 +201,23 @@ public static class Burst
     /// and its dps (? not measured yet) - a log line's text only.</param>
     public static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot, System.Text.StringBuilder? attackers = null)
     {
+        Span<int> sl = stackalloc int[MaxPack]; Span<double> dp = stackalloc double[MaxPack], va = stackalloc double[MaxPack];
+        return TimeToDie(ctx, targetSlot, attackers, sl, dp, va, out _, out _, out _, out _);
+    }
+
+    /// <summary>Attackers one decision follows each (more join the rest, which never dies in the plan).</summary>
+    public const int MaxPack = 24;
+
+    /// <summary><see cref="TimeToDie(AgentContext, int, System.Text.StringBuilder?)"/>, with every attacker counted kept:
+    /// its slot, dps and per-second variance (the first <see cref="MaxPack"/>; the rest summed in rest*), and the HP we
+    /// stand on (ours, a ready stone, less the spells already in the air).</summary>
+    internal static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot, System.Text.StringBuilder? attackers,
+        Span<int> pSlot, Span<double> pDps, Span<double> pVar, out int pn, out double restDps, out double restVar, out double hpEff)
+    {
         var w = ctx.World; var f = w.Fight;
+        pn = 0; restDps = 0; restVar = 0;
+        Span<bool> pUnknown = stackalloc bool[MaxPack]; Span<double> pPrior = stackalloc double[MaxPack], pPriorVar = stackalloc double[MaxPack];
+        double restPrior = 0, restPriorVar = 0; var restUnknown = 0;
         double dps = 0, dvar = 0, strongest = 0, strongestVar = 0, inFlight = 0, inFlightVar = 0, priorDps = 0, priorVar = 0; var unknown = 0;
         var s = ctx.Scratch(1024); var (x, y) = w.Self.Pos;
         var n = w.Grid.Query(x, y, 2500, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
@@ -203,6 +257,8 @@ public static class Burst
                 var (pd, pv) = LevelPrior(ctx, lv, um?.GradeType ?? -1);
                 priorDps += pd; priorVar += pv;
                 attackers?.Append(" ?").Append(pd > 0 ? "~" + pd.ToString("0") : "");
+                if (pn < MaxPack) { pSlot[pn] = sl; pUnknown[pn] = true; pPrior[pn] = pd; pPriorVar[pn] = pv; pDps[pn] = 0; pVar[pn] = 0; pn++; }
+                else { restUnknown++; restPrior += pd; restPriorVar += pv; }
                 continue;
             }
             // its mean hit and that hit's spread; the margin is taken on the SUM of the hits, as a fight is lost to the total:
@@ -215,6 +271,8 @@ public static class Burst
             dps += hit.Value * rate;
             attackers?.Append(' ').Append((hit.Value * rate).ToString("0"));
             dvar += sd * sd * rate;
+            if (pn < MaxPack) { pSlot[pn] = sl; pUnknown[pn] = false; pDps[pn] = hit.Value * rate; pVar[pn] = sd * sd * rate; pn++; }
+            else { restDps += hit.Value * rate; restVar += sd * sd * rate; }
             if (hit.Value * rate > strongest) { strongest = hit.Value * rate; strongestVar = sd * sd * rate; }
             // a spell it began at us that has not landed yet is a hit already on its way, not a rate: it lands within the
             // cast (~0.85 s for MasicStaff). NextA read 'ttd 1.4 s' at 799 HP with one MasicStaff's spell in the air; it
@@ -232,12 +290,18 @@ public static class Burst
         // rule above gave 0, so every never-met mob 'never killed us' - NextA dismounted into seven unmeasured level-31-35
         // Graveyard mobs ('ttd inf, 7 attacker(s) not measured yet', COMMIT) and died (CemDn01 11:48:54-11:49:10); L1Archer
         // took a 40 s fight with a level-15 elite the same way
-        if (priorDps > unknown * strongest) { dps += priorDps; dvar += priorVar; }
+        var byPrior = priorDps > unknown * strongest;
+        if (byPrior) { dps += priorDps; dvar += priorVar; }
         else { dps += unknown * strongest; dvar += unknown * strongestVar; }
+        // each unknown attacker by the same rule (its prior, else the strongest measured)
+        for (var i = 0; i < pn; i++)
+            if (pUnknown[i]) { pDps[i] = byPrior ? pPrior[i] : strongest; pVar[i] = byPrior ? pPriorVar[i] : strongestVar; }
+        if (restUnknown > 0) { restDps += byPrior ? restPrior : restUnknown * strongest; restVar += byPrior ? restPriorVar : restUnknown * strongestVar; }
         double hp = w.Self.Hp;
         var stoneReady = w.Self.HpStones > 0 && f.StoneHeal.N > 0 && (f.LastStoneAt < 0 || f.StoneGap < 0 || ctx.Now - f.LastStoneAt >= f.StoneGap);
         if (stoneReady) hp += Math.Max(0, f.StoneHeal.Mean - ConfidenceSd * f.StoneHeal.Sd);
         hp -= inFlight + ConfidenceSd * Math.Sqrt(inFlightVar);
+        hpEff = hp;
         return (DamageReaches(hp, dps, ConfidenceSd * Math.Sqrt(dvar)), unknown);
     }
 
