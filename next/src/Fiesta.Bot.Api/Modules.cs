@@ -583,6 +583,12 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     /// first skill of the plan (-1 none: swings only / nothing). <paramref name="swings"/>: this character auto-attacks.</summary>
     [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) Burst(int h, bool swings = false)
     { var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
+    /// <summary>The burst decision as if we stood within reach of h already (no walk in): the fight itself. An infinite
+    /// ttk from <see cref="Burst"/> says only that we die first, the walk included; this asks whether the fight is ever
+    /// ours. A melee bot never walks up to a mob it refuses, so a 'beyond us' judged within its swing reach was never
+    /// judged: L1Cleric (lv 21, 450 HP) stood 3 min by quest 38's Mara (lv 19 elite, 5458 HP) (RouCos03 21:45-21:48).</summary>
+    [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) BurstAtContact(int h, bool swings = false)
+    { var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, atContact: true); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
     /// <summary>A desync re-sync is under way (a step out and back that makes the game re-send where it holds us and the
     /// target): the melee's own walk and swing requests wait for it.</summary>
     [LuaFn] public bool Resyncing() => Ctx.Combat.Resyncing;

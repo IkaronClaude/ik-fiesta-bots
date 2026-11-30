@@ -27,8 +27,10 @@ public static class Burst
     /// <summary>One decision.</summary>
     public readonly record struct Plan(bool Commit, double TtkS, double TtdS, int FirstSkill, int Steps, string Why, int UnknownAttackers);
 
-    /// <summary>Decide for target h. <paramref name="swings"/>: this character auto-attacks between casts (melee).</summary>
-    public static Plan Decide(AgentContext ctx, int h, bool swings, System.Text.StringBuilder? sequence = null, System.Text.StringBuilder? attackers = null)
+    /// <summary>Decide for target h. <paramref name="swings"/>: this character auto-attacks between casts (melee).
+    /// <paramref name="atContact"/>: as if we stood within reach already (no walk in) - the fight itself, wherever the
+    /// target stands now.</summary>
+    public static Plan Decide(AgentContext ctx, int h, bool swings, System.Text.StringBuilder? sequence = null, System.Text.StringBuilder? attackers = null, bool atContact = false)
     {
         var w = ctx.World; var d = ctx.Data; var f = w.Fight;
         var slot = w.Entities.SlotOf(h);
@@ -37,7 +39,7 @@ public static class Burst
         // the walk in, as the game client does it: an action out of its reach (skillable / attackable + slack) starts
         // after walking to that distance less one, at our run speed
         var (tx, ty) = w.Entities.Pos(slot, ctx.Now);
-        var dist = MoveController.Dist(w.Self.Pos.X, w.Self.Pos.Y, tx, ty);
+        var dist = atContact ? 0 : MoveController.Dist(w.Self.Pos.X, w.Self.Pos.Y, tx, ty);
         // on foot: the fight dismounts first. At the mount's 335 u/s NextA read 'ttk 0.4 s vs ttd 1.2 s' on a MasicStaff
         // still out of reach, committed, got off at 313 HP and died to its spell before a swing (EldCem01 16:08:11)
         var speed = Math.Max(1, w.Self.Mounted ? w.Self.FootRunSpeed : w.Self.RunSpeed);

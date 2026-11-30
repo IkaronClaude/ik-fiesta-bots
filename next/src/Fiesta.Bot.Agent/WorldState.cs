@@ -1034,6 +1034,9 @@ public sealed class WorldState
                 if (e.A > 0) Self.MaxHp = e.A;
                 if (e.B > 0) Self.MaxSp = e.B;
                 Self.InWorld = true; Self.SpawnedAt = now; Self.BattleMode = false; Self.Dead = false;
+                // a fresh entry into the world: the rooms a scenario asked in the session before are not asked now - a relog that
+                // put L1Joker outside its job change kept 'Zone_Mob02' asked, and its instance layer held a room on RouVal01
+                Scenario.Clear();
                 Bump(WorldComponent.Self);
                 ev.Raise(EventKind.MapChanged, Map.MapId, -1);
                 break;

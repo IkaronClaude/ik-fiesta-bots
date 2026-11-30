@@ -212,6 +212,28 @@ public class LevelerBrainTests
         Assert.Empty(b.Debug.Errors().Where(x => !x.Error.Contains("E_BUDGET")));
     }
 
+    /// <summary>A relog that lands off the room's map ends the room: its wave state no longer fights the field's mobs
+    /// (L1Joker fought 54 lv-11 field mobs for 5 min after a relog put it outside its job change, 21:42-21:47).</summary>
+    [Fact]
+    public void A_wave_ends_when_we_land_off_its_map()
+    {
+        if (Load() is not var (yaml, mods)) return;
+        using var t = new TestBot();
+        var b = t.Load(yaml, mods);
+        t.Tick(5);
+        var e = InboundEvent.Of(InboundKind.Scenario, 0x6C05, t.Clock.NowMs); e.A = 5; e.Text = "Zone_Mob01";
+        t.In.TryWrite(e);
+        t.Tick(10);
+        t.Ev(InboundKind.EntityAppeared, h: 2100, a: (long)Fiesta.Bot.Agent.EntityKind.Mob, b: 1, x: 5100, y: 5000);
+        t.Tick(10);
+        Assert.Equal("wave", b.Layers.First(l => l.Name == "instance").ActivePath[0].Name);
+        // put outside: another map, with a mob in view that is no part of any wave
+        t.Ev(InboundKind.MapLink, a: 8, x: 1000, y: 1000);
+        t.Ev(InboundKind.EntityAppeared, h: 2200, a: (long)Fiesta.Bot.Agent.EntityKind.Mob, b: 1, x: 1100, y: 1000);
+        t.Tick(10);
+        Assert.Equal("idle", b.Layers.First(l => l.Name == "instance").ActivePath[0].Name);
+    }
+
     [Fact]
     public void The_producer_brain_lints_clean_and_runs()
     {
