@@ -571,7 +571,8 @@ public sealed class CombatController
     {
         var s = ctx.World.Entities.SlotOf(h); if (s < 0) return false;
         var (tx, ty) = ctx.World.Entities.Pos(s, ctx.Now);
-        return MoveController.Dist(ctx.World.Self.Pos.X, ctx.World.Self.Pos.Y, tx, ty) <= GameRules.BashReach(ctx.World.Entities.BodyOf(s), GameRules.Weapon(ctx));
+        // the start reach (the client's attackable distance, + the start tolerance): these are refused starts
+        return MoveController.Dist(ctx.World.Self.Pos.X, ctx.World.Self.Pos.Y, tx, ty) <= GameRules.BashStartReach(ctx.World.Entities.BodyOf(s), GameRules.Weapon(ctx));
     }
 
     // our move is a walk towards the target: its destination is nearer the target than we are
@@ -629,6 +630,9 @@ public sealed class CombatController
         if (id.Value > 0)
         {
             if (_bashTarget != targetHandle) _refusedStarts = 0;
+            // a new target starts its own count: the stream that ended because the last target died counted as a refused
+            // start on the next one, and its first real refusal then read as 'two' - 64 re-sync steps in an hour on L1Joker
+            if (targetHandle != _bashTarget) _refusedStarts = 0;
             _bashTarget = targetHandle; _bashWanted = true; _rearm = false; _landedSinceStart = false; _bashLayer = layer;
             if (_fightStart < 0) { _fightStart = ctx.Now; FightDamage = 0; }
         }
@@ -767,7 +771,9 @@ public sealed class CombatController
                 // the swing stream ended. Re-arm while the target lives - unless the stream landed nothing: then the
                 // game refused the start (out of its reach) and re-arming from the same spot only repeats it. Two
                 // such refusals in a row stop the bash and raise CAST_RESULT(-1, L_OUT_OF_RANGE) so the brain closes in.
-                if (_bashWanted)
+                // (a stream that ended because its target died is no refusal)
+                if (_bashWanted && ctx.World.Entities.SlotOf(_bashTarget) is var bt && (bt < 0 || ctx.World.Entities.IsDead(bt))) { _refusedStarts = 0; }
+                else if (_bashWanted)
                 {
                     if (_landedSinceStart) { _refusedStarts = 0; _rearm = true; }
                     else if (++_refusedStarts >= 2)
