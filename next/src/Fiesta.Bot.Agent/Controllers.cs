@@ -829,6 +829,8 @@ public enum CanUseReason : byte
     Spawning,
     /// <summary>We entered the map moments ago: the game refuses our casts (0x0FC1) for a learned window.</summary>
     JustEntered,
+    /// <summary>The skill demands souls (ActiveSkill DemandSoul) and the target does not hold that many of ours (0x0FD3).</summary>
+    Souls,
 }
 
 /// <summary>Weapon class for reach.</summary>
@@ -1138,6 +1140,10 @@ public static class GameRules
         return false;
     }
 
+    /// <summary>The abstate under which a soul finisher needs no souls: while it is up the game takes the finisher without
+    /// them and the abstate is used up instead (abstate index 0x18A).</summary>
+    public const int SoulsWaivedAbstate = 0x18A;
+
     /// <summary>The generic usability check behind Lua `canUse` (API_SPEC 2.5.1). Objective only: no policy.</summary>
     public static CanUseReason CanUse(AgentContext ctx, int skillId, int targetHandle)
     {
@@ -1160,6 +1166,12 @@ public static class GameRules
         // us turns npc between its fights; every cast at it then drew 0x0FCD, 164 in 10 s - NextA 17:34)
         if ((w.Entities.Kind(s) & (EntityKind.Mob | EntityKind.Player)) == 0) return CanUseReason.Target;
         if (SpawnGuardLeftMs(ctx, s) > 0) return CanUseReason.Spawning;
+        // a soul finisher needs our souls on this very target: the game refuses it with 0x0FD3 while DemandSoul exceeds the
+        // souls we hold on the target, unless abstate 0x18A is up. L1Joker asked for skill 6661
+        // 927 times in 51 s at a MiniPinky with no souls on it, every one refused, and never closed to bash it (RouVal01
+        // 18:59:41-19:00:32)
+        if (sk.DemandSoul > 0 && !self.HasAbstate(SoulsWaivedAbstate, ctx.Now) && (self.SoulTarget != targetHandle || self.Souls < sk.DemandSoul))
+            return CanUseReason.Souls;
         var (tx, ty) = w.Entities.Pos(s, ctx.Now);
         var d = MoveController.Dist(self.Pos.X, self.Pos.Y, tx, ty);
         if (d >= Skillable(ctx, sk, s) + ClientSlack) return CanUseReason.Range;

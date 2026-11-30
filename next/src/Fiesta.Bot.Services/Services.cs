@@ -70,6 +70,8 @@ public sealed record ActiveSkillRow(int Id, string InxName, string Name, int Ste
     public int First { get; init; }
     /// <summary>ActiveSkill Last: who the skill's effect lands on (TargetType, as <see cref="First"/>).</summary>
     public int Last { get; init; }
+    /// <summary>ActiveSkill DemandSoul: souls on the target the skill needs and spends (0 none; the Joker's finishers).</summary>
+    public int DemandSoul { get; init; }
 }
 
 /// <summary>Client ItemInfo row.</summary>
@@ -153,8 +155,8 @@ public sealed record QuestDef(int Id, string Name, int MinLevel, int MaxLevel, b
     }
 
     /// <summary>The server's counter (1-based) for objective i (0-based): its NPCMobList slot + 1. The server keeps one
-    /// counter per slot, talk slots included (PLAYER_QUEST_DATA.End_NPCMobCount[5], incremented at slot i in
-    /// CQuestZone::QuestPlayer_NPCMobKill - read from Zone.pdb 2026-11-30). The old rule 'the kill objectives in order'
+    /// counter per slot, talk slots included (PLAYER_QUEST_DATA.End_NPCMobCount[5]; observed: quest 83's counter bytes
+    /// after 27 credited Bats, 2026-11-30). The old rule 'the kill objectives in order'
     /// read quest 83's counters one slot off: its Bats (slot 1) were done 8/8 while the bot showed 0/8 and hunted them,
     /// and its Zombies (slot 2, 3/8) showed as done. -1 for an objective without a counter.</summary>
     public int CounterOf(int i)
@@ -168,8 +170,7 @@ public sealed record QuestDef(int Id, string Name, int MinLevel, int MaxLevel, b
 public sealed record QuestObjectiveDef(QuestObjectiveKind Kind, int MobId, int ItemId, int Need)
 {
     /// <summary>The entry's slot in the quest's NPCMobList (0..4; -1 not from that list): the server keeps one counter per
-    /// slot (PLAYER_QUEST_DATA.End_NPCMobCount[5], incremented at the matching slot in
-    /// CQuestZone::QuestPlayer_NPCMobKill - Zone.pdb).</summary>
+    /// slot (PLAYER_QUEST_DATA.End_NPCMobCount[5], counted at the matching slot).</summary>
     public int Slot { get; init; } = -1;
 }
 
@@ -455,7 +456,8 @@ public sealed class ClientData : IClientData
                 I("UsableDegree"), I("DemandType"), I("SkillTargetState"), I("EffectType"), I("UseClass"),
                 I("MinWC"), I("MaxWC"), I("MinMA"), I("MaxMA"), FamilyOf(inx),
                 t.Str(r, "StaNameA") ?? "-", t.Str(r, "StaNameB") ?? "-", t.Str(r, "StaNameC") ?? "-", t.Str(r, "StaNameD") ?? "-")
-            { SpecialIndexA = I("SpecialIndexA"), SpecialValueA = I("SpecialValueA"), MaxStep = I("MaxStep"), First = I("First"), Last = I("Last") };
+            { SpecialIndexA = I("SpecialIndexA"), SpecialValueA = I("SpecialValueA"), MaxStep = I("MaxStep"), First = I("First"), Last = I("Last"),
+              DemandSoul = t.Col("DemandSoul") >= 0 ? I("DemandSoul") : 0 };
         }
         return d;
     }

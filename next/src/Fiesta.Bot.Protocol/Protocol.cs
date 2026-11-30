@@ -75,6 +75,8 @@ public enum InboundKind : ushort
     CastAborted,
     /// <summary>Someone (H) stopped bashing (cease fire).</summary>
     BashStop,
+    /// <summary>Our souls changed (NC_BAT_SOULCOLLECT_CMD): H = the soul target (-1 none), A = souls held on it.</summary>
+    Souls,
     /// <summary>A swing started: H attacker, H2 defender.</summary>
     SwingStart,
     /// <summary>Our move refused; (X,Y) = where the game has us.</summary>
@@ -406,7 +408,7 @@ public sealed class CombatDecoder : IPacketDecoder
 {
     /// <inheritdoc/>
     public IReadOnlyList<ushort> Opcodes { get; } =
-        [0x2448, 0x2449, 0x243C, 0x244A, 0x2402, 0x244E, 0x244F, 0x2452, 0x2434, 0x2435, 0x2437, 0x2438, 0x243D, 0x2447, 0x2009, 0x244D];
+        [0x2448, 0x2449, 0x243C, 0x244A, 0x2402, 0x244E, 0x244F, 0x2452, 0x2434, 0x2435, 0x2437, 0x2438, 0x243D, 0x2447, 0x2009, 0x244D, 0x2453];
 
     /// <inheritdoc/>
     public void Decode(ushort op, ReadOnlySpan<byte> p, long at, WireProfile wire, IEventSink sink)
@@ -469,6 +471,10 @@ public sealed class CombatDecoder : IPacketDecoder
             case 0x2438: e.Kind = InboundKind.CastAborted; e.A = 0; e.Handle = Rd.U16(p, 0); break;
             case 0x243D:   // CEASE_FIRE {handle}
                 e.Kind = InboundKind.BashStop; e.Handle = Rd.U16(p, 0);
+                break;
+            case 0x2453:   // SOULCOLLECT {target u16 (0xFFFF none), soulnumber u8}: sent on every change of our souls
+                if (p.Length < 3) return;
+                e.Kind = InboundKind.Souls; e.Handle = Rd.U16(p, 0) == 0xFFFF ? -1 : Rd.U16(p, 0); e.A = p[2];
                 break;
             case 0x2447:   // SWING_START {attacker, defender, ...}
                 if (p.Length < 4) return;

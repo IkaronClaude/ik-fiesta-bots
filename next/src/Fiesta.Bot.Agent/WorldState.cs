@@ -120,6 +120,13 @@ public sealed class SelfState
 
     /// <summary>Abstate present?</summary>
     public bool HasAbstate(int id, long now) => AbstateLeftMs(id, now) != -1;
+    /// <summary>The target our souls are on (-1 none) and how many (NC_BAT_SOULCOLLECT_CMD). The game keeps one soul target
+    /// per player: a soul gained on another target starts the count over, they cap at 7, they lapse 3 s after the last gain
+    /// or when the target goes, and a skill that demands souls spends them all - each change is sent (a lapse as target
+    /// 0xFFFF, count 0), so this mirrors the game.</summary>
+    public int SoulTarget { get; internal set; } = -1;
+    /// <summary>Souls held on <see cref="SoulTarget"/>.</summary>
+    public int Souls { get; internal set; }
     /// <summary>Remaining time of an abstate, -1 if absent, long.MaxValue when unknown duration.</summary>
     public long AbstateLeftMs(int abstateId, long nowMs)
     {
@@ -1116,6 +1123,9 @@ public sealed class WorldState
                 }
                 break;
             }
+            case InboundKind.Souls:
+                Self.SoulTarget = e.Handle; Self.Souls = (int)e.A;
+                break;
             case InboundKind.SkillCastStart:
             {
                 var sk = Data?.Skill((int)e.A);
@@ -1238,7 +1248,7 @@ public sealed class WorldState
                 break;
             case InboundKind.QuestMobKill:
             {
-                // NC_QUEST_NOTIFY_MOB_KILL_CMD carries {nMobID, nQuestID} pairs (Zone.pdb): the KILLED MOB, not an objective
+                // NC_QUEST_NOTIFY_MOB_KILL_CMD carries {nMobID, nQuestID} pairs: the KILLED MOB, not an objective
                 // index. It was passed on as the index, failed the 0..4 guard, and no credited kill was ever counted - NextA
                 // killed 27 credited Bats for quest 83 in an hour and its log still read 0/8, so the quest was hunted and given
                 // up as 'no progress' over and over (10:23-11:29). The kill counts on the kill objective for that mob (the
