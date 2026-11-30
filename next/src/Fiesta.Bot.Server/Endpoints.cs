@@ -106,6 +106,7 @@ public static class Http
             Math.Round(b.ExpPerHour), snap is null ? 0 : Math.Round(snap.Deaths / hours, 2), b.LastError, health)
         {
             Character = r.Character, Username = r.Username, Host = r.Host, LoginPort = r.LoginPort, Wire = r.Wire,
+            InInstance = b.Agent?.Context.World.Map.IsInstance ?? false,
             ClassFamily = b.Agent?.Context.World.Self.ClassFamily ?? (r.ClassId is { } c ? c : 0), Brain = r.Brain, Channel = r.Channel,
             Autostart = r.Autostart, PacketLog = r.PacketLog, Paused = paused,
             TicksPerSec = b.Agent is null || paused ? 0 : 1000.0 / b.Agent.IntervalMs,
