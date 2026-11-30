@@ -252,6 +252,7 @@ public sealed class MoveController
             var h = w.Entities.HandleOf(s[i]);
             if (!_planSeen.Add(h)) continue;   // known to the plan, or checked already
             if (MobSight.AvoidCircle(ctx, s[i]) is not { } c) continue;
+            if (Dist(c.X, c.Y, px, py) <= c.R) continue;   // we stand in it already: no bend takes us out (the search ignores it)
             // the path still ahead, up to the lookahead
             double ax = px, ay = py, walked = 0;
             for (var k = _leg; k < _path.Count && walked < ReplanLookahead; k++)
@@ -997,6 +998,8 @@ public static class MobSight
     {
         var w = ctx.World;
         if ((w.KindOf(sl, ctx.Now) & EntityKind.Aggro) != 0 || !Notices(ctx, sl)) return null;
+        // a gather object (herb, ore, wood) never attacks: a MINE6 re-planned a walk every 1.5 s for nothing (19:34)
+        if (ctx.Data.Mob(w.Entities.MobId(sl)) is { } gm && GameRules.GatherTypes.Contains(gm.Type)) return null;
         var (cx, cy, r) = Circle(ctx, sl, anyFacing: true);
         var catchR = CatchRadius(ctx, sl, r);
         if (catchR < r) r = catchR;
