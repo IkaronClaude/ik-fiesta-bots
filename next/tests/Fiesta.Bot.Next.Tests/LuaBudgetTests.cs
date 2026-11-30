@@ -173,3 +173,36 @@ public class ClockWallTimeTests
         Assert.True(Math.Abs((Fiesta.Bot.Services.SystemClock.ToUtc(live) - DateTime.UtcNow).TotalSeconds) < 1);
     }
 }
+
+/// <summary>Every money change gets its cause from the event that lands beside it (operator: an exact cen mapping of what
+/// was spent on what, from level 1).</summary>
+public class MoneyLedgerTests
+{
+    private static Fiesta.Bot.Agent.MoneyEntry One(Fiesta.Bot.Agent.MoneyLedger l) { Assert.True(l.Out.TryDequeue(out var e)); return e; }
+
+    [Fact]
+    public void A_change_takes_the_cause_before_or_after_it_and_a_quest_beats_its_hand_in_items()
+    {
+        var l = new Fiesta.Bot.Agent.MoneyLedger();
+        // stones: the reserve update first, then the balance
+        l.Cause(1000, Fiesta.Bot.Agent.MoneyCause.StoneHp, -1, 9, -1);
+        l.Changed(1005, 0, -315, 0, 29, 10);
+        var e = One(l); Assert.Equal(Fiesta.Bot.Agent.MoneyCause.StoneHp, e.Cause); Assert.Equal(9, e.Count); Assert.Equal(-315, e.Delta);
+        // a buy: the balance first, the bag cell after
+        l.Changed(2000, 0, -200, 100, 29, 10);
+        Assert.True(l.Out.IsEmpty);
+        l.Cause(2010, Fiesta.Bot.Agent.MoneyCause.Buy, 1234, 1, -1);
+        e = One(l); Assert.Equal(Fiesta.Bot.Agent.MoneyCause.Buy, e.Cause); Assert.Equal(1234, e.Id);
+        // a hand-in: the quest items leave the bag (sell-shaped) and the quest is done; the reward is the quest's
+        l.Cause(3000, Fiesta.Bot.Agent.MoneyCause.Quest, 52, 1, +1);
+        l.Cause(3001, Fiesta.Bot.Agent.MoneyCause.Sell, 777, 8, +1);
+        l.Changed(3002, 0, 500, 600, 29, 10);
+        e = One(l); Assert.Equal(Fiesta.Bot.Agent.MoneyCause.Quest, e.Cause); Assert.Equal(52, e.Id);
+        // a spend never takes an income's cause, and an unmatched change is written as Other once the window runs out
+        l.Cause(4000, Fiesta.Bot.Agent.MoneyCause.Loot, 5, 1, +1);
+        l.Changed(4001, 0, -50, 550, 29, 10);
+        Assert.True(l.Out.IsEmpty);
+        l.Advance(4001 + Fiesta.Bot.Agent.MoneyLedger.WindowMs + 1);
+        e = One(l); Assert.Equal(Fiesta.Bot.Agent.MoneyCause.Other, e.Cause); Assert.Equal(-50, e.Delta);
+    }
+}
