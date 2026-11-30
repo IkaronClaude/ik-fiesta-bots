@@ -143,6 +143,12 @@ public class AbstateTests
         t.Tick(2);
         Assert.Equal(1, t.Ctx.World.Economy.Mob(7).Deaths);
         Assert.Equal(1, t.Ctx.World.Economy.Mob(8).Deaths);
+        // the target we died hunting is counted once too, the types that hit us not twice
+        Assert.True(t.Ctx.World.Economy.CreditDeath(4012));
+        Assert.False(t.Ctx.World.Economy.CreditDeath(4012));
+        Assert.False(t.Ctx.World.Economy.CreditDeath(7));
+        Assert.Equal(1, t.Ctx.World.Economy.Mob(4012).Deaths);
+        Assert.Equal(1, t.Ctx.World.Economy.Mob(7).Deaths);
     }
 
     [Fact]

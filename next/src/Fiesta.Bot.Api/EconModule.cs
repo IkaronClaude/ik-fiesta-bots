@@ -21,6 +21,11 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
         return c.Kills == 0 ? (0, -1, -1, -1, c.Deaths) : (c.Kills, (double)c.FightMs / c.Kills, (double)c.Stones / c.Kills, (double)c.Exp / c.Kills, c.Deaths);
     }
 
+    /// <summary>Count the death just suffered against a mob type that did not hit us - the target we died hunting - so its
+    /// measured death risk prices what keeps killing us there (a boss whose adds kill us: their hits name the adds only).
+    /// Once per death; false when it was counted already.</summary>
+    [LuaFn] public bool DiedHunting(int mobId) => Ctx.World.Economy.CreditDeath(mobId);
+
     /// <summary>The share of the last <paramref name="minutes"/> minutes spent walking on foot (0..1) and the minutes
     /// measured: what a mount would shorten.</summary>
     [LuaFn] public (double Share, double Minutes) WalkShare(int minutes) => Ctx.World.Economy.WalkShare(minutes, Ctx.Now);
