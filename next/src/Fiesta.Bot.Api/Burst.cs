@@ -202,7 +202,13 @@ public static class Burst
             : !double.IsPositiveInfinity(killedAt) && on > 1 ? "the rest of the pack kills us"
             : left > 0 && Damage(t, pDps, pVar, pDead, pStart, pn) < hpEff ? "runs out of SP / actions"
             : "it kills us first";
-        return new(commit, killedAt, ttd, first, steps, why, unknown);
+        // the time to die the decision used (the damage with each attacker's run-in and its death), not the all-at-once
+        // rate: a 'COMMIT: ttk 10.2 s vs ttd 7.0 s' line read as a contradiction (L1Mage 23:27:57). Damage only grows with
+        // time: bisected.
+        double lo = 0, hi = EffectiveTtdMaxS;
+        if (Damage(hi, pDps, pVar, pDead, pStart, pn) < hpEff) lo = hi = double.PositiveInfinity;
+        else for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid, pDps, pVar, pDead, pStart, pn) >= hpEff) hi = mid; else lo = mid; }
+        return new(commit, killedAt, hi, first, steps, why, unknown);
     }
 
     // the equipment slot weapons go in, from the client data of what we wear (the slot holding an item with weapon damage)
@@ -228,6 +234,8 @@ public static class Burst
         return TimeToDie(ctx, targetSlot, attackers, sl, dp, va, out _, out _, out _, out _, double.NaN, double.NaN);
     }
 
+    /// <summary>The farthest the effective time to die is searched (bot behaviour: no fight plan runs longer).</summary>
+    public const double EffectiveTtdMaxS = 600;
     /// <summary>Attackers one decision follows each (more join the rest, which never dies in the plan).</summary>
     public const int MaxPack = 24;
 
