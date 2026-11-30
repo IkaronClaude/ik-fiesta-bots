@@ -21,6 +21,29 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
 
     private string MapName(int id) => Ctx.Data.Map(id)?.MapName ?? "";
 
+    // Sightings only count where we can walk to: the walkable ground connected to the map's arrival (its regen point), or
+    // to where we stand (here). The Tower of Iyzel stands on RouVal01 - its floors' T_HungryWolves are seen from outside
+    // but no path leads in (the tower is entered otherwise) - and its 200 sightings made a hunt area that four bots walked
+    // to and stood in, hunting nothing (L1Archer, L1Cleric, L1Joker, L1Mage: quest 871, 20:37-23:42). Null (keep all):
+    // no walkability for the map or no reference point on it.
+    private Func<double, double, bool>? Walkable(int mapId, string map, bool here = false)
+    {
+        var mesh = Ctx.Nav.Mesh(map);
+        if (mesh is null) return null;
+        var (rx, ry) = here ? W.Self.Pos : Ctx.Atlas.Regen(mapId) is { } r ? r : (-1, -1);
+        if (rx < 0) return null;
+        var (tx, ty) = BlockLayer.ToTile(rx, ry);
+        var reg = mesh.RegionAt(tx, ty);
+        if (reg < 0) return null;
+        var comp = mesh.Component[reg];
+        return (x, y) =>
+        {
+            var (px, py) = BlockLayer.ToTile(x, y);
+            var g = mesh.RegionAt(px, py);
+            return g >= 0 && mesh.Component[g] == comp;
+        };
+    }
+
     // CostTo for another map (the gate distance; +inf unreachable): it does not depend on the spot
     private double HopCost(int map)
     {
@@ -51,7 +74,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         (string Map, double X, double Y, double R)? seen = null; var sc = double.PositiveInfinity;
         if ((Ctx.Knowledge as KnowledgeStore)?.Survey is { } sv)
             foreach (var map in sv.Maps)
-                if (sv.Of(map).CompletedUnixMs > 0 && sv.ObservedArea(map, mobId) is { } o && Ctx.Data.Map(map) is { } mi)   // a swept map only: a passing sighting is not a spawn area
+                if (sv.Of(map).CompletedUnixMs > 0 && Ctx.Data.Map(map) is { } mi && sv.ObservedArea(map, mobId, Walkable(mi.Id, map)) is { } o)   // a swept map only: a passing sighting is not a spawn area
                 {
                     var c = CostTo(mi.Id, o.X, o.Y);
                     if (c < sc) { sc = c; seen = (map, o.X, o.Y, Math.Max(o.R, 1)); }
@@ -77,7 +100,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         var map = W.Map.MapName;
         if (k == 0 || _spots is null || _spotsKey != (map, mobId) || Ctx.Now - _spotsAt > SpotsCacheMs)
         {
-            _spots = (Ctx.Knowledge as KnowledgeStore)?.Survey is { } sv && !string.IsNullOrEmpty(map) ? sv.Spots(map, mobId) : new();
+            _spots = (Ctx.Knowledge as KnowledgeStore)?.Survey is { } sv && !string.IsNullOrEmpty(map) ? sv.Spots(map, mobId, Walkable(W.Map.MapId, map, here: true)) : new();
             _spotsKey = (map, mobId); _spotsAt = Ctx.Now;
         }
         return k >= 0 && k < _spots.Count ? _spots[k] : (-1, -1, 0);
