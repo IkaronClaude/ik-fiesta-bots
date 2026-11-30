@@ -805,6 +805,8 @@ public interface IKnowledgeStore
 {
     /// <summary>Current estimate for a mob fact.</summary>
     Estimate Mob(int mobId, MobFact fact);
+    /// <summary>The mob types with at least one sample of a fact (cached; rebuilt when a new type is learned).</summary>
+    IReadOnlyList<int> MobsWith(MobFact fact) => Array.Empty<int>();
     /// <summary>Add a lower bound observation (e.g. noticed us at distance d).</summary>
     void ObserveAtLeast(int mobId, MobFact fact, double value);
     /// <summary>Add an upper bound observation (e.g. did not notice us at distance d).</summary>
@@ -910,6 +912,19 @@ public sealed class KnowledgeStore : IKnowledgeStore
     private readonly ConcurrentDictionary<int, (int Mask, int Map, uint X, uint Y)> _npc = new();
 
     /// <inheritdoc/>
+    private readonly Dictionary<MobFact, (int Count, int[] Ids)> _mobsWith = new();
+    /// <inheritdoc/>
+    public IReadOnlyList<int> MobsWith(MobFact fact)
+    {
+        var n = _mob.Count;
+        lock (_mobsWith)
+        {
+            if (_mobsWith.TryGetValue(fact, out var c) && c.Count == n) return c.Ids;
+            var ids = _mob.Keys.Where(k => k.Item2 == fact && k.Item1 >= 0).Select(k => k.Item1).ToArray();
+            _mobsWith[fact] = (n, ids);
+            return ids;
+        }
+    }
     public Estimate Mob(int mobId, MobFact fact)
     {
         if (!_mob.TryGetValue((mobId, fact), out var a)) return Estimate.Unknown;

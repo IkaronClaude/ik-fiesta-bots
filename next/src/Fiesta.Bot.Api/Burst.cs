@@ -162,7 +162,7 @@ public static class Burst
     public static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot, System.Text.StringBuilder? attackers = null)
     {
         var w = ctx.World; var f = w.Fight;
-        double dps = 0, dvar = 0, strongest = 0, strongestVar = 0, inFlight = 0, inFlightVar = 0; var unknown = 0;
+        double dps = 0, dvar = 0, strongest = 0, strongestVar = 0, inFlight = 0, inFlightVar = 0, priorDps = 0, priorVar = 0; var unknown = 0;
         var s = ctx.Scratch(1024); var (x, y) = w.Self.Pos;
         var n = w.Grid.Query(x, y, 2500, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
         for (var i = 0; i <= n; i++)
@@ -192,7 +192,16 @@ public static class Burst
             if (!onUs) continue;
             var hit = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.HitAvg);
             attackers?.Append(attackers.Length > 0 ? ", " : "").Append(ctx.Data.Mob(w.Entities.MobId(sl))?.Name ?? "?").Append(joins ? " joins" : " on us");
-            if (hit.Samples == 0 || iv.Samples == 0) { unknown++; attackers?.Append(" ?"); continue; }
+            if (hit.Samples == 0 || iv.Samples == 0)
+            {
+                unknown++;
+                var lv = w.Entities.Level(sl);
+                if (lv <= 0) lv = ctx.Data.Mob(w.Entities.MobId(sl))?.Level ?? -1;   // the type's level when the wire has not said (0 = not sent)
+                var (pd, pv) = LevelPrior(ctx, lv);
+                priorDps += pd; priorVar += pv;
+                attackers?.Append(" ?").Append(pd > 0 ? "~" + pd.ToString("0") : "");
+                continue;
+            }
             // its mean hit and that hit's spread; the margin is taken on the SUM of the hits, as a fight is lost to the total:
             // every hit at its worst (the highest ever seen, a crit: MasicStaff 700 against a mean of 300) made every pull a
             // BACK OFF - NextA at 966 HP had 'ttd 1.7 s' against one MasicStaff that then needed 12 s to kill it as it fled
@@ -216,12 +225,39 @@ public static class Burst
         }
         // an attacker not measured yet hits like the strongest measured one in this fight, not for nothing (NextM COMMITs
         // on a Marlone pack with '4 attacker(s) not measured yet' and died, 01:23); still counted as unknown
-        dps += unknown * strongest; dvar += unknown * strongestVar;
+        // ... and never less than the strongest MEASURED mob type of its level band: with nothing measured in the fight the
+        // rule above gave 0, so every never-met mob 'never killed us' - NextA dismounted into seven unmeasured level-31-35
+        // Graveyard mobs ('ttd inf, 7 attacker(s) not measured yet', COMMIT) and died (CemDn01 11:48:54-11:49:10); L1Archer
+        // took a 40 s fight with a level-15 elite the same way
+        if (priorDps > unknown * strongest) { dps += priorDps; dvar += priorVar; }
+        else { dps += unknown * strongest; dvar += unknown * strongestVar; }
         double hp = w.Self.Hp;
         var stoneReady = w.Self.HpStones > 0 && f.StoneHeal.N > 0 && (f.LastStoneAt < 0 || f.StoneGap < 0 || ctx.Now - f.LastStoneAt >= f.StoneGap);
         if (stoneReady) hp += Math.Max(0, f.StoneHeal.Mean - ConfidenceSd * f.StoneHeal.Sd);
         hp -= inFlight + ConfidenceSd * Math.Sqrt(inFlightVar);
         return (DamageReaches(hp, dps, ConfidenceSd * Math.Sqrt(dvar)), unknown);
+    }
+
+    /// <summary>Levels either side of an unmeasured mob whose measured types give its prior (bot behaviour).</summary>
+    public const int PriorLevelBand = 3;
+
+    /// <summary>The prior for a mob type never measured: the strongest measured type within <see cref="PriorLevelBand"/>
+    /// levels of it (its dps and that dps's per-second variance) - the pessimistic side, as the burst takes every spread.
+    /// (0, 0) when nothing of that band was measured yet.</summary>
+    public static (double Dps, double Var) LevelPrior(AgentContext ctx, int level)
+    {
+        if (level < 0) return (0, 0);
+        double best = 0, bestVar = 0;
+        foreach (var id in ctx.Knowledge.MobsWith(MobFact.HitAvg))
+        {
+            if (ctx.Data.Mob(id) is not { } mi || Math.Abs(mi.Level - level) > PriorLevelBand) continue;
+            var hit = ctx.Knowledge.Mob(id, MobFact.HitAvg); var iv = ctx.Knowledge.Mob(id, MobFact.AttackInterval);
+            if (hit.Samples == 0 || iv.Samples == 0) continue;
+            var rate = 1 / Math.Max(1e-3, iv.Value / 1000.0);
+            var d = hit.Value * rate;
+            if (d > best) { best = d; var sd = hit.Sd >= 0 ? hit.Sd : 0; bestVar = sd * sd * rate; }
+        }
+        return (best, bestVar);
     }
 
     /// <summary>The time t at which damage of mean a per second, with b the spread of one second's damage, reaches hp:
