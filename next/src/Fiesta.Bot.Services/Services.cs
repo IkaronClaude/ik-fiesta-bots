@@ -27,16 +27,18 @@ public sealed class SystemClock : IClock
     /// <summary>Shared instance.</summary>
     public static readonly SystemClock Instance = new();
     private static readonly long Start = Stopwatch.GetTimestamp();
-    private static readonly DateTime StartUtc = DateTime.UtcNow;
     /// <inheritdoc/>
     public long NowMs => (long)Stopwatch.GetElapsedTime(Start).TotalMilliseconds;
     /// <inheritdoc/>
     public DateTime UtcNow => DateTime.UtcNow;
-    /// <summary>Wall time of a monotonic stamp.</summary>
-    public static DateTime ToUtc(long ms) => StartUtc.AddMilliseconds(ms);
-    private static readonly long StartUnixMs = new DateTimeOffset(StartUtc).ToUnixTimeMilliseconds();
-    /// <summary>Unix milliseconds of a monotonic stamp.</summary>
-    public static long UnixMs(long ms) => StartUnixMs + ms;
+    /// <summary>Wall time of a monotonic stamp: the wall clock now less the stamp's age on the monotonic clock. The
+    /// monotonic clock does not run while the machine sleeps, so a fixed start anchor fell behind by every sleep: after
+    /// the host's machine slept 23:36-08:22 every log line and every wall stamp read 8.75 h early (2026-11-30).</summary>
+    public static DateTime ToUtc(long ms) => ToUtc(ms, Instance.NowMs, DateTime.UtcNow);
+    /// <summary><see cref="ToUtc(long)"/> against a given monotonic and wall now.</summary>
+    public static DateTime ToUtc(long ms, long nowMs, DateTime utcNow) => utcNow.AddMilliseconds(ms - nowMs);
+    /// <summary>Unix milliseconds of a monotonic stamp (as <see cref="ToUtc(long)"/>).</summary>
+    public static long UnixMs(long ms) => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() + (ms - Instance.NowMs);
 }
 
 /// <summary>A clock the test or the replayer moves.</summary>

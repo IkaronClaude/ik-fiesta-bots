@@ -155,3 +155,21 @@ public class PooledSightFenceTests
         Assert.Equal(230, ks.Mob(321, f).Low);                 // four of its own: the far one is still an outlier
     }
 }
+
+/// <summary>A monotonic stamp's wall time comes from the wall clock now, not a start anchor: the monotonic clock stood
+/// still while the machine slept 23:36-08:22 and every log line read 8.75 h early afterwards (2026-11-30).</summary>
+public class ClockWallTimeTests
+{
+    [Fact]
+    public void A_stamp_maps_to_the_wall_time_now_less_its_age_after_a_sleep()
+    {
+        var started = new DateTime(2026, 11, 29, 23, 0, 0, DateTimeKind.Utc);
+        // 36 min of monotonic time, then a sleep of 8 h 46 min the monotonic clock did not count, then 1 min more
+        long beforeSleep = 36 * 60_000, now = beforeSleep + 60_000;
+        var wallNow = started.AddMilliseconds(beforeSleep).AddMinutes(8 * 60 + 46).AddMinutes(1);
+        Assert.Equal(wallNow, Fiesta.Bot.Services.SystemClock.ToUtc(now, now, wallNow));
+        Assert.Equal(wallNow.AddSeconds(-30), Fiesta.Bot.Services.SystemClock.ToUtc(now - 30_000, now, wallNow));
+        var live = Fiesta.Bot.Services.SystemClock.Instance.NowMs;
+        Assert.True(Math.Abs((Fiesta.Bot.Services.SystemClock.ToUtc(live) - DateTime.UtcNow).TotalSeconds) < 1);
+    }
+}
