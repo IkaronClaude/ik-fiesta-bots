@@ -128,6 +128,24 @@ public class AbstateTests
     }
 
     [Fact]
+    public void A_death_counts_against_every_mob_type_that_hit_us_in_the_fight()
+    {
+        // a boss fought with its adds: the add's swing lands last, the boss must still learn it killed us
+        using var t = new TestBot();
+        var self = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        t.Ev(InboundKind.EntityAppeared, h: Mob, a: (long)EntityKind.Mob, b: 7, x: 5050, y: 5000);
+        t.Ev(InboundKind.EntityAppeared, h: Mob + 1, a: (long)EntityKind.Mob, b: 8, x: 5040, y: 5000);
+        t.Ev(InboundKind.Damage, h: Mob, h2: self, a: 5, b: 500);
+        t.Tick(2, 1000);
+        t.Ev(InboundKind.Damage, h: Mob + 1, h2: self, a: 5, b: 50);
+        t.Tick(2);
+        t.Ev(InboundKind.DeadMenu);
+        t.Tick(2);
+        Assert.Equal(1, t.Ctx.World.Economy.Mob(7).Deaths);
+        Assert.Equal(1, t.Ctx.World.Economy.Mob(8).Deaths);
+    }
+
+    [Fact]
     public void A_loss_that_comes_before_the_dead_menu_is_not_a_free_death()
     {
         using var t = new TestBot();

@@ -256,7 +256,8 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         }
         return sum;
     }
-    /// <summary>Expected damage/s one mob deals us (its type's learned hit / interval), -1 not measured yet.</summary>
+    /// <summary>Expected damage/s one mob deals us: its type's learned hit / interval, else the strongest measured type of its
+    /// level band (Burst.LevelPrior); -1 when neither is known yet.</summary>
     [LuaFn]
     public double Dps(int h)
     {
@@ -264,7 +265,10 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         if (s < 0) return -1;
         var mob = W.Entities.MobId(s);
         var hit = Ctx.Knowledge.Mob(mob, MobFact.HitAvg); var iv = Ctx.Knowledge.Mob(mob, MobFact.AttackInterval);
-        return hit.Samples > 0 ? hit.Value / Math.Max(0.5, (iv.Samples > 0 ? iv.Value : 2000) / 1000.0) : -1;
+        if (hit.Samples > 0) return hit.Value / Math.Max(0.5, (iv.Samples > 0 ? iv.Value : 2000) / 1000.0);
+        var lv = W.Entities.Level(s); if (lv <= 0) lv = Ctx.Data.Mob(mob)?.Level ?? -1;
+        var (pd, _) = Fiesta.Bot.Api.Burst.LevelPrior(Ctx, lv);
+        return pd > 0 ? pd : -1;
     }
     /// <summary>HP/s we can recover (soul stones only so far; -1 unknown).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)] public double SustainableHps() => W.Self.HpStones > 0 ? W.Self.MaxHp * 0.05 : 0;

@@ -97,7 +97,7 @@ public sealed class SelfState
     private int _abN;
 
     /// <summary>Hit or hitting within 8 s.</summary>
-    public bool InCombat(long now) => (LastHitAt >= 0 && now - LastHitAt < 8000) || (LastHitOutAt >= 0 && now - LastHitOutAt < 8000);
+    public bool InCombat(long now) => (LastHitAt >= 0 && now - LastHitAt < WorldState.CombatWindowMs) || (LastHitOutAt >= 0 && now - LastHitOutAt < WorldState.CombatWindowMs);
     /// <summary>HP percent.</summary>
     public double HpPct => MaxHp > 0 ? Hp * 100 / MaxHp : 0;
     /// <summary>SP percent.</summary>
@@ -766,6 +766,8 @@ public sealed class NpcState
 /// <summary>Everything one bot knows, owned by its tick thread. Inbound events are applied at the start of the tick.</summary>
 public sealed class WorldState
 {
+    /// <summary>A hit within this long keeps us in combat (bot behaviour).</summary>
+    public const int CombatWindowMs = 8000;
     private readonly int[] _versions = new int[8];
     /// <summary>Self.</summary>
     public SelfState Self { get; } = new();
@@ -1313,10 +1315,19 @@ public sealed class WorldState
             case InboundKind.DeadMenu:
                 Self.Dead = true; Self.Deaths++; Self.Hp = 0;
                 Economy.Death(now);
-                {   // the killer: the mob that hit us last
-                    int ks = -1; long kat = -1;
-                    for (var i = 0; i < Entities.Count; i++) { var sl = Entities.LiveSlot(i); if (Entities.HitUsAt[sl] > kat) { kat = Entities.HitUsAt[sl]; ks = sl; } }
-                    if (ks >= 0) Economy.DiedTo(Entities.Mob[ks]);
+                {   // the death counts against every mob type that hit us in the fight (within the combat window), once each - not
+                    // only the last hitter: a boss fought with its adds died to an add's last swing and the boss type never
+                    // learned it kills us alone (operator: the bot figures party content out itself)
+                    Span<int> seen = stackalloc int[16]; var ns = 0;
+                    for (var i = 0; i < Entities.Count; i++)
+                    {
+                        var sl = Entities.LiveSlot(i); var at = Entities.HitUsAt[sl];
+                        if (at < 0 || now - at >= CombatWindowMs) continue;
+                        var mob = Entities.Mob[sl]; if (mob < 0) continue;
+                        var dup = false; for (var k = 0; k < ns; k++) if (seen[k] == mob) { dup = true; break; }
+                        if (dup || ns == seen.Length) continue;
+                        seen[ns++] = mob; Economy.DiedTo(mob);
+                    }
                 }
                 // dead, nothing is fighting us any more: forget who hit us and whose target we were (the "aggro on us" count
                 // kept every attacker after the death, operator 2026-11-27); a mob that still wants us after the revive hits
