@@ -950,19 +950,26 @@ public class ActionTests
     }
 
     [Fact]
-    public void Quest_counters_belong_to_the_kill_objectives_only()
+    public void Quest_counters_are_the_npc_mob_list_slots()
     {
-        // "Master Zach": {talk to Zach, kill 5 slimes}; after five kills the server's counter 1 is 5
-        var zach = new QuestDef(8, "Master Zach", 2, 10, false, 88,
-            [new QuestObjectiveDef(QuestObjectiveKind.Talk, 88, -1, 1), new QuestObjectiveDef(QuestObjectiveKind.Kill, 0, -1, 5)], 100, 0, 0, 0, "");
-        Assert.Equal(-1, zach.CounterOf(0));
-        Assert.Equal(1, zach.CounterOf(1));
+        // the server keeps one counter per NPCMobList slot, talk slots included (PLAYER_QUEST_DATA.End_NPCMobCount[5],
+        // incremented at slot i in CQuestZone::QuestPlayer_NPCMobKill - Zone.pdb). Quest 83 {talk 90, Bat, Zombie, 2015}:
+        // after 27 credited Bats byte 1 read 8 and byte 2 read 3 - the old 'kill objectives in order' rule showed the Bats
+        // 0/8 and the Zombies 8/8, one slot off
+        var q83 = new QuestDef(83, "Purging", 30, 40, true, 90,
+            [new QuestObjectiveDef(QuestObjectiveKind.Talk, 90, -1, 1) { Slot = 0 }, new QuestObjectiveDef(QuestObjectiveKind.Kill, 33, -1, 8) { Slot = 1 },
+             new QuestObjectiveDef(QuestObjectiveKind.Kill, 37, -1, 8) { Slot = 2 }, new QuestObjectiveDef(QuestObjectiveKind.Kill, 2015, -1, 1) { Slot = 3 }], 100, 0, 0, 0, "");
+        Assert.Equal(-1, q83.CounterOf(0));
+        Assert.Equal(2, q83.CounterOf(1));
+        Assert.Equal(3, q83.CounterOf(2));
+        Assert.Equal(4, q83.CounterOf(3));
+        // a collect objective (from QuestEndItem) has no slot and no counter
         var three = new QuestDef(421, "Kingdom", 1, 10, false, 92,
-            [new QuestObjectiveDef(QuestObjectiveKind.Talk, 92, -1, 1), new QuestObjectiveDef(QuestObjectiveKind.Kill, 1030, -1, 5),
-             new QuestObjectiveDef(QuestObjectiveKind.Collect, 3, 3079, 8), new QuestObjectiveDef(QuestObjectiveKind.Kill, 1034, -1, 2)], 100, 0, 0, 0, "");
-        Assert.Equal(1, three.CounterOf(1));
+            [new QuestObjectiveDef(QuestObjectiveKind.Talk, 92, -1, 1) { Slot = 0 }, new QuestObjectiveDef(QuestObjectiveKind.Kill, 1030, -1, 5) { Slot = 1 },
+             new QuestObjectiveDef(QuestObjectiveKind.Collect, 3, 3079, 8), new QuestObjectiveDef(QuestObjectiveKind.Kill, 1034, -1, 2) { Slot = 2 }], 100, 0, 0, 0, "");
+        Assert.Equal(2, three.CounterOf(1));
         Assert.Equal(-1, three.CounterOf(2));
-        Assert.Equal(2, three.CounterOf(3));
+        Assert.Equal(3, three.CounterOf(3));
     }
 
     [Fact]

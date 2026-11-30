@@ -1226,6 +1226,25 @@ public sealed class DangerLearner : ILearner
     }
 }
 
+/// <summary>Logs each quest kill the game credits (NC_QUEST_NOTIFY_MOB_KILL_CMD) with the count it now stands at, or that
+/// none of our kill objectives names that mob - a credited kill that does not count was invisible (quest 83, 2026-11-30).</summary>
+public sealed class QuestKillLog : ILearner
+{
+    /// <inheritdoc/>
+    public void Observe(in InboundEvent e, AgentContext ctx)
+    {
+        if (e.Kind != InboundKind.QuestMobKill || !ctx.Log.IsEnabled(LogCategory.Quest, LogLevel.Info)) return;
+        var qd = ctx.Data.Quest((int)e.A);
+        var counter = -1; var need = 0;
+        if (qd is not null)
+            for (var i = 0; i < qd.Objectives.Count && counter < 0; i++)
+                if (qd.Objectives[i].Kind == QuestObjectiveKind.Kill && qd.Objectives[i].MobId == e.B) { counter = qd.CounterOf(i); need = qd.Objectives[i].Need; }
+        var mob = ctx.Data.Mob((int)e.B)?.Name ?? e.B.ToString();
+        if (counter >= 1) ctx.Log.Log(LogCategory.Quest, LogLevel.Info, $"quest {e.A}: {mob} kill counted ({ctx.World.Quests.Have((int)e.A, counter)}/{need})");
+        else ctx.Log.Log(LogCategory.Quest, LogLevel.Info, $"quest {e.A}: {mob} kill credited by the game, but no kill objective of ours names mob {e.B}");
+    }
+}
+
 /// <summary>Detect radius: when a mob that never touched us starts running at us, the distance is a lower bound of its
 /// detect radius.</summary>
 public sealed class AggroLearner : ILearner

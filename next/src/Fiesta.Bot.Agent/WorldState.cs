@@ -1232,10 +1232,22 @@ public sealed class WorldState
                 Bump(WorldComponent.Quests);
                 break;
             case InboundKind.QuestMobKill:
-                Quests.Kill((int)e.A, (int)e.B);
+            {
+                // NC_QUEST_NOTIFY_MOB_KILL_CMD carries {nMobID, nQuestID} pairs (Zone.pdb): the KILLED MOB, not an objective
+                // index. It was passed on as the index, failed the 0..4 guard, and no credited kill was ever counted - NextA
+                // killed 27 credited Bats for quest 83 in an hour and its log still read 0/8, so the quest was hunted and given
+                // up as 'no progress' over and over (10:23-11:29). The kill counts on the kill objective for that mob (the
+                // server's counters run over the kill objectives in order, QuestDef.CounterOf).
+                var qd = Data?.Quest((int)e.A);
+                var counter = -1;
+                if (qd is not null)
+                    for (var i = 0; i < qd.Objectives.Count && counter < 0; i++)
+                        if (qd.Objectives[i].Kind == QuestObjectiveKind.Kill && qd.Objectives[i].MobId == e.B) counter = qd.CounterOf(i);
+                if (counter >= 1) Quests.Kill((int)e.A, counter - 1);
                 Bump(WorldComponent.Quests);
                 ev.Raise(EventKind.QuestProgress, e.A, e.B);
                 break;
+            }
             case InboundKind.QuestDialog:
                 Npc.Script = ((int)e.A, (int)e.B, e.C, e.Handle2, now);
                 // the quest script's ACCEPT is the only notice of a new quest (no quest list follows it on the wire)

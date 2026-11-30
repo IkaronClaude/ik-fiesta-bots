@@ -152,20 +152,26 @@ public sealed record QuestDef(int Id, string Name, int MinLevel, int MaxLevel, b
         }
     }
 
-    /// <summary>The server's counter (1-based) for objective i (0-based): the server counts only the kill objectives, in
-    /// order, so a talk objective listed first does not take counter 1 (observed: "Master Zach" {talk, kill 5 slimes}
-    /// arrives with counter 1 = 5 after five kills). -1 for an objective without a counter.</summary>
+    /// <summary>The server's counter (1-based) for objective i (0-based): its NPCMobList slot + 1. The server keeps one
+    /// counter per slot, talk slots included (PLAYER_QUEST_DATA.End_NPCMobCount[5], incremented at slot i in
+    /// CQuestZone::QuestPlayer_NPCMobKill - read from Zone.pdb 2026-11-30). The old rule 'the kill objectives in order'
+    /// read quest 83's counters one slot off: its Bats (slot 1) were done 8/8 while the bot showed 0/8 and hunted them,
+    /// and its Zombies (slot 2, 3/8) showed as done. -1 for an objective without a counter.</summary>
     public int CounterOf(int i)
     {
-        if (i < 0 || i >= Objectives.Count || Objectives[i].Kind != QuestObjectiveKind.Kill) return -1;
-        var k = 0;
-        for (var j = 0; j <= i; j++) if (Objectives[j].Kind == QuestObjectiveKind.Kill) k++;
-        return k;
+        if (i < 0 || i >= Objectives.Count || Objectives[i].Kind != QuestObjectiveKind.Kill || Objectives[i].Slot < 0) return -1;
+        return Objectives[i].Slot + 1;
     }
 }
 
 /// <summary>One quest objective.</summary>
-public sealed record QuestObjectiveDef(QuestObjectiveKind Kind, int MobId, int ItemId, int Need);
+public sealed record QuestObjectiveDef(QuestObjectiveKind Kind, int MobId, int ItemId, int Need)
+{
+    /// <summary>The entry's slot in the quest's NPCMobList (0..4; -1 not from that list): the server keeps one counter per
+    /// slot (PLAYER_QUEST_DATA.End_NPCMobCount[5], incremented at the matching slot in
+    /// CQuestZone::QuestPlayer_NPCMobKill - Zone.pdb).</summary>
+    public int Slot { get; init; } = -1;
+}
 
 /// <summary>Objective kinds.</summary>
 public enum QuestObjectiveKind : byte { Kill, Collect, Talk, ReachLevel, Other }
@@ -505,12 +511,19 @@ public sealed class ClientData : IClientData
         var obj = new Dictionary<int, List<QuestObjectiveDef>>();
         void Add(int q, QuestObjectiveDef o) { if (!obj.TryGetValue(q, out var l)) obj[q] = l = new(); l.Add(o); }
         if (T("QuestEndNpc") is { } en)
+        {
+            // a quest's rows are its NPCMobList slots in order (disabled rows keep their slot)
+            var slot = new Dictionary<int, int>();
             for (var r = 0; r < en.RowCount; r++)
             {
+                var qid = (int)en.Num(r, "ID");
+                var k = slot.TryGetValue(qid, out var v) ? v : 0;
+                slot[qid] = k + 1;
                 if (en.Num(r, "IsEnabled") == 0) continue;
                 var n = (int)en.Num(r, "Count");
-                Add((int)en.Num(r, "ID"), new QuestObjectiveDef(n > 0 ? QuestObjectiveKind.Kill : QuestObjectiveKind.Talk, (int)en.Num(r, "MobID"), -1, Math.Max(1, n)));
+                Add(qid, new QuestObjectiveDef(n > 0 ? QuestObjectiveKind.Kill : QuestObjectiveKind.Talk, (int)en.Num(r, "MobID"), -1, Math.Max(1, n)) { Slot = k });
             }
+        }
         // QuestAction: (quest, condition 1 = a kill of mob ConditionTarget) -> (result 1 = the item ResultTarget): the mob
         // that drops a quest's collect item
         var dropper = new Dictionary<(int Quest, int Item), int>();

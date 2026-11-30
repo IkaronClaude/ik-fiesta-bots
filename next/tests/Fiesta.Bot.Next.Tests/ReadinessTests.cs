@@ -90,3 +90,33 @@ public class RootedMidLegTests
         Assert.True(t.Ctx.Move.Moving);
     }
 }
+
+/// <summary>NC_QUEST_NOTIFY_MOB_KILL_CMD is {nMobID, nQuestID} (Zone.pdb): a credited kill counts on the kill objective
+/// for that mob. It was taken as the objective index and dropped - quest 83 sat at 0/8 Bats after 27 credited kills.</summary>
+public class QuestKillCreditTests
+{
+    private static Fiesta.Bot.Services.ClientData? Client()
+    {
+        foreach (var d in new[] { Environment.GetEnvironmentVariable("CLIENT_DATA_DIR"), "Z:/Client2026_Rebalanced/ressystem" })
+            if (d is not null && File.Exists(Path.Combine(d, "QuestData.shn"))) return new Fiesta.Bot.Services.ClientData(d);
+        return null;
+    }
+
+    [Fact]
+    public void A_credited_kill_counts_on_the_kill_objective_for_that_mob()
+    {
+        var data = Client();
+        if (data is null) return;
+        var q = data.Quest(83);
+        Assert.NotNull(q);
+        var bat = -1;
+        for (var i = 0; i < q!.Objectives.Count; i++) if (q.Objectives[i].Kind == QuestObjectiveKind.Kill && q.Objectives[i].MobId == 33) bat = q.CounterOf(i);
+        Assert.Equal(2, bat);                                             // slot 1 (after the talk slot)
+        using var t = new TestBot(data);
+        t.Tick();
+        t.Ev(InboundKind.QuestProgress, a: 83, b: 6, c: 0); t.Tick();
+        t.Ev(InboundKind.QuestMobKill, a: 83, b: 33); t.Tick();
+        t.Ev(InboundKind.QuestMobKill, a: 83, b: 33); t.Tick();
+        Assert.Equal(2, t.Ctx.World.Quests.Have(83, bat));
+    }
+}
