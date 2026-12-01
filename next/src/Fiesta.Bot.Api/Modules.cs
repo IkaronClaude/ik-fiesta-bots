@@ -803,6 +803,16 @@ public sealed partial class SkillsModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public int HighestRank(int familyOrSkill) => HighestRank(D.Skill(familyOrSkill)?.Family);
     /// <summary>Expected heal amount (heal skills).</summary>
     [LuaFn] public double HealAmount(int id) => D.Skill(id) is { SpecialIndexA: 1 } s ? s.SpecialValueA : 0;
+    /// <summary>The skill's name (ActiveSkill Name), "" unknown: for log lines.</summary>
+    [LuaFn(Alloc = Alloc.LuaString)] public string Name(int id) => D.Skill(id)?.Name ?? "";
+    /// <summary>The abnormal state the skill lands on its target (ActiveSkill StaNameA, as the wire numbers it), -1 none:
+    /// a heal over time or a buff is on us while that state is (self.abstateLeftMs).</summary>
+    [LuaFn]
+    public int State(int id)
+    {
+        if (D.Skill(id) is not { } s || s.StaNameA is "-" or "" || D is not Fiesta.Bot.Services.ClientData cd) return -1;
+        return cd.StateIndexByName(s.StaNameA);
+    }
     /// <summary>How far a skill carries its caster (special index 25 in the client's ActiveSkill: Blink, Light Jump, the
     /// teleport charm, Advent), 0 when it does not. Measured: Advent (300) took L1Sentinel 279 u along the line to its target
     /// 39 u away - through it and on (EldPri01 05:42:45).</summary>
