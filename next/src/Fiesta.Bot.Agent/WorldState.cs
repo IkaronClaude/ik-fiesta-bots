@@ -77,6 +77,16 @@ public sealed class SelfState
     /// <summary>When the last swing started on us has landed at the latest (its start + its attack speed, SWING_START), -1
     /// none. A swing started before our death still lands after an instant revive - wherever the revive put us.</summary>
     public long SwingDueAt { get; internal set; } = -1;
+    /// <summary>Until when a new summon of the mount waits (ms): after a 0x10C3 refusal ('not now - still in a fight') the
+    /// game keeps refusing for a while - a skill's motion runs past its hit, battle mode lingers - and asked every tick
+    /// NextA drew 14 refusals in 0.7 s (EldGbl01 16:52:19). The hold doubles per refusal in a row (MountHoldMinMs ..
+    /// MountHoldMaxMs, bot behaviour) and clears when we are mounted.</summary>
+    public long MountHoldUntil { get; internal set; } = -1;
+    internal int MountRefusals;
+    /// <summary>The first hold after a 0x10C3 mount refusal (bot behaviour).</summary>
+    public const int MountHoldMinMs = 250;
+    /// <summary>The longest hold (bot behaviour: past the ~1.7 s a Devastate's motion kept the summon refused).</summary>
+    public const int MountHoldMaxMs = 2000;
     /// <summary>When we last revived, -1 never.</summary>
     public long RevivedAt { get; internal set; } = -1;
     /// <summary>The abnormal state the game put on us with the last revive (its stasis: we are not attacked while it holds),
@@ -1139,6 +1149,13 @@ public sealed class WorldState
             case InboundKind.ItemUseResult:
                 // an item taken (a potion's heal is not a heal over time's: Fight.HotGained)
                 if (e.A == 0x0700) Fight.LastItemAt = now;
+                // the summon refused while 'still in a fight': hold the next ask, doubling (Self.MountHoldUntil)
+                if (e.A == 0x10C3)
+                {
+                    var hold = Math.Min(SelfState.MountHoldMaxMs, SelfState.MountHoldMinMs << Math.Min(4, Self.MountRefusals));
+                    Self.MountRefusals++;
+                    Self.MountHoldUntil = now + hold;
+                }
                 break;
             case InboundKind.SelfSp:
                 if (Self.Sp != e.A) { Self.Sp = e.A; Bump(WorldComponent.Self); ev.Raise(EventKind.SpChanged, e.A, (long)Self.MaxSp); }
@@ -1582,6 +1599,7 @@ public sealed class WorldState
             case InboundKind.Mount:
                 if (Self.Mounted && e.A != 1) Self.DismountedAt = now;
                 Self.Mounted = e.A == 1;
+                if (Self.Mounted) { Self.MountRefusals = 0; Self.MountHoldUntil = -1; }
                 Self.MountHandle = e.A == 1 ? e.Handle : -1;
                 Bump(WorldComponent.Self);
                 break;

@@ -93,6 +93,26 @@ public class CastMotionTests
         Assert.Equal(0, t.Ctx.Combat.SwingLeftMs(t.Ctx));
     }
 
+    /// <summary>A mount refused 'still in a fight' (0x10C3) is not asked again at once: a doubling hold, cleared by mounting
+    /// (NextA drew 14 refusals in 0.7 s, EldGbl01 16:52:19).</summary>
+    [Fact]
+    public void A_refused_summon_holds_the_next_ask()
+    {
+        using var t = new TestBot(new StunGroupData());
+        t.Tick(2);
+        var self = t.Ctx.World.Self;
+        t.Ev(InboundKind.ItemUseResult, a: 0x10C3, b: 791);
+        t.Tick();
+        var first = self.MountHoldUntil - t.Clock.NowMs;
+        Assert.InRange(first, 1, SelfState.MountHoldMinMs);
+        t.Ev(InboundKind.ItemUseResult, a: 0x10C3, b: 791);
+        t.Tick();
+        Assert.True(self.MountHoldUntil - t.Clock.NowMs > first, "the second refusal holds longer");
+        t.Ev(InboundKind.Mount, a: 1);
+        t.Tick();
+        Assert.Equal(-1, self.MountHoldUntil);
+    }
+
     /// <summary>A motion whose hit never shows is let go after the cap.</summary>
     [Fact]
     public void A_motion_without_its_hit_ends_at_the_cap()
