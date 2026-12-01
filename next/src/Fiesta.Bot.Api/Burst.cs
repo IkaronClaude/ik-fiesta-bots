@@ -63,8 +63,12 @@ public static class Burst
             return (true, double.PositiveInfinity, -1);
         var hit = ctx.Hits.Of(ctx, mobId);
         var gap = ctx.Fact(mobId, MobFact.AttackInterval);
-        if (sph <= 0 || hit.Samples <= 0 || hit.Value <= 0 || gap.Value <= 0) return (false, -1, -1);
-        var dpsIn = hit.Value / (gap.Value / 1000.0);
+        // its hits measured and not its interval (it never swung at us twice in a row before we died or fled): the band's
+        // measured interval stands in - unknown, the type read as 'not stronger', and NextA took the Giant Goblin King's own
+        // quest at level 45 (8 hits of ~606 measured, 0 kills / 4 deaths at 44; EldGbl01 17:52)
+        var ivMs = gap.Value > 0 ? gap.Value : IntervalPrior(ctx, mi.Level, mi.GradeType);
+        if (sph <= 0 || hit.Samples <= 0 || hit.Value <= 0 || ivMs <= 0) return (false, -1, -1);
+        var dpsIn = hit.Value / (ivMs / 1000.0);
         var heal = w.Fight.StoneHeal.N > 0 && w.Fight.StoneGap > 0 ? w.Fight.StoneHeal.Mean / (w.Fight.StoneGap / 1000.0) : 0;
         // the abstates it puts on us (fear, stun): that share of the fight we deal nothing and use no stone, while it keeps
         // hitting (operator 2026-12-01). No kite or flight is credited either way: a boss often runs faster than we do
@@ -491,6 +495,27 @@ public static class Burst
         if (level < 0) return (0, 0);
         var same = Band(ctx, level, grade);
         return same.N > 0 || grade < 0 ? same.Prior : Band(ctx, level, -1).Prior;
+    }
+
+    /// <summary>The mean attack interval (ms) of the measured types within <see cref="PriorLevelBand"/> levels, of the same
+    /// grade when any of it was measured, else of every grade; -1 none measured.</summary>
+    public static double IntervalPrior(AgentContext ctx, int level, int grade)
+    {
+        double Of(int g)
+        {
+            int n = 0; double sum = 0;
+            foreach (var id in ctx.Knowledge.MobsWith(MobFact.AttackInterval))
+            {
+                if (ctx.Data.Mob(id) is not { } mi || Math.Abs(mi.Level - level) > PriorLevelBand) continue;
+                if (g >= 0 && mi.GradeType != g) continue;
+                var iv = ctx.Fact(id, MobFact.AttackInterval);
+                if (iv.Samples == 0 || iv.Value <= 0) continue;
+                n++; sum += iv.Value;
+            }
+            return n > 0 ? sum / n : -1;
+        }
+        var same = Of(grade);
+        return same > 0 || grade < 0 ? same : Of(-1);
     }
 
     private static (int N, (double, double) Prior) Band(AgentContext ctx, int level, int grade)

@@ -24,6 +24,23 @@ public sealed class BurstData : IClientData
     public string Dir => "";
 }
 
+/// <summary>The test data with a second mob type (id 2) like the first.</summary>
+public sealed class TwoMobData : IClientData
+{
+    private readonly TestData _t = new();
+    public MobInfoRow? Mob(int id) => id == 2 ? TestData.M with { Id = 2, InxName = "TestMob2" } : _t.Mob(id);
+    public ActiveSkillRow? Skill(int id) => _t.Skill(id);
+    public ItemInfoRow? Item(int id) => _t.Item(id);
+    public MapInfoRow? Map(int id) => _t.Map(id);
+    public MapInfoRow? Map(string mapName) => _t.Map(mapName);
+    public QuestDef? Quest(int id) => _t.Quest(id);
+    public string? Dialog(int id) => null;
+    public int ClassFamily(int classId) => 1;
+    public string ClassName(int classId) => "";
+    public IReadOnlyCollection<QuestDef> Quests => [];
+    public string Dir => "";
+}
+
 /// <summary><see cref="BurstData"/> and a weak area stun (skill 2: 10 targets within 200, a stun longer than any fight).</summary>
 public sealed class StunBurstData : IClientData
 {
@@ -549,6 +566,24 @@ public class MovesUsTests
         var strong = Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1);
         Assert.True(strong.Stronger, $"ttk {strong.TtkS:0.0} s vs ttd {strong.TtdS:0.0} s");
         Assert.True(strong.TtdS < strong.TtkS);
+    }
+
+    /// <summary>A type whose hits are measured and its interval not (it never swung twice before we died or fled) takes the
+    /// band's measured interval: unknown, it read 'not stronger' and NextA took the Giant Goblin King's own quest (17:52).</summary>
+    [Fact]
+    public void A_type_with_hits_and_no_interval_takes_the_bands_interval()
+    {
+        using var t = new TestBot(new TwoMobData());
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Knight", 1, 1, 12);
+        t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+        // our kills of type 1: 0.01 s per HP point -> 5 s to kill a 500-HP mob
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 50000, 0, 500, 0] }), 0, 0);
+        for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000);   // type 1: its interval
+        for (var i = 0; i < 8; i++) t.Ctx.Knowledge.SampleHitOn(2, "Knight", 600);             // type 2: hits only
+        t.Tick();
+        var r = Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 2);
+        Assert.True(r.Stronger, $"600 a hit at the band's 1 s: ttk {r.TtkS:0.0} s vs ttd {r.TtdS:0.0} s");
     }
 
     /// <summary>What we measured against the type itself comes first: never killed and it has killed us = it beats us,
