@@ -32,6 +32,9 @@ public static class Burst
     /// Its time to kill us: our max HP over its measured hit on us per its attack interval, less what our soul stones heal
     /// per second. Unknown (false) until its hit and our kill speed are measured. Robo (lv 39, 17,297 HP, ~123 dps) killed
     /// NextA (lv 42) twice at EldCem02 while its level kept the spot unpriced (08:23, 09:16).</summary>
+    /// <summary>Deaths to a type at our level, with no kill there, that make it one that beats us (bot behaviour).</summary>
+    public const int StrongerDeaths = 2;
+
     public static (bool Stronger, double TtkS, double TtdS) OneOnOne(AgentContext ctx, int mobId)
     {
         if (ctx.OneOnOneTick != ctx.Now)
@@ -52,9 +55,11 @@ public static class Burst
         // estimate below says. NextA fought Robo 216 s over 6 tries, died 3 times and never killed it, while the estimate
         // (our average seconds per HP point, stones healing 116 HP/s against its 120) read it as beatable (EldCem02 09:41)
         var rec = w.Economy.Mob(mobId);
-        // at this level when the record has levels (a level-up asks again, as 'beyond us' does); over all time for a record
-        // kept before deaths had levels
-        if (rec.ExpLevel == w.Self.Level ? rec.LvKills == 0 && rec.LvDeaths > 0 : rec.ExpLevel == 0 && rec.Kills == 0 && rec.Deaths > 0)
+        // at this level only (a level-up asks again, as 'beyond us' does), and at least StrongerDeaths deaths there with no
+        // kill: one death (a pack, a route) says nothing about the type alone, and a record from before deaths had levels
+        // says nothing about this level - both wrote off L1Archer's quest mobs 22, 34, 4000 and 4002 at level 29 and left it
+        // grinding at 0.1 exp/s past six quests (11:17-11:20)
+        if (rec.ExpLevel == w.Self.Level && rec.LvKills == 0 && rec.LvDeaths >= StrongerDeaths)
             return (true, double.PositiveInfinity, -1);
         var hit = ctx.Hits.Of(ctx, mobId);
         var gap = ctx.Fact(mobId, MobFact.AttackInterval);
