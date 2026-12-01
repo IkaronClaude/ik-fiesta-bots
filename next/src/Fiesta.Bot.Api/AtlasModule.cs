@@ -228,14 +228,21 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.LuaString)]
     public (string Map, double X, double Y, int NpcId) ServiceSpot(int roleMask)
     {
-        // asked by the upkeep's conditions every tick: the answer is kept per (role, here) for 10 s
+        // asked by the upkeep's conditions every tick: the answer is kept per (role, here) until what it depends on changes -
+        // the known NPCs, the maps refused to us, our level (the danger marks it weighs) - or ServiceCacheMs passes (our
+        // spot on the map moves the nearest): a 10 s life re-priced ~2.2 ms of routes inside a 2 ms condition each time it
+        // ran out, and L1Joker's upkeep layer restarted twice (stones / stonePrices, 02:55-02:59)
+        var ver = (Ctx.Knowledge as Fiesta.Bot.Services.KnowledgeStore)?.NpcVersion ?? 0;
         var key = (roleMask, W.Map.MapId);
-        if (_svc.TryGetValue(key, out var c) && Ctx.Now - c.At < 10_000) return c.Spot;
+        var stamp = (ver, Ctx.RefusedMaps.Count, W.Self.Level);
+        if (_svc.TryGetValue(key, out var c) && c.Stamp == stamp && Ctx.Now - c.At < ServiceCacheMs) return c.Spot;
         var spot = ServiceSpotScan(roleMask);
-        _svc[key] = (spot, Ctx.Now);
+        _svc[key] = (spot, Ctx.Now, stamp);
         return spot;
     }
-    private readonly Dictionary<(int, int), ((string Map, double X, double Y, int NpcId) Spot, long At)> _svc = new();
+    private readonly Dictionary<(int, int), ((string Map, double X, double Y, int NpcId) Spot, long At, (int, int, int) Stamp)> _svc = new();
+    /// <summary>How long a service-spot answer stands when nothing it depends on changed (bot behaviour).</summary>
+    public const long ServiceCacheMs = 300_000;
 
     /// <summary>Is an NPC with a role in the mask known on the map we stand on (no trip to reach it; no route priced)?</summary>
     [LuaFn]
