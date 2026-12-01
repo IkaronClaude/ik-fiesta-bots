@@ -94,14 +94,30 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     }
     private readonly HashSet<(int, string)> _saidConflict = new();
 
-    // a client spawn area bots watched long enough without the mob (SurveyStore.WatchedEmpty): skipped, said once
-    private bool EmptyArea(SpawnArea a, int mobId)
+    // a client spawn area bots watched long enough without the mob (SurveyStore.WatchedEmpty): skipped, said once.
+    // ... and every area of a type on a map where no bot ever saw it, once the map was swept end to end or one of its areas
+    // there was watched empty: the client's data lists areas the type does not field. One area at a time, L1Archer walked
+    // seven MarloneArcher areas of EldGbl02 in 10 min, each watched 3 respawn times, no fight (06:27-06:37)
+    // (the type-wide rules only for grinds: a quest's mob may be spawned by the quest itself and never seen before it is)
+    private bool EmptyArea(SpawnArea a, int mobId, bool typeWide = false)
     {
         if ((Ctx.Knowledge as KnowledgeStore)?.Survey is not { } sv) return false;
         var map = MapName(a.MapId);
-        if (string.IsNullOrEmpty(map) || !sv.WatchedEmpty(map, mobId, a.X, a.Y, Math.Max(a.HalfW, a.HalfH))) return false;
+        if (string.IsNullOrEmpty(map)) return false;
+        string? why = null;
+        if (sv.WatchedEmpty(map, mobId, a.X, a.Y, Math.Max(a.HalfW, a.HalfH)))
+            why = $"was watched empty for {SurveyStore.StaleRespawns} respawn times";
+        else if (typeWide && !sv.EverSeen(map, mobId))
+        {
+            if (sv.Swept(map)) why = "is on a map swept end to end where it was never seen";
+            else
+                foreach (var o in Ctx.Atlas.SpawnAreas(mobId))
+                    if (o.MapId == a.MapId && (o.X != a.X || o.Y != a.Y) && sv.WatchedEmpty(map, mobId, o.X, o.Y, Math.Max(o.HalfW, o.HalfH)))
+                    { why = $"is on a map where it was never seen and its area at ({o.X:0},{o.Y:0}) was watched empty"; break; }
+        }
+        if (why is null) return false;
         if (_saidEmpty.Add((mobId, map, (int)a.X, (int)a.Y)))
-            Ctx.Log.Log(Fiesta.Bot.Services.Logging.LogCategory.Nav, Fiesta.Bot.Services.Logging.LogLevel.Note, $"survey: mob {mobId}'s spawn area on {map} at ({a.X:0},{a.Y:0}) was watched empty for {SurveyStore.StaleRespawns} respawn times: not picked until it is seen there again");
+            Ctx.Log.Log(Fiesta.Bot.Services.Logging.LogCategory.Nav, Fiesta.Bot.Services.Logging.LogLevel.Note, $"survey: mob {mobId}'s spawn area on {map} at ({a.X:0},{a.Y:0}) {why}: not picked until it is seen there again");
         return true;
     }
     private readonly HashSet<(int, string, int, int)> _saidEmpty = new();
@@ -166,7 +182,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         foreach (var (a, n) in Candidates(minLv, maxLv))
         {
             if (Ctx.Refused(a.MapId)) continue;
-            if (EmptyArea(a, a.MobId)) continue;
+            if (EmptyArea(a, a.MobId, typeWide: true)) continue;
             var route = a.MapId == W.Map.MapId ? 0 : Ctx.Atlas.MapDistance(W.Map.MapId, a.MapId);
             if (route < 0) continue;
             var walk = a.MapId == W.Map.MapId ? MoveController.Dist(W.Self.Pos.X, W.Self.Pos.Y, a.X, a.Y) : route;

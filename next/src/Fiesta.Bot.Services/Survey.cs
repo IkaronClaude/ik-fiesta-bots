@@ -231,6 +231,17 @@ public sealed class SurveyStore
         }
     }
 
+    /// <summary>Has any bot ever seen this mob type on the map (a sighting or a spawn kept)?</summary>
+    public bool EverSeen(string map, int mobId)
+    {
+        var s = Of(map);
+        lock (_lock)
+            return (s.Mobs.TryGetValue(mobId, out var a) && a.Count > 0) || (s.Spawns.TryGetValue(mobId, out var b) && b.Count > 0);
+    }
+
+    /// <summary>Has the map been swept end to end?</summary>
+    public bool Swept(string map) => Of(map).CompletedUnixMs > 0;
+
     private static void SetPresent(MapSurvey s, int mobId, double x, double y, long unixMs)
     {
         Mirror(s);
