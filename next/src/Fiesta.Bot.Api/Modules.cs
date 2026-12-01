@@ -749,6 +749,8 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public int Kills() => W.Self.Kills;
     /// <summary>The HP stone's cooldown as measured (the shortest gap between two of our stones, ms; -1 not measured yet).</summary>
     [LuaFn] public double StoneGapMs() => W.Fight.StoneGap;
+    /// <summary>HP an HP stone restores as measured (its uncapped heals' mean), 0 not measured yet.</summary>
+    [LuaFn] public double StoneHeal() => W.Fight.StoneHeal.N > 0 ? W.Fight.StoneHeal.Mean : 0;
     /// <summary>Ms until the next HP stone can be used by the measured gap (0 ready, -1 gap not measured yet).</summary>
     [LuaFn] public double StoneWaitMs()
     {
