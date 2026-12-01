@@ -36,7 +36,19 @@ public sealed class SurveyStore
         public double CellSize { get; set; }
         /// <summary>When the sweep completed (unix ms), 0 never.</summary>
         public long CompletedUnixMs { get; set; }
+        /// <summary>When a bot last had each look cell ("cx,cy", <see cref="LookCell"/> grid) wholly in view (unix ms).</summary>
+        public Dictionary<string, long> Looked { get; set; } = new();
+        /// <summary>When a mob type was last in a look cell ("cx,cy:mob"), in view or appearing (unix ms).</summary>
+        public Dictionary<string, long> Present { get; set; } = new();
     }
+
+    /// <summary>The grid looks and presence are kept on (world units; bot behaviour: a few cells inside one sight radius).</summary>
+    public const double LookCell = 500;
+    /// <summary>A sighting no longer counts once its cell has been in view without the mob this many of its respawn times
+    /// since the mob was last there (bot behaviour). Sightings never expired: 200 Iyzel Hungry Wolves seen on RouVal01
+    /// before 20:42 drew four bots there again and again for three hours that found none (L1Mage four times 23:55-00:01).</summary>
+    public const int StaleRespawns = 3;
+    private static string LookKey(double x, double y) => $"{(int)Math.Floor(x / LookCell)},{(int)Math.Floor(y / LookCell)}";
 
     /// <summary>Sightings kept per mob id per map (bot behaviour: enough for a spawn area and its spread).</summary>
     public const int SightsPerMob = 200;
@@ -97,12 +109,46 @@ public sealed class SurveyStore
 
     // ---- the catalogue
 
+    /// <summary>A look from (x, y): every look cell wholly within the sight radius was in view now, and each mob of
+    /// <paramref name="present"/> (type, position) was there.</summary>
+    public void Look(string map, double x, double y, long unixMs, ReadOnlySpan<(int Mob, double X, double Y)> present)
+    {
+        var r = SightRadius();
+        if (r <= 0) return;
+        var s = Of(map);
+        var half = LookCell * Math.Sqrt(2) / 2;
+        lock (_lock)
+        {
+            int x0 = (int)Math.Floor((x - r) / LookCell), x1 = (int)Math.Floor((x + r) / LookCell);
+            int y0 = (int)Math.Floor((y - r) / LookCell), y1 = (int)Math.Floor((y + r) / LookCell);
+            for (var cx = x0; cx <= x1; cx++)
+                for (var cy = y0; cy <= y1; cy++)
+                {
+                    double mx = (cx + 0.5) * LookCell, my = (cy + 0.5) * LookCell;
+                    if (Math.Sqrt((mx - x) * (mx - x) + (my - y) * (my - y)) + half <= r) s.Looked[$"{cx},{cy}"] = unixMs;
+                }
+            foreach (var (m, px, py) in present) s.Present[LookKey(px, py) + ":" + m] = unixMs;
+        }
+    }
+
+    /// <summary>Has this sighting's cell been in view without its mob for <see cref="StaleRespawns"/> respawn times since
+    /// the mob was last there? (never when the respawn time is unknown)</summary>
+    private static bool Stale(MapSurvey s, Sight p, long respawnMs)
+    {
+        if (respawnMs <= 0) return false;
+        var c = LookKey(p.X, p.Y);
+        if (!s.Looked.TryGetValue(c, out var looked)) return false;
+        var there = s.Present.TryGetValue(c + ":" + p.Id, out var pr) ? Math.Max(pr, p.UnixMs) : p.UnixMs;
+        return looked - there > StaleRespawns * respawnMs;
+    }
+
     /// <summary>A mob seen; <paramref name="spawned"/>: it appeared through its spawn (not coming into view).</summary>
     public void SawMob(string map, int mobId, int level, double x, double y, long unixMs, bool spawned = false)
     {
         var s = Of(map);
         lock (_lock)
         {
+            s.Present[LookKey(x, y) + ":" + mobId] = unixMs;
             if (!s.Mobs.TryGetValue(mobId, out var l)) s.Mobs[mobId] = l = new();
             l.Add(new Sight(mobId, level, x, y, unixMs));
             if (l.Count > SightsPerMob) l.RemoveAt(0);
@@ -182,10 +228,13 @@ public sealed class SurveyStore
             if (s.Spawns.TryGetValue(mobId, out var a) && a.Count > 0) sp = a.ToList();
             if (s.Mobs.TryGetValue(mobId, out var x) && x.Count > 0) seen = x.ToList();
         }
-        if (keep is not null)
+        // only sightings on ground we can walk to, and not where bots have since looked and found the mob gone
+        var respawn = RespawnMs(map, mobId);
+        bool Keep(Sight p) => (keep is null || keep(p.X, p.Y)) && !Stale(s, p, respawn);
+        lock (_lock)
         {
-            sp = sp?.Where(p => keep(p.X, p.Y)).ToList(); if (sp is { Count: 0 }) sp = null;
-            seen = seen?.Where(p => keep(p.X, p.Y)).ToList(); if (seen is { Count: 0 }) seen = null;
+            sp = sp?.Where(Keep).ToList(); if (sp is { Count: 0 }) sp = null;
+            seen = seen?.Where(Keep).ToList(); if (seen is { Count: 0 }) seen = null;
         }
         // its spawn points (where it appears, not where it wandered or chased us to) when they cluster - two or more in one
         // cell; one respawn seen is a point, not an area: EchoCave's Ec_PhinoFlie had 2 respawns in 2 cells and 200
@@ -215,7 +264,8 @@ public sealed class SurveyStore
             if (s.Spawns.TryGetValue(mobId, out var a)) all.AddRange(a);
             if (s.Mobs.TryGetValue(mobId, out var x)) all.AddRange(x);
         }
-        if (keep is not null) all = all.Where(p => keep(p.X, p.Y)).ToList();
+        var respawn = RespawnMs(map, mobId);
+        lock (_lock) all = all.Where(p => (keep is null || keep(p.X, p.Y)) && !Stale(s, p, respawn)).ToList();
         return all.GroupBy(p => (Cell(p.X), Cell(p.Y)))
             .Select(g => (g.Average(p => p.X), g.Average(p => p.Y), g.Count()))
             .OrderByDescending(t => t.Item3).ToList();

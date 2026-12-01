@@ -348,6 +348,11 @@ public sealed class SurveyLearner : ILearner
     /// sync arrive in the first moments).</summary>
     public const long SettleMs = 3000;
 
+    /// <summary>How often what is in view is recorded as a look (bot behaviour).</summary>
+    public const long LookMs = 5000;
+    private long _lookAt = long.MinValue / 2;
+    private readonly (int Mob, double X, double Y)[] _present = new (int, double, double)[EntityTable.Cap];
+
     /// <inheritdoc/>
     public void Observe(in InboundEvent e, AgentContext ctx)
     {
@@ -355,6 +360,21 @@ public sealed class SurveyLearner : ILearner
         var w = ctx.World; var map = w.Map.MapName;
         if (string.IsNullOrEmpty(map)) return;
         var unix = SystemClock.UnixMs(ctx.Now);
+        // a look: the cells in view and the mob types in them now - a spot looked at long after its mob was last there no
+        // longer counts as the mob's (SurveyStore.Stale)
+        if (ctx.Now - _lookAt >= LookMs && Settled(ctx))
+        {
+            _lookAt = ctx.Now;
+            var n = 0;
+            for (var i = 0; i < w.Entities.Count && n < _present.Length; i++)
+            {
+                var sl = w.Entities.LiveSlot(i);
+                if (w.Entities.MobId(sl) < 0 || w.Entities.IsDead(sl)) continue;
+                var (mx, my) = w.Entities.Pos(sl, ctx.Now);
+                _present[n++] = (w.Entities.MobId(sl), mx, my);
+            }
+            sv.Look(map, w.Self.Pos.X, w.Self.Pos.Y, unix, _present.AsSpan(0, n));
+        }
         switch (e.Kind)
         {
             case InboundKind.EntityAppeared when e.Handle != w.Self.Handle:
