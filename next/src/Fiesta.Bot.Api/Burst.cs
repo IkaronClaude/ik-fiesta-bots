@@ -171,8 +171,8 @@ public static class Burst
         if (realDist > engage && realDist > 0) { fx = tx + (w.Self.Pos.X - tx) * engage / realDist; fy = ty + (w.Self.Pos.Y - ty) * engage / realDist; }
 
         // time to die first: it bounds the simulation
-        Span<int> pSlot = stackalloc int[MaxPack]; Span<double> pDps = stackalloc double[MaxPack], pVar = stackalloc double[MaxPack];
-        var (ttd, unknown) = TimeToDie(ctx, slot, attackers, pSlot, pDps, pVar, out var pn, out var restDps, out var restVar, out var hpEff, joiners ? fx : double.PositiveInfinity, fy);
+        Span<int> pSlot = stackalloc int[MaxPack]; Span<double> pDps = stackalloc double[MaxPack], pVar = stackalloc double[MaxPack], pDelay = stackalloc double[MaxPack];
+        var (ttd, unknown) = TimeToDie(ctx, slot, attackers, pSlot, pDps, pVar, pDelay, out var pn, out var restDps, out var restVar, out var hpEff, joiners ? fx : double.PositiveInfinity, fy);
         // each attacker hits from when it can reach the spot we fight from: a melee mob 400 u off runs there first (its
         // run speed, MobInfo; its reach, learned) - from t 0 a caster's every pull read as if the mob stood on it: L1Mage
         // (lv 20, 312 HP) refused every lone Kebing at 'ttk 14.7 s vs ttd 11.3 s' from 400 u (RouVal01 23:13-23:22)
@@ -183,7 +183,7 @@ public static class Burst
             var (mx, my) = w.Entities.Pos(ms, ctx.Now);
             var gap = MoveController.Dist(mx, my, fx, fy) - MobSight.Reach(ctx, w.Entities.MobId(ms)) - GameRules.PlayerBody;
             var v = d.Mob(w.Entities.MobId(ms)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
-            pStart[i] = gap > 0 && v > 0 ? gap / v : 0;
+            pStart[i] = (gap > 0 && v > 0 ? gap / v : 0) + pDelay[i];   // (+ a walker's time to walk into sight)
         }
 
         // the fight is won when everything on us (and what joins it) is dead, not the target alone: NextA committed on a
@@ -349,8 +349,8 @@ public static class Burst
     /// and its dps (? not measured yet) - a log line's text only.</param>
     public static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot, System.Text.StringBuilder? attackers = null)
     {
-        Span<int> sl = stackalloc int[MaxPack]; Span<double> dp = stackalloc double[MaxPack], va = stackalloc double[MaxPack];
-        return TimeToDie(ctx, targetSlot, attackers, sl, dp, va, out _, out _, out _, out _, double.NaN, double.NaN);
+        Span<int> sl = stackalloc int[MaxPack]; Span<double> dp = stackalloc double[MaxPack], va = stackalloc double[MaxPack], de = stackalloc double[MaxPack];
+        return TimeToDie(ctx, targetSlot, attackers, sl, dp, va, de, out _, out _, out _, out _, double.NaN, double.NaN);
     }
 
     /// <summary>Seconds left of the longest heal over time running on us (client data: a heal skill's state), 0 none.</summary>
@@ -375,11 +375,23 @@ public static class Burst
     /// its slot, dps and per-second variance (the first <see cref="MaxPack"/>; the rest summed in rest*), and the HP we
     /// stand on (ours, a ready stone, less the spells already in the air).</summary>
     internal static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot, System.Text.StringBuilder? attackers,
-        Span<int> pSlot, Span<double> pDps, Span<double> pVar, out int pn, out double restDps, out double restVar, out double hpEff,
+        Span<int> pSlot, Span<double> pDps, Span<double> pVar, Span<double> pDelay, out int pn, out double restDps, out double restVar, out double hpEff,
         double fightX, double fightY)
     {
         var w = ctx.World; var f = w.Fight;
         pn = 0; restDps = 0; restVar = 0;
+        // the fight's own length as we kill (our measured seconds per HP point times the target's HP): a mob that walks into
+        // sight of the spot within it joins too, when its walk gets it there. Only the mobs whose sight covered the spot at
+        // the pull were joiners: NextA pulled a lv-47 GoblinCaptain at 'COMMIT ttk 14.0 s, dps from [GoblinCaptain on us 79]'
+        // and within 6 s two WereBears and two GoblinMages had walked in - dead 30 s later (EldGbl01 18:19:39-18:20:11). A
+        // pull decision only (a fight spot given); the time to die below counts them from their arrival, not from now.
+        var horizon = 0.0;
+        if (!double.IsPositiveInfinity(fightX) && !double.IsNaN(fightX) && targetSlot >= 0)
+        {
+            var sphH = w.Economy.SecondsPerHp(id => ctx.Data.Mob(id)?.MaxHp ?? 0);
+            var thp = w.Entities.Hp(targetSlot) > 0 ? w.Entities.Hp(targetSlot) : ctx.Data.Mob(w.Entities.MobId(targetSlot))?.MaxHp ?? 0;
+            if (sphH > 0 && thp > 0) horizon = sphH * thp;
+        }
         Span<bool> pUnknown = stackalloc bool[MaxPack]; Span<double> pPrior = stackalloc double[MaxPack], pPriorVar = stackalloc double[MaxPack];
         double restPrior = 0, restPriorVar = 0; var restUnknown = 0;
         double dps = 0, dvar = 0, strongest = 0, strongestVar = 0, inFlight = 0, inFlightVar = 0, priorDps = 0, priorVar = 0; var unknown = 0;
@@ -397,7 +409,7 @@ public static class Burst
             // on us: the target, anything that has us as its target, or hit us within its last few intervals
             var iv = ctx.Fact(w.Entities.MobId(sl), MobFact.AttackInterval);
             var recent = iv.Samples > 0 ? 3 * iv.Value : 0;
-            var joins = false;
+            var joins = false; var walkDelay = 0.0;
             // (its targeting us lapses as the world's aggro does: a JokeKebing that ran at L1Archer once read 'on us' for 7 min
             // without a hit, RouCos03 22:18-22:25)
             var onUs = sl == targetSlot || (w.KindOf(sl, ctx.Now) & EntityKind.Aggro) != 0
@@ -414,11 +426,14 @@ public static class Burst
                 // the target stands, as before the fight spot was used (a learned assist radius would replace this)
                 var sameKind = w.Entities.MobId(sl) == w.Entities.MobId(targetSlot);
                 var (tx, ty) = double.IsNaN(fightX) || sameKind ? w.Entities.Pos(targetSlot, ctx.Now) : (fightX, fightY);
-                onUs = joins = MoveController.Dist(cx, cy, tx, ty) < r;
+                var jd = MoveController.Dist(cx, cy, tx, ty);
+                onUs = joins = jd < r;
+                if (!onUs && horizon > 0 && ctx.Data.Mob(w.Entities.MobId(sl)) is { WalkSpeed: > 0 } wm && jd - r <= wm.WalkSpeed * horizon)
+                { onUs = joins = true; walkDelay = (jd - r) / wm.WalkSpeed; }
             }
             if (!onUs) continue;
             var hit = ctx.Hits.Of(ctx, w.Entities.MobId(sl));
-            attackers?.Append(attackers.Length > 0 ? ", " : "").Append(ctx.Data.Mob(w.Entities.MobId(sl))?.Name ?? "?").Append(joins ? " joins" : " on us");
+            attackers?.Append(attackers.Length > 0 ? ", " : "").Append(ctx.Data.Mob(w.Entities.MobId(sl))?.Name ?? "?").Append(walkDelay > 0 ? " walks in" : joins ? " joins" : " on us");
             if (hit.Samples == 0 || iv.Samples == 0)
             {
                 unknown++;
@@ -426,9 +441,15 @@ public static class Burst
                 var um = ctx.Data.Mob(w.Entities.MobId(sl));
                 if (lv <= 0) lv = um?.Level ?? -1;   // the type's level when the wire has not said (0 = not sent)
                 var (pd, pv) = LevelPrior(ctx, lv, um?.GradeType ?? -1);
+                if (walkDelay > 0)
+                {
+                    if (pn < MaxPack) { pSlot[pn] = sl; pUnknown[pn] = true; pPrior[pn] = pd; pPriorVar[pn] = pv; pDps[pn] = 0; pVar[pn] = 0; pDelay[pn] = walkDelay; pn++; }
+                    unknown--;
+                    continue;
+                }
                 priorDps += pd; priorVar += pv;
                 attackers?.Append(" ?").Append(pd > 0 ? "~" + pd.ToString("0") : "");
-                if (pn < MaxPack) { pSlot[pn] = sl; pUnknown[pn] = true; pPrior[pn] = pd; pPriorVar[pn] = pv; pDps[pn] = 0; pVar[pn] = 0; pn++; }
+                if (pn < MaxPack) { pSlot[pn] = sl; pUnknown[pn] = true; pPrior[pn] = pd; pPriorVar[pn] = pv; pDps[pn] = 0; pVar[pn] = 0; pDelay[pn] = 0; pn++; }
                 else { restUnknown++; restPrior += pd; restPriorVar += pv; }
                 continue;
             }
@@ -439,10 +460,16 @@ public static class Burst
             // gap to the highest seen stands in for it.
             var sd = hit.Sd >= 0 ? hit.Sd : hit.Samples > 1 ? Math.Max(0, hit.High - hit.Value) : 0;
             var rate = 1 / Math.Max(1e-3, iv.Value / 1000.0);
+            if (walkDelay > 0)
+            {
+                attackers?.Append(' ').Append((hit.Value * rate).ToString("0")).Append(" from ").Append(walkDelay.ToString("0")).Append(" s");
+                if (pn < MaxPack) { pSlot[pn] = sl; pUnknown[pn] = false; pDps[pn] = hit.Value * rate; pVar[pn] = sd * sd * rate; pDelay[pn] = walkDelay; pn++; }
+                continue;
+            }
             dps += hit.Value * rate;
             attackers?.Append(' ').Append((hit.Value * rate).ToString("0"));
             dvar += sd * sd * rate;
-            if (pn < MaxPack) { pSlot[pn] = sl; pUnknown[pn] = false; pDps[pn] = hit.Value * rate; pVar[pn] = sd * sd * rate; pn++; }
+            if (pn < MaxPack) { pSlot[pn] = sl; pUnknown[pn] = false; pDps[pn] = hit.Value * rate; pVar[pn] = sd * sd * rate; pDelay[pn] = 0; pn++; }
             else { restDps += hit.Value * rate; restVar += sd * sd * rate; }
             if (hit.Value * rate > strongest) { strongest = hit.Value * rate; strongestVar = sd * sd * rate; }
             // a spell it began at us that has not landed yet is a hit already on its way, not a rate: it lands within the
