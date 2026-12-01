@@ -66,15 +66,18 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.LuaString)]
     public (string Map, double X, double Y, double R) MobSpot(int mobId)
     {
-        // answered once per mob for SpotsCacheMs on one map: every swept map's sightings are filtered and clustered and each
+        // answered once per mob for MobSpotCacheMs on one map: every swept map's sightings are filtered and clustered and each
         // candidate priced by route, 4-6 ms a call (up to 94 ms) - the planner asks for the same mobs many times a pass, ran
         // its quest layer over budget three ticks in a row and restarted it (NextA 11:30:46-48, all bots several times an hour)
-        if (_mobSpot.TryGetValue(mobId, out var hit) && hit.MapId == W.Map.MapId && Ctx.Now - hit.At <= SpotsCacheMs) return hit.Spot;
+        // (5 s still left six 4-6 ms misses in 2.5 min on NextA, 11:39-11:42: a plan pass prices ~30 mobs; the survey changes
+        // over minutes and a map change asks again)
+        if (_mobSpot.TryGetValue(mobId, out var hit) && hit.MapId == W.Map.MapId && Ctx.Now - hit.At <= MobSpotCacheMs) return hit.Spot;
         var spot = MobSpotNow(mobId);
         _mobSpot[mobId] = (spot, W.Map.MapId, Ctx.Now);
         return spot;
     }
     private readonly Dictionary<int, ((string Map, double X, double Y, double R) Spot, int MapId, long At)> _mobSpot = new();
+    private const long MobSpotCacheMs = 60000;
 
     private (string Map, double X, double Y, double R) MobSpotNow(int mobId)
     {
