@@ -486,16 +486,29 @@ public class MovesUsTests
         t.Tick(2);
         t.Ctx.World.Self.Seed("Knight", 1, 1, 42);
         t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
-        // fast kills of other types would read it as beatable; its own record: no kill, 3 deaths, 3 abandons, 216 s
+        // fast kills of other types would read it as beatable; its own record at our level 42: no kill, 3 deaths
         t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]>
         {
             [2] = [100, 100000, 0, 500, 0],
-            [1] = [0, 216000, 26, 0, 3, 0, 0, 3],
+            [1] = [0, 216000, 26, 0, 3, 0, 0, 3, 42, 0, 0, 0, 3],
         }), 0, 0);
         for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000);
         for (var i = 0; i < 6; i++) t.Ctx.Knowledge.SampleHitOn(1, "Knight", 20);
         t.Tick();
         Assert.True(Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1).Stronger);
+        // one death at our level is not enough (a pack, a route), nor a record without levels
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]>
+        {
+            [1] = [0, 216000, 26, 0, 3, 0, 0, 3, 42, 0, 0, 0, 1],
+        }), 0, 0);
+        t.Tick();
+        Assert.False(Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1).Stronger);
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]>
+        {
+            [1] = [0, 216000, 26, 0, 3, 0, 0, 3],
+        }), 0, 0);
+        t.Tick();
+        Assert.False(Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1).Stronger);
         // with levels on the record: died to it at level 41, no kill there - at 42 the next try decides (a level-up asks
         // again), and its weak measured hits read beatable
         t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]>
