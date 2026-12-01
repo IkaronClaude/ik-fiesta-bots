@@ -346,6 +346,10 @@ public sealed class SurveyStore
             if (s.Spawns.TryGetValue(mobId, out var a) && a.Count > 0) sp = a.ToList();
             if (s.Mobs.TryGetValue(mobId, out var x) && x.Count > 0) seen = x.ToList();
         }
+        // nothing seen of it on this map: no area, and no respawn time to look up (atlas.mobSpot asks every swept map for
+        // each mob, ~30 mobs a plan pass: the lookup's miss sorted every map's respawn gaps, per map and mob - up to 39 ms a
+        // call, NextA's quest layer over budget three times in a row and halted, 20:00)
+        if (sp is null && seen is null) return null;
         // only sightings on ground we can walk to, and not where bots have since looked and found the mob gone
         var respawn = CachedRespawnMs(map, mobId);
         bool Keep(Sight p) => (keep is null || keep(p.X, p.Y)) && !Stale(s, p, respawn);
@@ -398,12 +402,29 @@ public sealed class SurveyStore
         lock (_lock)
         {
             if (Of(map).Respawns.TryGetValue(mobId, out var own) && own.Count > 0) return Median(own.ToList());
-            var any = _maps.Values.SelectMany(m => m.Respawns.TryGetValue(mobId, out var g) ? g : (IEnumerable<long>)[]).ToList();
-            if (any.Count > 0) return Median(any);
-            var all = _maps.Values.SelectMany(m => m.Respawns.Values.SelectMany(g => g)).ToList();
-            return all.Count > 0 ? Median(all) : -1;
         }
+        // the type's gaps on every map, else every type's: the same for each map, so kept once per type (and once for all)
+        // for the cache window rather than gathered and sorted again for each map that asks
+        var now = Environment.TickCount64;
+        if (_typeRespawn.TryGetValue(mobId, out var t) && now - t.At < RespawnCacheMs) return t.Ms;
+        long ms;
+        lock (_lock)
+        {
+            var any = _maps.Values.SelectMany(m => m.Respawns.TryGetValue(mobId, out var g) ? g : (IEnumerable<long>)[]).ToList();
+            if (any.Count > 0) ms = Median(any);
+            else if (now - _allRespawn.At < RespawnCacheMs) ms = _allRespawn.Ms;
+            else
+            {
+                var all = _maps.Values.SelectMany(m => m.Respawns.Values.SelectMany(g => g)).ToList();
+                ms = all.Count > 0 ? Median(all) : -1;
+                _allRespawn = (now, ms);
+            }
+        }
+        _typeRespawn[mobId] = (now, ms);
+        return ms;
     }
+    private readonly ConcurrentDictionary<int, (long At, long Ms)> _typeRespawn = new();
+    private (long At, long Ms) _allRespawn = (long.MinValue / 2, -1);
 
     private List<Sight>? Densest(List<Sight>? l) =>
         l is null || l.Count == 0 ? null : l.GroupBy(p => (Cell(p.X), Cell(p.Y))).OrderByDescending(g => g.Count()).First().ToList();
