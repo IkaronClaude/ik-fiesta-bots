@@ -975,6 +975,15 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     /// client table numbers them; -1 none) and amount.</summary>
     [LuaFn] public (int Kind, int Value) UseEffect(int itemId) => Ctx.Data.Item(itemId) is { } i ? (i.UseEffect, i.UseValue) : (-1, 0);
 
+    /// <summary>The cooldown (ms) of the skill an item is used through (ItemInfo ItemUseSkill -> its ActiveSkill row's
+    /// DlyTime), shared by every item used through that skill - each potion goes through 'UsePotion', whose delay refused
+    /// L1Archer's drinks 1.2 s apart (ValDn01 02:18-02:21); -1 none.</summary>
+    [LuaFn]
+    public int UseDelayMs(int itemId)
+    {
+        if (Ctx.Data.Item(itemId) is not { } i || string.IsNullOrEmpty(i.ItemUseSkill) || i.ItemUseSkill == "-") return -1;
+        return Ctx.Data.SkillByInx(i.ItemUseSkill)?.DelayMs ?? -1;
+    }
     /// <summary>Is the item a potion of a kind (0 HP, 1 SP) that we may drink now: used through the potion skill
     /// (ItemInfo ItemUseSkill "UsePotion"), an instant restore of that kind, our level and class?</summary>
     [LuaFn]

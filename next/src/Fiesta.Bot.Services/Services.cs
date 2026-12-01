@@ -189,6 +189,8 @@ public interface IClientData
     MobInfoRow? Mob(int id);
     /// <summary>ActiveSkill by id.</summary>
     ActiveSkillRow? Skill(int id);
+    /// <summary>A skill by its InxName (an item's ItemUseSkill names one), null when absent.</summary>
+    ActiveSkillRow? SkillByInx(string inxName) => null;
     /// <summary>ItemInfo by id.</summary>
     ItemInfoRow? Item(int id);
     /// <summary>MapInfo by id.</summary>
@@ -657,6 +659,15 @@ public sealed class ClientData : IClientData
     public MobInfoRow? Mob(int id) => _mobs.Value.GetValueOrDefault(id);
     /// <inheritdoc/>
     public ActiveSkillRow? Skill(int id) => _skills.Value.GetValueOrDefault(id);
+    /// <inheritdoc/>
+    public ActiveSkillRow? SkillByInx(string inxName) => _skillByInx.Value.GetValueOrDefault(inxName);
+    private Lazy<Dictionary<string, ActiveSkillRow>>? _skillByInxLazy;
+    private Lazy<Dictionary<string, ActiveSkillRow>> _skillByInx => _skillByInxLazy ??= new(() =>
+    {
+        var d = new Dictionary<string, ActiveSkillRow>(StringComparer.Ordinal);
+        foreach (var s in _skills.Value.Values) d.TryAdd(s.InxName, s);
+        return d;
+    });
     /// <inheritdoc/>
     public ItemInfoRow? Item(int id) => _items.Value.GetValueOrDefault(id);
     /// <summary>Every ItemInfo row (for whole-table questions such as the best piece for a slot; callers cache).</summary>
