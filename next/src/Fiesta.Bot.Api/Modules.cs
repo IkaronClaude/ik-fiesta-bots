@@ -168,6 +168,21 @@ public sealed partial class EntsModule(AgentContext ctx) : ApiModule(ctx)
     public LuaIter Near(double r, int mask = 0) { var s = Ctx.Scratch(1024); var n = Collect(r, mask, s); return ApiScope.Iter(s[..n]); }
     /// <summary>Count within r.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)] public int Count(double r, int mask = 0) => Collect(r, mask, Ctx.Scratch(1024));
+    /// <summary>Is the entity on a move that leads away from us (still moving, its leg ending more than
+    /// <see cref="MovingAwayMargin"/> farther from us than where it is now)? A pull chases it and it does not close: L1Joker
+    /// and L1Cleric went for SilverySlimes, SkelWarriors and SkelArchers 560-714 u off that walked away at ~100 u/s,
+    /// dropped them 'not closing', rode back to the zone and did it again, 21 go / work rounds in 10 min (RouTemDn01 18:43).</summary>
+    [LuaFn]
+    public bool MovingAway(int h)
+    {
+        var sl = W.Entities.SlotOf(h); if (sl < 0) return false;
+        var (vx, vy) = W.Entities.Velocity(sl, Ctx.Now);
+        if (vx == 0 && vy == 0) return false;
+        var (x, y) = W.Entities.Pos(sl, Ctx.Now); var (ex, ey) = W.Entities.LegEnd(sl); var (px, py) = W.Self.Pos;
+        return MoveController.Dist(px, py, ex, ey) > MoveController.Dist(px, py, x, y) + MovingAwayMargin;
+    }
+    /// <summary>How much farther a leg must end for its mob to be moving away (bot behaviour: past a step's jitter).</summary>
+    public const double MovingAwayMargin = 50;
     /// <summary>Nearest matching handle, -1 none.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
     public int Nearest(int mask = 0, double r = -1)
