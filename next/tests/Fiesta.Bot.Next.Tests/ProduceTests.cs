@@ -123,6 +123,10 @@ layers:
         Assert.Equal(ActionState.Failed, t.Ctx.Actions.Get(a).State);
         Assert.Contains("not offered by the NPC", r.P.FailReason);
         Assert.Contains("0x0B47", r.P.FailReason);
+        // the action carries the game's code, so the brain reads why (it saw only 'failed: ok' and travelled back to the
+        // quest every 30 min: L1Mage, 65481, 00:19 / 00:49)
+        Assert.Equal(0x0B47, t.Ctx.Actions.Get(a).Code);
+        Assert.Contains("not offered by the NPC", ErrorCodes.Describe(t.Ctx.Actions.Get(a).Code));
     }
 
     [Fact]
