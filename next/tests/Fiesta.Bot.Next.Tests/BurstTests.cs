@@ -476,4 +476,27 @@ public class MovesUsTests
         Assert.True(strong.Stronger, $"ttk {strong.TtkS:0.0} s vs ttd {strong.TtdS:0.0} s");
         Assert.True(strong.TtdS < strong.TtkS);
     }
+
+    /// <summary>The abstates a type puts on us count (operator 2026-12-01): a fight we spend half disabled (fear, stun) takes
+    /// twice as long for us while it keeps hitting - a type we beat on dps alone becomes one that beats us.</summary>
+    [Fact]
+    public void A_mob_that_disables_us_is_judged_stronger()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Knight", 1, 1, 42);
+        t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+        // 10 kills of type 1 (500 HP) in 50 s: 5 s each; it hits 120 a second -> 8.3 s to kill us: we win on dps alone
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 50000, 0, 500, 0] }), 0, 0);
+        for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000);
+        for (var i = 0; i < 6; i++) t.Ctx.Knowledge.SampleHitOn(1, "Knight", 120);
+        t.Tick();
+        Assert.False(Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1).Stronger);
+        // and it held us disabled for 25 of those 50 fight seconds
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 50000, 0, 500, 0, 0, 0, 0, 0, 0, 0, 25000] }), 0, 0);
+        t.Tick();
+        var j = Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1);
+        Assert.True(j.Stronger, $"ttk {j.TtkS:0.0} s vs ttd {j.TtdS:0.0} s");
+        Assert.Equal(10, j.TtkS, 1);
+    }
 }

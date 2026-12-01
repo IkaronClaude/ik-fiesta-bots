@@ -1138,7 +1138,25 @@ public sealed class WorldState
                 break;
             case InboundKind.SelfAbstate:
                 // ours (no handle on the wire, or our own) or an entity in view (allies and enemies alike)
-                if (e.Handle < 0 || e.Handle == me || me < 0) Self.SetAbstate((int)e.A, e.B == 1, e.C > 0 ? now + e.C : long.MaxValue, now);
+                if (e.Handle < 0 || e.Handle == me || me < 0)
+                {
+                    Self.SetAbstate((int)e.A, e.B == 1, e.C > 0 ? now + e.C : long.MaxValue, now);
+                    // a no-act abstate (fear, stun) on us: its time counts against every type on us now (the wire does not
+                    // name the caster; fights without it dilute the share of a type that never casts it)
+                    if (e.B == 1 && e.C > 0 && Data is ClientData cd && cd.IsNoActState((int)e.A))
+                    {
+                        Span<int> seen = stackalloc int[16]; var ns = 0;
+                        for (var i = 0; i < Entities.Count && ns < seen.Length; i++)
+                        {
+                            var sl = Entities.LiveSlot(i);
+                            if ((KindOf(sl, now) & EntityKind.Aggro) == 0) continue;
+                            var mt = Entities.Mob[sl]; if (mt < 0) continue;
+                            var dup = false; for (var k = 0; k < ns; k++) if (seen[k] == mt) { dup = true; break; }
+                            if (dup) continue;
+                            seen[ns++] = mt; Economy.Disabled(mt, e.C);
+                        }
+                    }
+                }
                 else if (Entities.SlotOf(e.Handle) is var es and >= 0 && !Entities.Dead[es]) { Entities.SetAbstate(es, (int)e.A, e.B == 1, e.C > 0 ? now + e.C : long.MaxValue); Bump(WorldComponent.Entities); }
                 break;
             case InboundKind.Damage:
