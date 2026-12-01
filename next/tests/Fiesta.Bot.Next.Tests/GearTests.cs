@@ -94,6 +94,25 @@ public class GearTests
         Assert.Equal(4242, atlas.ServiceSpot(role).NpcId);
     }
 
+    /// <summary>A shop's remembered list is judged for us now: never seen -1; seen with nothing we would wear over ours 0;
+    /// else the cheapest upgrade's price (NextA rode 4.5 min from its hunt to a smith whose list held nothing for it).</summary>
+    [Fact]
+    public void A_known_shop_list_says_whether_a_smith_holds_an_upgrade()
+    {
+        using var t = Bot();
+        t.Tick(2);
+        if (t.Ctx.Knowledge is not KnowledgeStore ks) return;
+        Wear(t, Feet, BetterBoots);
+        t.Tick();
+        var items = new Fiesta.Bot.Api.ItemsModule(t.Ctx);
+        Assert.Equal(-1, items.ShopUpgradePrice(901));            // never opened
+        ks.ShopOpened(901, "TestMap", 0, 0);
+        ks.ShopSells(901, Boots);                                 // worse than the worn boots
+        Assert.Equal(0, items.ShopUpgradePrice(901));
+        ks.ShopSells(901, GoodSword);                             // nothing in the main hand: an upgrade
+        Assert.Equal(t.Ctx.Data.Item(GoodSword)!.BuyPrice, items.ShopUpgradePrice(901));
+    }
+
     /// <summary>A ring's worth is the stats it grants (GradeItemOption), not its empty ItemInfo numbers: scored 0, no ring or
     /// earring was ever an upgrade and L1Sentinel's slots stayed empty at level 61.</summary>
     [Fact]

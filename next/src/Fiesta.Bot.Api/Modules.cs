@@ -1330,6 +1330,26 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Is the item an upgrade over what it would replace (usable by our class at our level)? See
     /// <see cref="UpgradeGain"/>.</summary>
     [LuaFn] public bool IsUpgrade(int itemId) => Gain(itemId).Upgrade;
+    /// <summary>A shop's remembered stock (the shop lists seen, host-wide and across restarts) judged for us now: -1 its list
+    /// was never seen; 0 seen, and nothing in it is a piece of gear we would wear over ours (<see cref="IsUpgrade"/>) and do
+    /// not hold; else the cheapest such piece's price. A smith visit to a list already known to hold nothing for us is a
+    /// trip for nothing: NextA left its hunt on arrival in EldGbl01 for the Eld smith, 4.5 min each way, and 'the visit
+    /// changed nothing' (19:16-19:20).</summary>
+    [LuaFn]
+    public int ShopUpgradePrice(int npcId)
+    {
+        if (Ctx.Knowledge is not KnowledgeStore ks) return -1;
+        var seen = false; var best = int.MaxValue;
+        foreach (var o in ks.ShopOffers())
+        {
+            if (o.NpcId != npcId) continue;
+            seen = true;
+            if (EquipSlot(o.ItemId) <= 0 || Count(o.ItemId) > 0 || !IsUpgrade(o.ItemId)) continue;
+            var p = BuyPrice(o.ItemId);
+            if (p > 0 && p < best) best = p;
+        }
+        return !seen ? -1 : best == int.MaxValue ? 0 : best;
+    }
 
     /// <summary>What wearing the item gains in <see cref="GearScore"/> over what it takes off; negative infinity when we
     /// may not wear it. Hands count as one: a two-hander takes off everything in both hands, and a shield or one-hander
