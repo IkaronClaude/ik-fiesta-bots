@@ -983,6 +983,27 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>Item id and lot at a slot (-1, 0 empty).</summary>
     [LuaFn] public (int ItemId, int Lot) At(int slot) => B.At(slot);
+    /// <summary>Bag slots the auto-arrange would free by stacking: per item id, the slots it fills less the slots its total
+    /// needs at its MaxLot (ItemInfo). The sort fired only when the bag got fuller than at the last one, never at 0 free:
+    /// L1Archer's last sort was at 00:06 with the bag full, and at 08:19 it held Return Scrolls in five slots and HP Potions
+    /// in two while every hand-in needing two free slots was refused ('All your Inventory Bags are full').</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.On)]
+    public int Mergeable()
+    {
+        var freed = 0;
+        for (var i = 0; i < B.Size; i++)
+        {
+            var (it, _) = B.At(i);
+            if (it < 0 || Ctx.Data.Item(it) is not { MaxLot: > 1 } d) continue;
+            var first = true;
+            for (var j = 0; j < i && first; j++) if (B.At(j).ItemId == it) first = false;
+            if (!first) continue;
+            int slots = 0; long lots = 0;
+            for (var k = i; k < B.Size; k++) { var (ik, lk) = B.At(k); if (ik == it) { slots++; lots += Math.Max(1, lk); } }
+            freed += slots - (int)((lots + d.MaxLot - 1) / d.MaxLot);
+        }
+        return freed;
+    }
     /// <summary>ItemInfo class.</summary>
     [LuaFn] public int Class(int itemId) => Ctx.Data.Item(itemId)?.ItemClass ?? -1;
     /// <summary>Required level.</summary>
@@ -1395,6 +1416,8 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>The NPC (MobInfo id) a quest is handed in to: its last talk objective, else its giver; -1 unknown.</summary>
     [LuaFn]
     public int HandinNpc(int q) => Ctx.Data.Quest(q) is { } d ? HandinNpcOf(d) : -1;
+    /// <summary>Free bag slots the quest's hand-in script asks for (0 none): see <see cref="QuestScripts.HandinFreeSlots"/>.</summary>
+    [LuaFn] public int HandinFree(int q) => QuestScripts.HandinFreeSlots(Ctx.Data.Quest(q)?.Script);
     private static int HandinNpcOf(QuestDef d)
     {
         for (var i = d.Objectives.Count - 1; i >= 0; i--) if (d.Objectives[i].Kind == QuestObjectiveKind.Talk && d.Objectives[i].MobId > 0) return d.Objectives[i].MobId;

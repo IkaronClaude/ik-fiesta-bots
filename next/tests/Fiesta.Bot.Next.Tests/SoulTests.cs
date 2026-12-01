@@ -219,6 +219,20 @@ END
         Assert.False(log.TalkStillUndone(385));
     }
 
+    /// <summary>The hand-in's free-slot check is read from its script (Restless Nus: GET_PLAYER_EMPTY_INVENTORY VAR1, IF VAR1
+    /// &lt; 2 GOTO the 'bag full' page).</summary>
+    [Fact]
+    public void A_hand_in_script_names_the_free_slots_it_needs()
+    {
+        const string restlessNus = "[SCRIPT_START]\nSAY 10172 NPC\nIF RESULT == 1 GOTO MARK1\nEND\n[SCRIPT_DOING]\nSAY 10179 NPC\nEND\n" +
+            "[SCRIPT_END]\nSAY 10177 ME\nSAY 10178 NPC\n\nGET_PLAYER_EMPTY_INVENTORY VAR1\nIF VAR1 < 2 GOTO MARK100\n\nDONE\n\nEND\n\n:MARK100\nSAY 106 NPC\nEND";
+        Assert.Equal(2, QuestScripts.HandinFreeSlots(restlessNus));
+        Assert.Equal(0, QuestScripts.HandinFreeSlots("[SCRIPT_END]\nSAY 1 NPC\nDONE\nEND"));
+        // the same check at the accept (a quest that hands an item out) is not the hand-in's
+        Assert.Equal(0, QuestScripts.HandinFreeSlots("[SCRIPT_START]\nGET_PLAYER_EMPTY_INVENTORY VAR1\nIF VAR1 < 1 GOTO X\n[SCRIPT_END]\nDONE"));
+        Assert.Equal(0, QuestScripts.HandinFreeSlots(null));
+    }
+
     /// <summary>The in-progress talk outlives a restart: saved, restored into a fresh session before the login list, it
     /// holds the quest while the list brings it back unchanged (L1Cleric re-rode to Hopeless James 2 after every restart).</summary>
     [Fact]

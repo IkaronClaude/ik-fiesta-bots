@@ -28,6 +28,25 @@ public class GearTests
     }
 
     private static void Wear(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 8, b: slot, c: item);
+
+    /// <summary>items.mergeable: the slots stacking would free - split stacks of a stackable item, not single gear pieces
+    /// (L1Archer's full bag held Return Scrolls in five slots and its sort never ran).</summary>
+    [Fact]
+    public void Mergeable_counts_the_slots_stacking_frees()
+    {
+        var d = new TestData();
+        d.Items[20] = new ItemInfoRow(20, "Scroll", "Scroll", 0, 0, 0, 1, 0, 1, 1, 50, 0, "-");
+        d.Items[21] = new ItemInfoRow(21, "Potion", "Potion", 0, 0, 0, 1, 0, 1, 1, 10, 0, "-");
+        d.Items[Boots] = Gear(Boots, "Boots", Feet, 0, 0, ac: 5);
+        using var t = new TestBot(d);
+        t.Tick(2);
+        void Put(int slot, int item, int lot) => t.Ev(InboundKind.ItemCell, a: 9, b: slot, c: item, x: (uint)lot);
+        Put(0, 20, 1); Put(1, 20, 11); Put(2, 20, 22); Put(3, 20, 1);   // 35 scrolls in 4 slots: 1 slot at 50 a stack
+        Put(4, 21, 4); Put(5, 21, 5); Put(6, 21, 9);                     // 18 potions in 3 slots: 2 at 10 a stack
+        Put(7, Boots, 1); Put(8, Boots, 1);                              // gear does not stack
+        t.Tick();
+        Assert.Equal(3 + 1, new Fiesta.Bot.Api.ItemsModule(t.Ctx).Mergeable());
+    }
     private static void Bag(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 9, b: slot, c: item, x: 1);
 
     /// <summary>The service-spot answer stands until what it depends on changes, not a 10 s timer (each expiry re-priced

@@ -905,6 +905,28 @@ public sealed class QuestDialogueProcedure(int npcHandle, int questId, int rewar
 /// <summary>Quest script reading (client QuestData script text).</summary>
 public static class QuestScripts
 {
+    /// <summary>Free bag slots the hand-in needs: its [SCRIPT_END] reads GET_PLAYER_EMPTY_INVENTORY into a variable and
+    /// refuses (page 106, 'All your Inventory Bags are full') when it is below N (IF VARx &lt; N). 0 when the script asks
+    /// nothing. L1Archer handed in quests 63, 53, 261 and 239 with its bag full, was told so each time, and gave them up for
+    /// 10-810 min (08:12-08:19).</summary>
+    public static int HandinFreeSlots(string? script)
+    {
+        if (string.IsNullOrWhiteSpace(script)) return 0;
+        var section = ""; string? v = null; var need = 0;
+        foreach (var raw in script.Split('\n'))
+        {
+            var l = raw.Trim();
+            if (l.StartsWith('[')) { section = l.ToUpperInvariant(); continue; }
+            if (section != "[SCRIPT_END]") continue;
+            var p = l.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (p.Length >= 2 && p[0].Equals("GET_PLAYER_EMPTY_INVENTORY", StringComparison.OrdinalIgnoreCase)) { v = p[1]; continue; }
+            // IF VAR1 < 2 GOTO ...: the hand-in goes on with at least 2 free
+            if (v is not null && p.Length >= 4 && p[0].Equals("IF", StringComparison.OrdinalIgnoreCase) && p[1].Equals(v, StringComparison.OrdinalIgnoreCase)
+                && p[2] == "<" && int.TryParse(p[3], out var n)) need = Math.Max(need, n);
+        }
+        return need;
+    }
+
     /// <summary>Does the SAY page <paramref name="dialog"/> belong to the script's [SCRIPT_DOING] section (the talk while
     /// the quest is still under way)?</summary>
     public static bool InDoing(string? script, int dialog)
