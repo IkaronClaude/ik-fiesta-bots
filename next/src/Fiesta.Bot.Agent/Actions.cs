@@ -441,6 +441,7 @@ public static class ErrorCodes
         0x0FC4 => "cast refused: casting another skill now",
         0x0FC6 => "cast refused: incorrect skill",
         0x0FCA => "cast refused: out of range",
+        0x0FD1 => "cast refused: an attack block on the line to the target",
         0x0FC8 => "cast refused: cannot use the skill yet (cooldown)",
         0x0FC1 => "cast refused: right after our map entry",
         0x0FC9 => "cast refused: not enough SP",

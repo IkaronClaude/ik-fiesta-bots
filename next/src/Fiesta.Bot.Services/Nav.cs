@@ -93,6 +93,45 @@ public sealed class BlockLayer
         => _attack is not null && ((uint)tx >= (uint)Width || (uint)ty >= (uint)Height || (_attack[ty * _stride + (tx >> 3)] & (1 << (tx & 7))) != 0);
     /// <summary>Has an attack-block layer.</summary>
     public bool HasAttackLayer => _attack is not null;
+
+    // Attack blocks learned from the game's answers. The game refuses a skill ("Failed to Cast the Skill.", 0x0FD1) whose
+    // straight line to its target crosses an attack block, and the client data of some maps has no attack layer the game
+    // keeps one for (RouTemDn01: L1Archer's Multi-Shot refused 470 times in 30 s at a JewelTombRaider, 23:47). Every tile of
+    // a refused line is suspect, every tile of a line a cast was started over is clear; a tile is blocked while suspect
+    // and not clear - more answers narrow the block down. Shared by every bot on the map, as the layer is.
+    private readonly HashSet<long> _suspect = new(), _clear = new();
+    private readonly object _learnLock = new();
+    private volatile int _suspects;
+    /// <summary>Tiles a refused line ends in or starts from (ours, the target's) are not the block.</summary>
+    public const int LearnedEndTiles = 2;
+    private const int MaxLearned = 200_000;
+    /// <summary>Has any learned attack block.</summary>
+    public bool HasLearnedAttack => _suspects > 0;
+    /// <summary>Learn from a skill's line: refused (a block somewhere on it) or started (clear all along).</summary>
+    public void LearnAttackLine(double fx, double fy, double tx, double ty, bool refused)
+    {
+        var d = Math.Sqrt((tx - fx) * (tx - fx) + (ty - fy) * (ty - fy));
+        var n = Math.Max(1, (int)(d / WorldPerTile));
+        lock (_learnLock)
+        {
+            var set = refused ? _suspect : _clear;
+            if (set.Count >= MaxLearned) return;
+            for (var i = 0; i <= n; i++)
+            {
+                if (refused && (i < LearnedEndTiles || i > n - LearnedEndTiles)) continue;
+                var (x, y) = ToTile(fx + (tx - fx) * i / n, fy + (ty - fy) * i / n);
+                set.Add(((long)x << 32) | (uint)y);
+            }
+            _suspects = _suspect.Count;
+        }
+    }
+    /// <summary>Is the tile a learned attack block (suspect and never on a clear line)?</summary>
+    public bool LearnedAttackBlocked(int tx, int ty)
+    {
+        if (_suspects == 0) return false;
+        var k = ((long)tx << 32) | (uint)ty;
+        lock (_learnLock) return _suspect.Contains(k) && !_clear.Contains(k);
+    }
     /// <summary>World to tile.</summary>
     public static (int Tx, int Ty) ToTile(double x, double y) => ((int)Math.Floor(x / WorldPerTile), (int)Math.Floor(y / WorldPerTile));
     /// <summary>Walkable at a world point.</summary>
