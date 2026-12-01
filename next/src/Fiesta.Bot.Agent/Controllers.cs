@@ -1397,6 +1397,9 @@ public static class GameRules
         return Math.Max(0, (long)Math.Ceiling(g.Value) - (ctx.Now - at));
     }
 
+    /// <summary>EMPOWALLOC_ACK's 'done' (seen live: the skill list that followed showed the points placed).</summary>
+    public const int EmpowAllocOk = 0x0881;
+
     /// <summary>Does an abnormal state on us forbid attacking and casting now (client data: its no-act action)?</summary>
     public static bool Stunned(AgentContext ctx)
     {
