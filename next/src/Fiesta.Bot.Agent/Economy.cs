@@ -150,6 +150,15 @@ public sealed class Economy
         _lossByLevel[level] = (c.Sum + amount, c.Span + Math.Max(0, span), c.N + 1);
         if (_lossMin < 0 || level < _lossMin) _lossMin = level;
     }
+    /// <summary>Take back a loss the game did not take (its own exp, sent next, still holds what the loss frame said was
+    /// gone): the frame is not a death's cost.</summary>
+    internal void UndoLoss(int level, long amount, long span)
+    {
+        if (!_lossByLevel.TryGetValue(level, out var c) || c.N <= 0) return;
+        if (c.N == 1) _lossByLevel.Remove(level);
+        else _lossByLevel[level] = (Math.Max(0, c.Sum - amount), Math.Max(0, c.Span - Math.Max(0, span)), c.N - 1);
+        if (_expLostN > 0) { _expLostSum = Math.Max(0, _expLostSum - amount); _expLostN--; }
+    }
     /// <summary>The fraction of a level's span a death takes at a level: the measured fraction (the nearest measured level
     /// at or below, else the nearest above), -1 none measured yet (use the prior).</summary>
     public double LossFraction(int level)

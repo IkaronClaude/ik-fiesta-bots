@@ -696,6 +696,13 @@ public sealed class BotAgent
             case InboundKind.EntityMode when e.Handle == Context.World.Self.Handle:
                 log.Log(LogCategory.Combat, LogLevel.Info, $"our mode -> {(e.A == 2 ? "battle" : $"normal ({e.A})")} (server 0x2009)");
                 break;
+            case InboundKind.SelfBase when Context.World.Self.LossUndone.Amount > 0:
+            {
+                var u = Context.World.Self.LossUndone;
+                log.Log(LogCategory.Core, LogLevel.Note, $"EXPLOST of {u.Amount} at level {u.Level} NOT TAKEN: the game's exp is {Context.World.Self.Exp}, {u.Before} before the frame - not counted as a death's cost");
+                Context.World.Self.LossUndone = default;
+                break;
+            }
             case InboundKind.FieldAttribute:
                 log.Log(LogCategory.Nav, e.A != 0 ? LogLevel.Note : LogLevel.Info,
                     $"map {Context.World.Map.MapName}: {(e.A != 0 ? "INSTANCE" : "open world")} (server field map type {e.A})");
