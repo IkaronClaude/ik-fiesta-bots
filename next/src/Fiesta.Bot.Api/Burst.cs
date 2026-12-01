@@ -172,6 +172,9 @@ public static class Burst
             // a skill our weapon cannot use is no part of the plan (Slice and Dice with an axe opened every plan and was
             // refused, NextA 17:27)
             if (!GameRules.WeaponMeets(ctx, sk.DemandType)) continue;
+            // nor a rank a stronger one of its group supersedes (CanUse refuses it: CombatController.Superseded) - L1Joker's
+            // plans opened with Claw Lunge [01] after it learned [03], and the melee refused it each time (EldCem01 21:25)
+            if (ctx.Combat.Superseded(ctx, id)) continue;
             var (mean, sd, n) = f.Skill(id);
             if (n == 0)
             {
