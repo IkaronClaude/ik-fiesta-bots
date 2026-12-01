@@ -227,6 +227,21 @@ public sealed partial class EntsModule(AgentContext ctx) : ApiModule(ctx)
         }
         return false;
     }
+    /// <summary>How long it stays unable to act (its longest stun-like state still running), ms; 0 none. A mount summon
+    /// (a cast a hit cancels) fits inside it.</summary>
+    [LuaFn]
+    public double StunLeftMs(int h)
+    {
+        var s = Slot(h);
+        if (s < 0 || Ctx.Data is not Fiesta.Bot.Services.ClientData cd) return 0;
+        var e = W.Entities; long left = 0;
+        for (var i = 0; i < e.AbstateCount(s); i++)
+        {
+            var (id, end) = e.Abstate(s, i);
+            if (end > Ctx.Now && cd.IsNoActState(id)) left = Math.Max(left, end - Ctx.Now);
+        }
+        return left;
+    }
     /// <summary>Ms since it last hit us, -1 never.</summary>
     [LuaFn] public long LastHitUsMs(int h) { var s = Slot(h); if (s < 0) return -1; var t = W.Entities.LastHitUsAt(s); return t < 0 ? -1 : Ctx.Now - t; }
     /// <summary>Body size.</summary>
@@ -855,6 +870,13 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>Milliseconds until our mount can be summoned again (its cooldown since we got off), 0 ready, -1 no mount.</summary>
     [LuaFn] public double MountReadyMs() { var slot = Mounts.FindMount(Ctx); return slot < 0 ? -1 : MountCoolLeftMs(slot); }
+    /// <summary>Our mount's summon cast (ms, from its riding data), -1 no mount.</summary>
+    [LuaFn]
+    public double MountCastMs()
+    {
+        var slot = Mounts.FindMount(Ctx);
+        return slot < 0 || (Ctx.Data as ClientData)?.Mount(Ctx.World.Bag.At(slot).ItemId) is not { } m ? -1 : m.CastMs;
+    }
     /// <summary>Dismount (procedure).</summary>
     [LuaFn] public int Dismount() => Id(Ctx.Procedures.Start(new DismountProcedure(), ActionKind.Dismount, CallingLayer, Ctx));
     /// <summary>Use the item in a bag slot.</summary>
