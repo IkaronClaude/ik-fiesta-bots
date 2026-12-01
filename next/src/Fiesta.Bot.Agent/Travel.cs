@@ -39,10 +39,14 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     /// (the operator: allow the leg back slowly on level-up), shrinks with the square of max HP grown since (better gear,
     /// more levels: the same hits take less of us), and is gone once the mobs there ignore us (more than
     /// <see cref="GameRules.MobIgnoresLevelGap"/> levels below).</summary>
-    public static double MarkWeight(DangerMark m, int level, double maxHp, double speed = 0)
+    public static double MarkWeight(DangerMark m, int level, double maxHp, double speed = 0, long nowUnixMs = 0)
     {
         if (m.MobLevel >= 0 && m.MobLevel + GameRules.MobIgnoresLevelGap < level) return 0;
         var w = (m.Died ? 2 : m.HpLost) * Math.Sqrt(Math.Max(1, m.Attackers));
+        // ... and it fades with age (MarkHalfLifeMs): every bot's marks are kept and none aged, so a field many bots worked
+        // read as tens of deaths, and capped at one a pick every route out of Eld read a whole death - L1Cleric took a
+        // 0.06 exp/s grind over a hand-in (18:04). A mark with no time (an old file) counts as long faded.
+        if (nowUnixMs > 0) w *= m.AtUnixMs > 0 ? Math.Pow(0.5, Math.Max(0, nowUnixMs - m.AtUnixMs) / (double)MarkHalfLifeMs) : 0;
         if (level > m.OurLevel) w *= Math.Pow(0.5, level - m.OurLevel);
         if (maxHp > 0 && m.OurMaxHp > 0 && maxHp > m.OurMaxHp) w *= (m.OurMaxHp / maxHp) * (m.OurMaxHp / maxHp);
         // faster now (a mount, a faster mount): the mobs there keep up with less of the walk (operator: a new mount
@@ -91,8 +95,11 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
             a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi
                 ? (mi.Level > lv ? RouteAboveCost * (mi.Level - lv) * (mi.Level - lv) : 0) + TripFightCost(econ.Mob(a.MobId), mi.Level, lv, speed)
                 : 0,
-            m => MarkWeight(m, lv, maxHp, speed));
+            m => MarkWeight(m, lv, maxHp, speed, SystemClock.UnixMs(ctx.Now)));
     }
+    /// <summary>A danger mark's half-life (bot behaviour: the spot's mobs stay, but the fight that left the mark was an earlier
+    /// build of the bot or another bot - what still kills us leaves fresh marks).</summary>
+    public const long MarkHalfLifeMs = 2 * 3600_000;
 
     /// <summary>Target map name.</summary>
     public string TargetMap { get; } = targetMap;

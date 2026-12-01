@@ -23,6 +23,18 @@ public class DangerMarkTests
         Assert.True(TravelProcedure.MarkWeight(survived, 32, 1000) < now);
     }
 
+    /// <summary>A mark fades with age: half its weight a half-life on; one with no time counts as long faded.</summary>
+    [Fact]
+    public void A_mark_fades_with_age()
+    {
+        var now = 10_000_000_000L;
+        var fresh = Death() with { AtUnixMs = now };
+        var w0 = TravelProcedure.MarkWeight(fresh, 32, 1000, 0, now);
+        Assert.Equal(TravelProcedure.MarkWeight(fresh, 32, 1000), w0, 6);                         // no clock: unaged
+        Assert.Equal(w0 / 2, TravelProcedure.MarkWeight(fresh, 32, 1000, 0, now + TravelProcedure.MarkHalfLifeMs), 6);
+        Assert.Equal(0, TravelProcedure.MarkWeight(Death(), 32, 1000, 0, now));                     // AtUnixMs 0: faded
+    }
+
     [Fact]
     public void A_walk_through_a_mark_costs_its_stretch_inside_the_radius()
     {
@@ -59,11 +71,11 @@ public class SpotDangerTests
         var map = t.Ctx.Data.Map(TestData.MapRow.MapName)!;
         var lv = t.Ctx.World.Self.Level;
         var atlas = new Fiesta.Bot.Api.AtlasModule(t.Ctx);
-        t.Ctx.Atlas.AddMark(new DangerMark(map.Id, 5000, 5000, lv + 3, 4, 1, true, lv, t.Ctx.World.Self.MaxHp, 0), quiet: true);
+        t.Ctx.Atlas.AddMark(new DangerMark(map.Id, 5000, 5000, lv + 3, 4, 1, true, lv, t.Ctx.World.Self.MaxHp, SystemClock.UnixMs(t.Ctx.Now)), quiet: true);
         var one = atlas.Danger(map.MapName, 5000, 5000, 300);
         Assert.InRange(one, 0.01, Fiesta.Bot.Api.AtlasModule.MaxDangerPerPick);
         for (var i = 0; i < 30; i++)
-            t.Ctx.Atlas.AddMark(new DangerMark(map.Id, 5000 + i, 5000, lv + 3, 4, 1, true, lv, t.Ctx.World.Self.MaxHp, 0), quiet: true);
+            t.Ctx.Atlas.AddMark(new DangerMark(map.Id, 5000 + i, 5000, lv + 3, 4, 1, true, lv, t.Ctx.World.Self.MaxHp, SystemClock.UnixMs(t.Ctx.Now)), quiet: true);
         Assert.Equal(Fiesta.Bot.Api.AtlasModule.MaxDangerPerPick, atlas.Danger(map.MapName, 5000, 5000, 300), 6);
         Assert.Equal(0, atlas.Danger(map.MapName, 20000, 20000, 300));   // far from them: none
     }

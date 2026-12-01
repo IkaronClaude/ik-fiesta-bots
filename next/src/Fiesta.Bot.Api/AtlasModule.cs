@@ -178,7 +178,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             // the spot (operator rule) - priced, they cut NextM's in-band RouTemDn02 hunt to an 8 exp/s pick. 'Above us' is
             // a higher level OR a type on us that beats us one on one (Burst.OneOnOne; operator 2026-12-01)
             if (MoveController.Dist(m.X, m.Y, x, y) <= reach && (m.MobLevel > lv || BeatsUs(m.Mobs)))
-                sum += TravelProcedure.MarkWeight(m, lv, hp, sp) / TravelProcedure.MarkCost / 2;
+                sum += TravelProcedure.MarkWeight(m, lv, hp, sp, SystemClock.UnixMs(Ctx.Now)) / TravelProcedure.MarkCost / 2;
         // ... at most one death for one pick: a death sends the work back to the plan, which prices the spot again (and a
         // hunt that ends in a death or a flight counts against its quest at that level). The marks are kept per map for
         // every bot and summed, so a spot many bots used read as tens of deaths for a single visit - L1Mage's quests in
