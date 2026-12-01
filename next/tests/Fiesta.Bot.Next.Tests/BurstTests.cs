@@ -660,6 +660,43 @@ public class MovesUsTests
         Assert.False(Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1).Stronger);
     }
 
+    /// <summary>The one-on-one judgement takes the fight's model of our stones: one per cooldown while the bag has them, each
+    /// at its mean heal less its spread - not their mean as a rate without end. A type whose hits match the stones' mean
+    /// rate read as never killing us; L1Archer died to such a quest mob after the plan sent it back three times (Q_GhostSlime,
+    /// EldCem01 19:30-19:38).</summary>
+    [Fact]
+    public void Stones_count_as_the_fight_counts_them_one_on_one()
+    {
+        (bool Stronger, double TtkS, double TtdS) Judge(int stones)
+        {
+            using var t = new TestBot();
+            t.Tick(2);
+            t.Ctx.World.Self.Seed("Knight", 1, 1, 42);
+            t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+            // our kills of type 1: 0.06 s per HP point -> 30 s to kill a 500-HP mob
+            t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 300000, 0, 500, 0] }), 0, 0);
+            for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000);
+            for (var i = 0; i < 8; i++) t.Ctx.Knowledge.SampleHitOn(1, "Knight", 100);     // 100 a second
+            // our stones heal 600 / 700 / 800 (mean 700 every 7 s: 100 HP/s, its dps exactly)
+            foreach (var heal in new[] { 600, 700, 800 })
+            {
+                t.Ev(InboundKind.SelfHp, a: 100);
+                t.Ev(InboundKind.StoneUse, a: 0);
+                t.Ev(InboundKind.SelfHp, a: 100 + heal);
+                t.Tick();
+            }
+            t.Ev(InboundKind.SelfHp, a: 1000);
+            t.Ev(InboundKind.StoneReserve, a: 0, b: stones);
+            t.Tick();
+            return Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1);
+        }
+        var many = Judge(200);
+        Assert.True(many.Stronger, $"each stone at 600 (its mean less its spread) against 100 a second: ttk {many.TtkS:0.0} s vs ttd {many.TtdS:0.0} s");
+        Assert.True(many.TtdS > 10 && many.TtdS < 600, $"ttd {many.TtdS:0.0} s");
+        var none = Judge(0);
+        Assert.True(none.TtdS <= 10.5, $"no stones: ttd {none.TtdS:0.0} s");   // 1000 HP at 100 a second
+    }
+
     /// <summary>The abstates a type puts on us count (operator 2026-12-01): a fight we spend half disabled (fear, stun) takes
     /// twice as long for us while it keeps hitting - a type we beat on dps alone becomes one that beats us.</summary>
     [Fact]
