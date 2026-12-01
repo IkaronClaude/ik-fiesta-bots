@@ -27,4 +27,20 @@ public class RouteHazardTests
         Assert.Equal(tomb, safe.Hops[0].To);
         Assert.Equal(cem, safe.Hops[^1].To);
     }
+    /// <summary>A route's deaths: the danger marks its walks pass, each once, as the caller weighs them; a mark off the
+    /// way counts nothing (deaths on the way count to the route, operator 2026-12-01).</summary>
+    [Fact]
+    public void A_route_counts_the_marks_it_passes()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        var a = new WorldAtlas(Res, n => d.Map(n)?.Id ?? -1, d.Maps.Select(m => (m.Id, (double)m.RegenX, (double)m.RegenY)));
+        int eld = d.Map("Eld")!.Id;
+        // on one map: from (1000,1000) to (5000,1000); a mark on the way, one off it
+        a.AddMark(new DangerMark(eld, 3000, 1200, 40, 3, 1, true, 30, 1000, 0), quiet: true);
+        a.AddMark(new DangerMark(eld, 3000, 4000, 40, 3, 1, true, 30, 1000, 0), quiet: true);
+        var r = a.Route(eld, 1000, 1000, eld, 5000, 1000, markDeaths: m => 1)!;
+        Assert.Equal(1, r.Deaths);
+        Assert.Equal(0, a.Route(eld, 1000, 1000, eld, 5000, 1000)!.Deaths);   // not asked
+    }
 }
