@@ -23,7 +23,9 @@ public sealed class MoveController
     private readonly List<(uint X, uint Y)> _path = new();
     private int _leg = -1;
     private double _legFx, _legFy, _legTx, _legTy;
-    private long _legStart;
+    // the distance covered along the current leg, summed tick by tick at the speed of each tick, and when it was last summed
+    private double _legDone;
+    private long _legAt;
     private bool _awaitFold, _awaitRoot;
     private long _rootLoggedAt = long.MinValue / 2;
 
@@ -176,7 +178,12 @@ public sealed class MoveController
         if (Moving)
         {
             var d = Dist(_legFx, _legFy, _legTx, _legTy);
-            var t = (ctx.Now - _legStart) / 1000.0 * self.RunSpeed;
+            // summed per tick at that tick's speed: elapsed time x the CURRENT speed rewrote the whole leg at the new speed
+            // when it changed mid-leg - a dismount (335 -> 120 u/s) snapped our belief back toward the leg's start, 291 u
+            // short of where the game had carried us (L1Sentinel EldPri01 04:52:59; 385 u at Linkfield02 04:46:40), and the
+            // casts after it were refused out of reach
+            _legDone += (ctx.Now - _legAt) / 1000.0 * self.RunSpeed; _legAt = ctx.Now;
+            var t = _legDone;
             // a stun / root landed while we walk: the game stops us where it caught us and says nothing (it never sends a
             // STOP for our own character - none in 3M packet-log lines), so the leg must not run on in our head: freeze
             // the position here and hold the leg; it is re-sent from this spot when the state ends (StartLeg). Running on
@@ -352,7 +359,7 @@ public sealed class MoveController
             (tx, ty) = (_path[_leg].X, _path[_leg].Y);
         }
         if (Dist(fx, fy, tx, ty) < 1) { _leg++; StartLeg(ctx); return; }
-        _legFx = fx; _legFy = fy; _legTx = tx; _legTy = ty; _legStart = ctx.Now;
+        _legFx = fx; _legFy = fy; _legTx = tx; _legTy = ty; _legDone = 0; _legAt = ctx.Now;
         ctx.Actions.Send(IntentEncoder.MoveRun((uint)fx, (uint)fy, (uint)tx, (uint)ty, _action.Value));
         var dd = Dist(fx, fy, tx, ty);
         if (dd > 1e-6) self.Facing = ((tx - fx) / dd, (ty - fy) / dd);
@@ -547,7 +554,7 @@ public sealed class CombatController
         // away unless toward is strictly safer: out of reach the mob chases and the game re-sends it - but never away from a
         // mob that hits from range (its learned spell reach beyond the step): the step keeps us under its spells and the run
         // back eats a second round (NextA zigzagged at Lamp ViVis, operator 2026-11-30)
-        var sr = ctx.Knowledge.Mob(ctx.World.Entities.MobId(s), MobFact.SpellReach);
+        var sr = ctx.Fact(ctx.World.Entities.MobId(s), MobFact.SpellReach);
         var ranged = sr.Samples > 0 && sr.Value > ResyncStep;
         var go = !ranged && away <= toward;
         var (x, y) = go ? (awX, awY) : (toX, toY);
@@ -1044,10 +1051,10 @@ public static class MobSight
     /// <see cref="DetectPrior"/>.</summary>
     public static double Detect(AgentContext ctx, int mobId)
     {
-        if (mobId >= 0 && ctx.Knowledge.Mob(mobId, MobFact.DetectRadius) is { Samples: > 0 } own) return own.Value;
+        if (mobId >= 0 && ctx.Fact(mobId, MobFact.DetectRadius) is { Samples: > 0 } own) return own.Value;
         var typical = Typical(ctx);
         if (typical > 0) return typical;
-        return ctx.Knowledge.Mob(PooledMob, MobFact.DetectRadius) is { Samples: > 0 } all ? all.Value : DetectPrior;
+        return ctx.Fact(PooledMob, MobFact.DetectRadius) is { Samples: > 0 } all ? all.Value : DetectPrior;
     }
 
     // The pooled estimate is the largest reading over every type (fenced): a bound for the farthest-seeing type, and every
@@ -1087,8 +1094,8 @@ public static class MobSight
     /// has one, else the pooled one over all mobs, else -1 (unknown).</summary>
     public static double ChaseDistance(AgentContext ctx, int mobId)
     {
-        if (mobId >= 0 && ctx.Knowledge.Mob(mobId, MobFact.ChaseDistance) is { Samples: > 0 } own) return own.Value;
-        return ctx.Knowledge.Mob(PooledMob, MobFact.ChaseDistance) is { Samples: > 0 } all ? all.Value : -1;
+        if (mobId >= 0 && ctx.Fact(mobId, MobFact.ChaseDistance) is { Samples: > 0 } own) return own.Value;
+        return ctx.Fact(PooledMob, MobFact.ChaseDistance) is { Samples: > 0 } all ? all.Value : -1;
     }
     /// <summary>Share of the radius the centre sits ahead of the mob (~1.4 r ahead, ~0.6 r behind).</summary>
     public const double SightAhead = 0.4;
@@ -1181,8 +1188,8 @@ public static class MobSight
     /// (swing reach 10 u) that hit it for 330 each from range, 1124 HP gone in 2.5 s (EldCem01 11:20:41-44).</summary>
     public static double Reach(AgentContext ctx, int mobId)
     {
-        var swing = ctx.Knowledge.Mob(mobId, MobFact.Reach) is { Samples: > 0 } re ? re.Value : -1;
-        var spell = ctx.Knowledge.Mob(mobId, MobFact.SpellReach) is { Samples: > 0 } sp ? sp.Value : -1;
+        var swing = ctx.Fact(mobId, MobFact.Reach) is { Samples: > 0 } re ? re.Value : -1;
+        var spell = ctx.Fact(mobId, MobFact.SpellReach) is { Samples: > 0 } sp ? sp.Value : -1;
         var r = Math.Max(swing, spell);
         return r >= 0 ? r : ReachPrior;
     }
