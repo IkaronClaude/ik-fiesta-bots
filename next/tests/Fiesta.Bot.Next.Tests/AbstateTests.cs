@@ -139,6 +139,23 @@ public class AbstateTests
         Assert.False(t.Ctx.World.Self.Dead);
     }
 
+    /// <summary>A revive request the game leaves unanswered while our HP is above 0: the game holds us alive - up again
+    /// where we stand (L1Joker sat 'dead' at 31 HP for 5 min, ValDn01 11:02-11:07).</summary>
+    [Fact]
+    public void An_unanswered_revive_with_hp_above_zero_is_alive()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        t.Ev(InboundKind.DeadMenu, a: 180);
+        t.Tick();
+        t.Ev(InboundKind.SelfHp, a: 31);
+        t.Tick();
+        Assert.True(t.Ctx.World.Self.Dead);
+        t.Ctx.Procedures.Start(new ReviveProcedure(), ActionKind.Revive, 0, t.Ctx, 30000);
+        t.Tick(600, 50);   // 30 s: past the procedure's wait for the answer
+        Assert.False(t.Ctx.World.Self.Dead, "no revive answer and HP 31: still read dead");
+    }
+
     [Fact]
     public void A_mob_that_stopped_attacking_is_no_longer_on_us()
     {
