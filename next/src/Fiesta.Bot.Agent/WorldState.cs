@@ -1055,7 +1055,11 @@ public sealed class WorldState
                 Self.Hp = e.A;
                 Fight.HpChanged(Self.Hp, Self.MaxHp, now);
                 if (Self.Hp > Self.MaxHp && Self.MaxHp > 0) Self.MaxHp = Self.Hp;
-                if (Self.Dead && Self.Hp > 0) { Self.Dead = false; ev.Raise(EventKind.Revived); }
+                // an HP above 0 revives us - but not while the death menu is up with no respawn since it opened: an HP update
+                // in flight at the death landed 44 ms after it, L1Mage read itself alive, never asked to revive and spent the
+                // whole 180 s menu pitching a tent the game refused as 'not in this mode' (RouVal02 09:29:48-09:32:56). A real
+                // revive comes as the revive answer or a map login, both of which stamp SpawnedAt.
+                if (Self.Dead && Self.Hp > 0 && !(Npc.DeadMenu is { } dm && Self.SpawnedAt < dm.At)) { Self.Dead = false; ev.Raise(EventKind.Revived); }
                 if (old != Self.Hp) { Bump(WorldComponent.Self); ev.Raise(EventKind.HpChanged, (long)Self.Hp, (long)Self.MaxHp); }
                 break;
             }

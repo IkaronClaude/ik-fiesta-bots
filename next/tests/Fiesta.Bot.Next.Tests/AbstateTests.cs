@@ -121,6 +121,24 @@ public class AbstateTests
         Assert.Contains(Ops(got), o => o[0].GetString() == "ab" && o[1].GetInt32() == 111);
     }
 
+    /// <summary>An HP update that lands after the death menu does not revive us: only the revive (a respawn) does
+    /// (L1Mage read itself alive 44 ms after its death and sat out the 180 s menu, RouVal02 09:29:48).</summary>
+    [Fact]
+    public void An_hp_update_after_the_death_menu_is_not_a_revive()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        t.Ev(InboundKind.DeadMenu, a: 180);
+        t.Tick();
+        Assert.True(t.Ctx.World.Self.Dead);
+        t.Ev(InboundKind.SelfHp, a: 300);
+        t.Tick();
+        Assert.True(t.Ctx.World.Self.Dead, "a stale HP update revived us with the death menu up");
+        t.Ev(InboundKind.Revive, a: t.Ctx.World.Map.MapId, b: 1, x: 100, y: 100);
+        t.Tick();
+        Assert.False(t.Ctx.World.Self.Dead);
+    }
+
     [Fact]
     public void A_mob_that_stopped_attacking_is_no_longer_on_us()
     {
