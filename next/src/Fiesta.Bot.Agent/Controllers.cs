@@ -478,6 +478,8 @@ public sealed class CombatController
     public const int RefusedCastHoldMs = 600;
     private int _castSkill = -1;
     private int _castTarget = -1;
+    // the line of the last cast at an object: from where we stood to where the target stood (the game checks it)
+    private double _castFx = -1, _castFy, _castTx, _castTy;
     private double _castDist = -1;
     private byte _castLayer, _bashLayer;
     private long _probeAt = long.MinValue / 2;
@@ -675,8 +677,13 @@ public sealed class CombatController
         {
             _castSkill = skillId; _castTarget = targetHandle; _castUntil = ctx.Now + sk.CastTimeMs + 300; _castLayer = layer;
             var ts = ctx.World.Entities.SlotOf(targetHandle);
-            if (ts >= 0) { var (cx, cy) = ctx.World.Entities.Pos(ts, ctx.Now); _castDist = MoveController.Dist(ctx.World.Self.Pos.X, ctx.World.Self.Pos.Y, cx, cy); }
-            else _castDist = -1;
+            if (ts >= 0)
+            {
+                var (cx, cy) = ctx.World.Entities.Pos(ts, ctx.Now);
+                _castDist = MoveController.Dist(ctx.World.Self.Pos.X, ctx.World.Self.Pos.Y, cx, cy);
+                (_castFx, _castFy, _castTx, _castTy) = (ctx.World.Self.Pos.X, ctx.World.Self.Pos.Y, cx, cy);
+            }
+            else { _castDist = -1; _castFx = -1; }
         }
         return id;
     }
@@ -849,7 +856,21 @@ public sealed class CombatController
             case InboundKind.SkillCastStart:
                 CastsStarted++;
                 SpawnGuardSample(ctx, (int)e.Handle2, refused: false);
+                // the game started it: the line from where we stood to the target is clear of attack blocks
+                if (_castFx >= 0 && (int)e.Handle2 == _castTarget) ctx.Nav.Layer(ctx.World.Map.MapName)?.LearnAttackLine(_castFx, _castFy, _castTx, _castTy, refused: false);
                 break;
+            // 0x0FD1 "Failed to Cast the Skill." (the client's text) at a cast on an object: its straight line to the target
+            // crosses an attack block - one the client data may not show (RouTemDn01 has none in it). Learned on the map's
+            // layer, so LineOfFire reads that line blocked; re-sent every tick it drew 470 refusals in 30 s (L1Archer 23:47)
+            case InboundKind.CastFail when e.A == 0x0FD1 && _castFx >= 0:
+            {
+                CastsRefused++;
+                _castUntil = ctx.Now + RefusedCastHoldMs;
+                var layer = ctx.Nav.Layer(ctx.World.Map.MapName);
+                layer?.LearnAttackLine(_castFx, _castFy, _castTx, _castTy, refused: true);
+                ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"skill {_castSkill} at {_castTarget}: refused 0x0FD1 - an attack block on the line ({_castFx:0},{_castFy:0}) -> ({_castTx:0},{_castTy:0}), {MoveController.Dist(_castFx, _castFy, _castTx, _castTy):0} u: learned{(layer is null ? " (no layer for the map)" : "")}");
+                break;
+            }
             // 0x0FCD "Skill has not been finished normally." (the client's text): observed only at a mob that spawned in
             // view under ~2 s before (every one of 121 runs, 2026-11-26): learn the window, CanUse waits it out
             case InboundKind.CastFail when e.A == 0x0FCD:
@@ -1198,16 +1219,17 @@ public static class GameRules
         }
         return true;
     }
-    /// <summary>Line of fire through the attack-block layer (always clear on maps without one).</summary>
+    /// <summary>Line of fire through the attack-block layer and the attack blocks learned from refusals (always clear on
+    /// maps with neither).</summary>
     public static bool LineOfFire(BlockLayer? layer, double fx, double fy, double tx, double ty)
     {
-        if (layer is null || !layer.HasAttackLayer) return true;
+        if (layer is null || (!layer.HasAttackLayer && !layer.HasLearnedAttack)) return true;
         var d = Math.Sqrt((tx - fx) * (tx - fx) + (ty - fy) * (ty - fy));
         var n = Math.Max(1, (int)(d / 6.25));
         for (var i = 0; i <= n; i++)
         {
             var (x, y) = BlockLayer.ToTile(fx + (tx - fx) * i / n, fy + (ty - fy) * i / n);
-            if (layer.AttackBlocked(x, y)) return false;
+            if (layer.AttackBlocked(x, y) || layer.LearnedAttackBlocked(x, y)) return false;
         }
         return true;
     }

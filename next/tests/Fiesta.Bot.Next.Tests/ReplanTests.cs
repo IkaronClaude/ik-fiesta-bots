@@ -105,6 +105,31 @@ public class ReplanTests
         Assert.True(x < px, $"the step ({x:0},{y:0}) leads toward the mob at ({px + 200:0},{py:0})");
     }
 
+    /// <summary>A 0x0FD1 at a cast on an object marks its line blocked (an attack block the client data does not show:
+    /// L1Archer's Multi-Shot refused 470 times in 30 s on RouTemDn01); a line elsewhere stays open, and a cast the game
+    /// starts over the same line clears it again.</summary>
+    [Fact]
+    public void A_refused_line_reads_blocked_until_a_cast_is_started_over_it()
+    {
+        using var t = new TestBot();
+        t.Tick(30);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 80), y: (uint)py);
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, x: (uint)px, y: (uint)(py + 80));
+        t.Tick();
+        Assert.Equal(CanUseReason.Ok, GameRules.CanUse(t.Ctx, 0, 2000));
+        t.Ctx.Combat.Cast(0, 2000, 1, t.Ctx);
+        t.Tick();
+        t.Ev(InboundKind.CastFail, a: 0x0FD1);
+        t.Tick();
+        t.Clock.NowMs += 2000; t.Tick();
+        Assert.Equal(CanUseReason.LineOfFire, GameRules.CanUse(t.Ctx, 0, 2000));
+        Assert.Equal(CanUseReason.Ok, GameRules.CanUse(t.Ctx, 0, 2001));
+        // a cast the game starts over that line (another bot's, or ours after the block moved off it) clears it
+        t.Ctx.Nav.Layer(t.Ctx.World.Map.MapName)!.LearnAttackLine(px, py, px + 80, py, refused: false);
+        Assert.Equal(CanUseReason.Ok, GameRules.CanUse(t.Ctx, 0, 2000));
+    }
+
     /// <summary>A 0x0FCD long after a spawn, later than casts at spawned mobs have been taken, is not the spawn guard: a
     /// 163 s 'guard' learned that way kept L1Mage's spells off every fresh MaraSailor for 20 s at a time.</summary>
     [Fact]
