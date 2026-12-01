@@ -29,6 +29,29 @@ public sealed class StunGroupData : IClientData
 /// <summary>Casts as the real client paces them, and the stronger skill of a shared cooldown group.</summary>
 public class CastMotionTests
 {
+    /// <summary>A stone the game took is landing until its HP comes (then the potion sees the true deficit), and no longer
+    /// than the heal's quiet window when no HP comes (NextA's potion between the take and the HP, 18:38:03).</summary>
+    [Fact]
+    public void A_taken_stone_is_landing_until_its_hp_comes()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfHp, a: 700);
+        t.Tick(2);
+        var combat = new Fiesta.Bot.Api.CombatModule(t.Ctx);
+        Assert.False(combat.StoneLanding());
+        t.Ev(InboundKind.StoneUse, a: 0);                 // the game took it (0x5008)
+        t.Tick();
+        Assert.True(combat.StoneLanding());
+        t.Ev(InboundKind.SelfHp, a: 1400);                // its HP
+        t.Tick();
+        Assert.False(combat.StoneLanding());
+        t.Ev(InboundKind.StoneUse, a: 0);                 // taken, and no HP ever comes
+        t.Tick();
+        Assert.True(combat.StoneLanding());
+        t.Tick(1, (int)CombatStats.HotQuietMs);
+        Assert.False(combat.StoneLanding());
+    }
+
     /// <summary>Concussive Charge and Devastate share a cooldown and a stun: with Devastate learned the Charge is never
     /// cast (it would only spend Devastate's cooldown - operator 2026-12-01); without it, the Charge is fine.</summary>
     [Fact]

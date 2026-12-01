@@ -771,6 +771,8 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public double StoneGapMs() => W.Fight.StoneGap;
     /// <summary>HP an HP stone restores as measured (its uncapped heals' mean), 0 not measured yet.</summary>
     [LuaFn] public double StoneHeal() => W.Fight.StoneHeal.N > 0 ? W.Fight.StoneHeal.Mean : 0;
+    /// <summary>Is an HP stone's heal on its way (taken by the game, its HP not come yet)?</summary>
+    [LuaFn] public bool StoneLanding() => W.Fight.StoneLanding(Ctx.Now);
     /// <summary>Ms until the next HP stone can be used by the measured gap (0 ready, -1 gap not measured yet).</summary>
     [LuaFn] public double StoneWaitMs()
     {
