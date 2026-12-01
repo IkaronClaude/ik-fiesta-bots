@@ -4,9 +4,10 @@
 The client turns an error code into a message with a SWITCH: `cmp eax, N` / `jmp [eax*4 + TABLE]`,
 and each case does `push <eTextID>` before calling the message box. So the mapping we want is
     error code -> (code - base) -> jump-table entry -> `push <textid>` -> TextData*.shn string
-and it lives in the client binary, not in either PDB. Neither Fiesta.pdb nor Zone.pdb names these
-codes at all — they are bare immediates in the server's code — which is why grepping for constants
-finds nothing and this is the route that works.
+and it lives in the client binary, not in its PDB: Fiesta.pdb does not name these codes, which is why
+grepping for constants finds nothing and this is the route that works. Some handlers compare the codes
+one by one instead (`mov edx, N; cmp ax, dx; jne; push <textid>` - the mount errors); a code with no
+case there is refused silently (the client shows nothing).
 
     # decode a known table (see docs/jumptables/)
     python tools/decode_error_table.py --table 0x4AA9D0 --base 0x0FC0 --count 25
