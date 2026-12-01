@@ -374,6 +374,7 @@ public sealed class BotRuntime
         ctx.Learners.Add(new ShopLearner());
         ctx.Learners.Add(new DoorLearner());
         LoadEconomy(ctx);
+        LoadCombat(ctx);
         var agent = new BotAgent(ctx, inbound, outbound, new ControlQueue(), null, _h.Clock);
         agent.OnPublish = OnPublish;
         agent.Lifecycle = cmd => { if (cmd.Kind == ControlKind.Relog) _ = RelogAsync(); else _ = StopAsync(true); };
@@ -453,6 +454,7 @@ public sealed class BotRuntime
                 Log.Text(LogCategory.Core, LogLevel.Note, "session teardown: the tick worker did not release the agent in 5 s");
             SaveAvoids(a.Context);   // after the tick stopped touching it
             SaveEconomy(a.Context);
+            SaveCombat(a.Context);
             if (Brain is { } br)
             {
                 try { _h.Checkpoints.Save(br.Checkpoint()); } catch (Exception e) { Log.Text(LogCategory.Brain, LogLevel.Note, $"checkpoint failed: {e.Message}"); }
@@ -502,6 +504,26 @@ public sealed class BotRuntime
             Log.Text(LogCategory.Core, LogLevel.Info, $"economy ledger restored: {s.Buckets.Count} minutes, {s.Mobs.Count} mob types, quest exp {s.QuestExp}");
         }
         catch (Exception e) { Log.Text(LogCategory.Core, LogLevel.Note, $"economy load failed: {e.Message}"); }
+    }
+
+    // our own combat measurements (skill damage, swings, stone heal) outlive sessions and host restarts like the economy:
+    // forgotten, the burst fought on priors after every deploy
+    private string CombatFile => Path.Combine(_h.DataDir, $"combat-{Record.Id}.json");
+    private void SaveCombat(AgentContext ctx)
+    {
+        try { File.WriteAllText(CombatFile, System.Text.Json.JsonSerializer.Serialize(ctx.World.Fight.Export())); }
+        catch (Exception e) { Log.Text(LogCategory.Core, LogLevel.Note, $"combat stats save failed: {e.Message}"); }
+    }
+    private void LoadCombat(AgentContext ctx)
+    {
+        try
+        {
+            if (!File.Exists(CombatFile)) return;
+            if (System.Text.Json.JsonSerializer.Deserialize<CombatStats.Saved>(File.ReadAllText(CombatFile)) is not { } s) return;
+            ctx.World.Fight.Import(s);
+            Log.Text(LogCategory.Core, LogLevel.Info, $"combat stats restored: {s.Skills?.Count ?? 0} skills, swing samples {(s.Swing is { Length: 3 } sw ? sw[0] : 0)}");
+        }
+        catch (Exception e) { Log.Text(LogCategory.Core, LogLevel.Note, $"combat stats load failed: {e.Message}"); }
     }
 
     /// <summary>Wall time of the last progress (exp, level, a quest accepted / done); the no-progress alarm reads it.</summary>
