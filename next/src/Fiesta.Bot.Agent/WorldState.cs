@@ -77,6 +77,14 @@ public sealed class SelfState
     /// <summary>When the last swing started on us has landed at the latest (its start + its attack speed, SWING_START), -1
     /// none. A swing started before our death still lands after an instant revive - wherever the revive put us.</summary>
     public long SwingDueAt { get; internal set; } = -1;
+    /// <summary>The last exp loss frame, held until the game's own exp confirms it: when, our exp before it, how much, at
+    /// which level and span (-1 at none pending).</summary>
+    internal (long At, long Before, long Amount, int Level, long Span) PendingLoss = (-1, 0, 0, 0, 0);
+    /// <summary>A loss frame just taken back (amount, level, our exp before it), for the log; (0, 0, 0) none.</summary>
+    public (long Amount, int Level, long Before) LossUndone { get; internal set; }
+    /// <summary>How long after a loss frame the game's own exp (a zone login's char data) is read as its check (bot
+    /// behaviour: the login that follows a map link comes within a second or two).</summary>
+    public const long LossCheckMs = 60000;
     /// <summary>Until when a new summon of the mount waits (ms): after a 0x10C3 refusal ('not now - still in a fight') the
     /// game keeps refusing for a while - a skill's motion runs past its hit, battle mode lingers - and asked every tick
     /// NextA drew 14 refusals in 0.7 s (EldGbl01 16:52:19). The hold doubles per refusal in a row (MountHoldMinMs ..
@@ -1166,6 +1174,19 @@ public sealed class WorldState
                 Bump(WorldComponent.Self);
                 break;
             case InboundKind.SelfBase:
+            {
+                // a loss frame the game's own exp contradicts was no death's cost: L1Cleric's gate into EldGbl02 drew a dead
+                // menu and a 35468-exp loss (96 % of level 28) before the zone's login, whose char data still held the exp;
+                // recorded, every level-28 death was priced at nearly the whole level and every quest scored below a grind
+                // at -0.93 exp/s (16:41-16:59)
+                var pl = Self.PendingLoss;
+                if (pl.At >= 0 && now - pl.At <= SelfState.LossCheckMs && (int)e.A == pl.Level && e.B > pl.Before - pl.Amount / 2)
+                {
+                    Economy.UndoLoss(pl.Level, pl.Amount, pl.Span);
+                    Self.LossUndone = (pl.Amount, pl.Level, pl.Before);
+                }
+                Self.PendingLoss = (-1, 0, 0, 0, 0);
+            }
                 Self.Level = (int)e.A; Self.Exp = e.B; Self.Money = e.C; Self.MoneyKnown = true;
                 Self.HpStones = (int)e.X; Self.SpStones = (int)e.Y; Bag.Stones = (Self.HpStones, Self.SpStones);
                 if (!string.IsNullOrEmpty(e.Text)) SetMap(Data?.Map(e.Text!)?.Id ?? -1, e.Text!);
@@ -1199,6 +1220,7 @@ public sealed class WorldState
                 break;
             case InboundKind.ExpLost:
                 Self.LastExpLost = e.A;
+                Self.PendingLoss = (now, Self.Exp, e.A, Self.Level, Self.NextExp - Self.PrevExp);
                 Self.Exp = Math.Max(Self.PrevExp, Self.Exp - e.A);   // the game never takes us below the level's start
                 Economy.LostExp(e.A);
                 Economy.LostAt(Self.Level, e.A, Self.NextExp - Self.PrevExp);

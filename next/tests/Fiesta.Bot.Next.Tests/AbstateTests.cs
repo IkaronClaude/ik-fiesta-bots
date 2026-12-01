@@ -223,6 +223,37 @@ public class AbstateTests
         Assert.True((w.KindOf(slot, t.Clock.NowMs) & EntityKind.Huntable) != 0);
     }
 
+    /// <summary>A loss frame the game's own exp contradicts (the next login still holds the exp) is no death's cost: taken
+    /// back (L1Cleric's gate into EldGbl02: a 96 % 'loss' priced every level-28 death at the whole level, 16:41).</summary>
+    [Fact]
+    public void A_loss_frame_the_game_did_not_take_is_taken_back()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var econ = t.Ctx.World.Economy;
+        var lv = t.Ctx.World.Self.Level;
+        var before = econ.LossFraction(lv);
+        var lostBefore = econ.ExpLost;
+        t.Ev(InboundKind.SelfBase, a: lv, b: 5000, c: 100, text: TestData.MapRow.MapName);
+        t.Tick();
+        t.Ev(InboundKind.ExpLost, a: 4000);
+        t.Tick();
+        Assert.Equal(1000, t.Ctx.World.Self.Exp);
+        // the zone's login: the exp is all there
+        t.Ev(InboundKind.SelfBase, a: lv, b: 5000, c: 100, text: TestData.MapRow.MapName);
+        t.Tick();
+        Assert.Equal(before, econ.LossFraction(lv));
+        Assert.Equal(lostBefore, econ.ExpLost);                 // the 4000 is not counted
+        Assert.Equal(5000, t.Ctx.World.Self.Exp);
+        // a real loss stays: the login shows it taken
+        t.Ev(InboundKind.ExpLost, a: 50);
+        t.Tick();
+        t.Ev(InboundKind.SelfBase, a: lv, b: 4950, c: 100, text: TestData.MapRow.MapName);
+        t.Tick();
+        Assert.Equal(4950, t.Ctx.World.Self.Exp);
+        Assert.Equal((lostBefore.Sum + 50, lostBefore.Count + 1), econ.ExpLost);
+    }
+
     [Fact]
     public void A_mob_that_stopped_attacking_is_no_longer_on_us()
     {
