@@ -492,6 +492,19 @@ public sealed class CombatController
     private bool _bashWanted;
     private bool _rearm;
     private long _castUntil;
+    // the motion of our last started cast: from its start until its own hit lands (matched by the cast's index). The real
+    // client asks for the next skill only after it - over 392 chained casts of a level-60 fighter it never asked within
+    // 0.96 s of a Devastate start (its hit lands 0.75-1.29 s after the start), and only 5 times before the previous hit
+    // landed, each within 0.11 s of it (capture FighterDamageLvl60). The game takes ours sooner (NextA chained four skills
+    // inside Devastate's 0.94 s, all started and landed, EldCem02 14:55:49-50) - a pace no player has.
+    private int _motionIdx = -1, _motionSkill = -1;
+    private long _motionStart, _motionUntil;
+    /// <summary>A motion whose hit never shows is let go after this (bot behaviour: past the longest start-to-hit the real
+    /// client showed, 1.29 s).</summary>
+    public const int MotionCapMs = 1500;
+    private readonly Dictionary<int, double> _hitDelay = new();
+    private int _supersededVersion = -1;
+    private readonly HashSet<int> _superseded = new();
     /// <summary>How long casts wait after a refusal that a retry at tick rate would only repeat (0x0FC4, 0x0FC6,
     /// 0x0FCA; bot behaviour, as the old drivers learned).</summary>
     public const int RefusedCastHoldMs = 600;
@@ -626,8 +639,39 @@ public sealed class CombatController
     public bool Bashing => _bashWanted;
     /// <summary>Bash target.</summary>
     public int BashTarget => _bashTarget;
-    /// <summary>Casting (cast bar open).</summary>
-    public bool Casting(long now) => now < _castUntil;
+    /// <summary>Casting: the cast bar open, or our last cast's motion not over (its hit has not landed).</summary>
+    public bool Casting(long now) => now < _castUntil || now < _motionUntil;
+    /// <summary>Time left (ms) of our last cast's motion, 0 none.</summary>
+    public long MotionLeftMs(long now) => Math.Max(0, _motionUntil - now);
+    /// <summary>The measured time (ms) from a skill's start to its hit (our own casts), -1 not measured.</summary>
+    public double HitDelayMs(int skill) => _hitDelay.TryGetValue(skill, out var v) ? v : -1;
+    /// <summary>Is a learned skill of the same cooldown group stronger (client ActiveSkill: the same DlyGroupNum and the same
+    /// state StaNameA, more damage)? Casting the weaker one only spends the group's cooldown: Concussive Charge (stun, no
+    /// damage) and Devastate (the same stun, 643-717 damage) share group 19, and NextA stunned Robo with the Charge -
+    /// Devastate then waited 20 s (EldCem02 14:56:11; operator: "shared cooldown so should use higher level").</summary>
+    public bool Superseded(AgentContext ctx, int skillId)
+    {
+        var book = ctx.World.Skills;
+        if (_supersededVersion != book.Version)
+        {
+            _supersededVersion = book.Version;
+            _superseded.Clear();
+            var learned = book.Learned;
+            for (var i = 0; i < learned.Count; i++)
+            {
+                var a = ctx.Data.Skill(learned[i]);
+                if (a is null || a.DelayGroup <= 0 || a.StaNameA is not { Length: > 1 }) continue;
+                for (var j = 0; j < learned.Count; j++)
+                {
+                    if (i == j) continue;
+                    var b = ctx.Data.Skill(learned[j]);
+                    if (b is null || b.DelayGroup != a.DelayGroup || b.StaNameA != a.StaNameA) continue;
+                    if (b.MaxWc + b.MaxMa > a.MaxWc + a.MaxMa) { _superseded.Add(a.Id); break; }
+                }
+            }
+        }
+        return _superseded.Contains(skillId);
+    }
     /// <summary>Last swing we landed (ms), -1 none.</summary>
     public long LastSwingAt { get; private set; } = -1;
     /// <summary>Damage out in the current fight and when it started.</summary>
@@ -873,9 +917,22 @@ public sealed class CombatController
                 break;
             case InboundKind.SkillDamage when e.Handle == ctx.World.Self.Handle:
                 FightDamage += e.A; _castUntil = 0;
+                // our motion's own hit: the motion is over, and its start-to-hit time is learned for the skill
+                if ((int)e.C == _motionIdx && _motionIdx >= 0)
+                {
+                    var took = ctx.Now - _motionStart;
+                    _hitDelay[_motionSkill] = _hitDelay.TryGetValue(_motionSkill, out var hd) ? hd * 0.7 + took * 0.3 : took;
+                    _motionIdx = -1; _motionUntil = 0;
+                }
                 break;
             case InboundKind.SkillCastStart:
                 CastsStarted++;
+                // a damage skill's motion runs until its own hit lands (matched by the cast's index); a skill without damage
+                // (a buff, a stun alone) has no hit to wait for
+                if (ctx.Data.Skill((int)e.A) is { } msk && msk.MaxWc + msk.MaxMa > 0)
+                {
+                    _motionIdx = (int)e.B; _motionSkill = (int)e.A; _motionStart = ctx.Now; _motionUntil = ctx.Now + MotionCapMs;
+                }
                 _cooldownProbe.Remove((int)e.A);
                 // each cast the game started, with where we and the target stood: only refusals were logged, so a fight's
                 // casts could not be read back (did L1Sentinel's Advent - client data: special index 25, the caster moved
@@ -1030,6 +1087,9 @@ public enum CanUseReason : byte
     JustEntered,
     /// <summary>The skill demands souls (ActiveSkill DemandSoul) and the target does not hold that many of ours (0x0FD3).</summary>
     Souls,
+    /// <summary>A learned skill of the same cooldown group with the same state does more damage: use that one
+    /// (<see cref="CombatController.Superseded"/>).</summary>
+    Superseded,
 }
 
 /// <summary>Weapon class for reach.</summary>
@@ -1423,6 +1483,7 @@ public static class GameRules
         var w = ctx.World; var self = w.Self;
         var sk = ctx.Data.Skill(skillId);
         if (sk is null || !w.Skills.Has(skillId)) return CanUseReason.NotLearned;
+        if (ctx.Combat.Superseded(ctx, skillId)) return CanUseReason.Superseded;
         if (!WeaponMeets(ctx, sk.DemandType)) return CanUseReason.Weapon;
         if (self.Dead) return CanUseReason.Dead;
         if (w.Skills.ReadyInMs(skillId, sk.DelayGroup, ctx.Now) > 0) return CanUseReason.Cooldown;

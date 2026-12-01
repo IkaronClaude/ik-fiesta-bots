@@ -153,7 +153,8 @@ public static class Burst
             ? Math.Max(Math.Max(0, swingIv - Math.Max(0, ctx.Now - ctx.Combat.LastSwingAt) / 1000.0), Approach(GameRules.Attackable(ctx, slot), GameRules.SwingStartSlack))
             : double.PositiveInfinity;
         var spacing = f.CastSpacing > 0 ? f.CastSpacing / 1000.0 : 0;
-        var castFree = ctx.Combat.Casting(ctx.Now) ? spacing : 0.0;   // a cast in flight holds the next one by the spacing
+        // a cast in flight holds the next one by the spacing, and its motion (until its hit lands) by what is left of it
+        var castFree = Math.Max(ctx.Combat.Casting(ctx.Now) ? spacing : 0.0, ctx.Combat.MotionLeftMs(ctx.Now) / 1000.0);
 
         // where we fight from: here when the target is in reach already, else at our reach from it on the way in - the swing's
         // for a melee or bow (attackable), the shortest damage skill's for a caster. A joiner is one whose sight covers that
@@ -230,7 +231,10 @@ public static class Burst
             else
             {
                 var sk = d.Skill(ids[best])!;
-                t = bestAt + sk.CastTimeMs / 1000.0;   // the damage lands when the cast completes
+                // the damage lands when the cast completes and its motion reaches the hit (measured start-to-hit: Devastate's
+                // ~1 s), and the next cast waits for that hit as the real client does (CombatController's motion)
+                var hit = Math.Max(sk.CastTimeMs, ctx.Combat.HitDelayMs(ids[best])) / 1000.0;
+                t = bestAt + hit;
                 left -= dmg[best]; sp -= sk.Sp; steps++;
                 ready[best] = bestAt + Math.Max(sk.DelayMs, sk.DelayGroupMs) / 1000.0;
                 // the group's cooldown holds every skill of the group (the ranks of a skill share one)
@@ -238,7 +242,7 @@ public static class Burst
                     for (var j = 0; j < k; j++)
                         if (j != best && d.Skill(ids[j]) is { } sj && sj.DelayGroup == sk.DelayGroup)
                             ready[j] = Math.Max(ready[j], bestAt + sk.DelayGroupMs / 1000.0);
-                castFree = bestAt + Math.Max(sk.CastTimeMs / 1000.0, spacing);
+                castFree = bestAt + Math.Max(hit, spacing);
                 if (first < 0) first = ids[best];
                 sequence?.Append(' ').Append(sk.Name).Append('@').Append(t.ToString("0.0"));
             }
