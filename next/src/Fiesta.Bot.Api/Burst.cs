@@ -221,9 +221,13 @@ public static class Burst
         var laterStones = w.Self.HpStones - (readyNow ? 1 : 0);
         var nextStoneAt = readyNow ? gapS : fs.LastStoneAt < 0 ? 0 : Math.Max(0, gapS - (ctx.Now - fs.LastStoneAt) / 1000.0);
         var healOff = 1 - w.Economy.Mob(w.Entities.MobId(slot)).DisabledShare;
+        // ... the heal over time only for what is left of one running on us now (HotLeftS): credited for the whole fight it
+        // turned L1Sentinel's pull of a Pinky with five Pixies joining (~470 dps) into a COMMIT - the real fight took 1655 -> 88
+        // HP in 6 s on one stone (Linkfield02 17:32:09-15, dead in the flight)
+        var hotS = HotLeftS(ctx);
         double Healed(double at)
         {
-            var hh = fs.HotRate * at;
+            var hh = fs.HotRate * Math.Min(at, hotS);
             if (stoneHeal > 0 && gapS > 0 && laterStones > 0 && at >= nextStoneAt)
                 hh += Math.Min(laterStones, 1 + Math.Floor((at - nextStoneAt) / gapS)) * stoneHeal;
             return hh * healOff;
@@ -345,6 +349,19 @@ public static class Burst
         return TimeToDie(ctx, targetSlot, attackers, sl, dp, va, out _, out _, out _, out _, double.NaN, double.NaN);
     }
 
+    /// <summary>Seconds left of the longest heal over time running on us (client data: a heal skill's state), 0 none.</summary>
+    internal static double HotLeftS(AgentContext ctx)
+    {
+        if (ctx.Data is not ClientData cd) return 0;
+        var self = ctx.World.Self; long best = 0;
+        for (var i = 0; i < self.AbstateCount; i++)
+        {
+            var (id, until) = self.AbstateAt(i);
+            if (until > ctx.Now && until != long.MaxValue && cd.IsHotState(id)) best = Math.Max(best, until - ctx.Now);
+        }
+        return best / 1000.0;
+    }
+
     /// <summary>The farthest the effective time to die is searched (bot behaviour: no fight plan runs longer).</summary>
     public const double EffectiveTtdMaxS = 600;
     /// <summary>Attackers one decision follows each (more join the rest, which never dies in the plan).</summary>
@@ -453,7 +470,7 @@ public static class Burst
         hp -= inFlight + ConfidenceSd * Math.Sqrt(inFlightVar);
         hpEff = hp;
         // our heal over time heals against it while it runs (Fight.HotRate, measured; 0 for a class without one)
-        dps = Math.Max(0, dps - f.HotRate);
+        if (HotLeftS(ctx) > 0) dps = Math.Max(0, dps - f.HotRate);   // (a heal over time running on us now)
         return (DamageReaches(hp, dps, ConfidenceSd * Math.Sqrt(dvar)), unknown);
     }
 
