@@ -457,6 +457,11 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.Iterator)]
     public LuaIter UnprobedNpcs()
     {
+        // kept per (here, maps avoided, NPCs learned) for 30 s: a scan prices the route to every town (up to 40 ms cold) and the
+        // upkeep's 2 ms conditions ask it - L1Archer's upkeep layer restarted on one 39.9 ms call (21:18:59)
+        var nv = (Ctx.Knowledge as Fiesta.Bot.Services.KnowledgeStore)?.NpcVersion ?? 0;
+        if (_unprobedKey == (W.Map.MapId, Ctx.RefusedMaps.Count, nv) && Ctx.Now - _unprobedAt < 30_000)
+            return ApiScope.Iter(_unprobed.AsSpan());
         var s = Ctx.Scratch(256); var n = 0;
         var best = new Dictionary<int, double>();
         // each map is judged once (a town: no hostile spawn; the gate distance to it): per spot, the atlas lookups took
@@ -473,8 +478,12 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             if (double.IsFinite(c) && (!best.TryGetValue(id, out var o) || c < o)) best[id] = c;
         }
         foreach (var (id, _) in best.OrderBy(kv => kv.Value)) if (n < s.Length) s[n++] = id;
+        _unprobed = s[..n].ToArray(); _unprobedKey = (W.Map.MapId, Ctx.RefusedMaps.Count, nv); _unprobedAt = Ctx.Now;
         return ApiScope.Iter(s[..n]);
     }
+    private int[] _unprobed = [];
+    private (int, int, int) _unprobedKey = (-1, -1, -1);
+    private long _unprobedAt = long.MinValue / 2;
 
     /// <summary>Role bits of the shops that sell items (the item and the weapon windows).</summary>
     public const int ItemShopRoles = (int)(Fiesta.Bot.Api.NpcRole.Shop | Fiesta.Bot.Api.NpcRole.Smith);
