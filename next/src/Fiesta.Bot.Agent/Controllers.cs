@@ -1467,6 +1467,7 @@ public sealed class DangerLearner : ILearner
     private bool _fight;
     private double _lost, _lowHp, _lowX, _lowY, _lastHp = -1;
     private int _attackers, _mobLevel = -1;
+    private readonly List<int> _mobTypes = new();
 
     /// <inheritdoc/>
     public void Observe(in InboundEvent e, AgentContext ctx)
@@ -1482,7 +1483,7 @@ public sealed class DangerLearner : ILearner
         var inCombat = self.InCombat(ctx.Now);
         if (inCombat && !_fight && !self.Dead)
         {
-            _fight = true; _lost = 0; _attackers = 0; _mobLevel = -1;
+            _fight = true; _lost = 0; _attackers = 0; _mobLevel = -1; _mobTypes.Clear();
             _lowHp = self.Hp; (_lowX, _lowY) = self.Pos;
         }
         if (e.Kind == InboundKind.SelfHp)
@@ -1497,7 +1498,12 @@ public sealed class DangerLearner : ILearner
                 var n = w.Grid.Query(px, py, 1500, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
                 int att = 0, lvl = -1;
                 for (var i = 0; i < n; i++)
-                    if ((w.KindOf(s[i], ctx.Now) & EntityKind.Aggro) != 0) { att++; lvl = Math.Max(lvl, w.Entities.Level(s[i])); }
+                    if ((w.KindOf(s[i], ctx.Now) & EntityKind.Aggro) != 0)
+                    {
+                        att++; lvl = Math.Max(lvl, w.Entities.Level(s[i]));
+                        var mt = w.Entities.MobId(s[i]);
+                        if (mt >= 0 && !_mobTypes.Contains(mt) && _mobTypes.Count < 8) _mobTypes.Add(mt);
+                    }
                 if (att > _attackers) _attackers = att;
                 if (lvl > _mobLevel) _mobLevel = lvl;
             }
@@ -1515,7 +1521,8 @@ public sealed class DangerLearner : ILearner
         var share = self.MaxHp > 0 ? _lost / self.MaxHp : 0;
         if (died) share = Math.Max(1, share);
         var (x, y) = died ? self.Pos : (_lowX, _lowY);
-        var m = new DangerMark(ctx.World.Map.MapId, x, y, _mobLevel, Math.Max(1, _attackers), share, died, self.Level, self.MaxHp, SystemClock.UnixMs(ctx.Now), self.RunSpeed);
+        var m = new DangerMark(ctx.World.Map.MapId, x, y, _mobLevel, Math.Max(1, _attackers), share, died, self.Level, self.MaxHp, SystemClock.UnixMs(ctx.Now), self.RunSpeed,
+            _mobTypes.Count > 0 ? _mobTypes.ToArray() : null);
         ctx.Atlas.AddMark(m);
         ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"DANGER MARK on {ctx.World.Map.MapName} at ({x:0},{y:0}): {(died ? "died" : "survived")}, lost {share * 100:0} % of max HP to {Math.Max(1, _attackers)} mob(s), strongest lv {_mobLevel}, we lv {self.Level} at speed {self.RunSpeed:0}{(self.Mounted ? " (mounted)" : "")} - routes through it cost more until we outgrow it");
     }

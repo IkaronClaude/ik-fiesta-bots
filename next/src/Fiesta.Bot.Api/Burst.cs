@@ -27,6 +27,37 @@ public static class Burst
     /// <summary>One decision.</summary>
     public readonly record struct Plan(bool Commit, double TtkS, double TtdS, int FirstSkill, int Steps, string Why, int UnknownAttackers);
 
+    /// <summary>Does a mob type beat us one on one, at our full HP (operator 2026-12-01: 'above us' is measured strength,
+    /// not the level number)? Our time to kill it: our measured seconds per HP point over our kills, times its MobInfo HP.
+    /// Its time to kill us: our max HP over its measured hit on us per its attack interval, less what our soul stones heal
+    /// per second. Unknown (false) until its hit and our kill speed are measured. Robo (lv 39, 17,297 HP, ~123 dps) killed
+    /// NextA (lv 42) twice at EldCem02 while its level kept the spot unpriced (08:23, 09:16).</summary>
+    public static (bool Stronger, double TtkS, double TtdS) OneOnOne(AgentContext ctx, int mobId)
+    {
+        if (ctx.OneOnOneTick != ctx.Now)
+        {
+            ctx.OneOnOneTick = ctx.Now; ctx.OneOnOneMemo.Clear();
+            ctx.OneOnOneSph = ctx.World.Economy.SecondsPerHp(id => ctx.Data.Mob(id)?.MaxHp ?? 0);
+        }
+        if (ctx.OneOnOneMemo.TryGetValue(mobId, out var r)) return r;
+        r = OneOnOneNow(ctx, mobId, ctx.OneOnOneSph);
+        ctx.OneOnOneMemo[mobId] = r;
+        return r;
+    }
+    private static (bool Stronger, double TtkS, double TtdS) OneOnOneNow(AgentContext ctx, int mobId, double sph)
+    {
+        var w = ctx.World;
+        if (ctx.Data.Mob(mobId) is not { MaxHp: > 0 } mi || w.Self.MaxHp <= 0) return (false, -1, -1);
+        var hit = ctx.Hits.Of(ctx, mobId);
+        var gap = ctx.Fact(mobId, MobFact.AttackInterval);
+        if (sph <= 0 || hit.Samples <= 0 || hit.Value <= 0 || gap.Value <= 0) return (false, -1, -1);
+        var dpsIn = hit.Value / (gap.Value / 1000.0);
+        var heal = w.Fight.StoneHeal.N > 0 && w.Fight.StoneGap > 0 ? w.Fight.StoneHeal.Mean / (w.Fight.StoneGap / 1000.0) : 0;
+        var ttk = sph * mi.MaxHp;
+        var ttd = dpsIn > heal ? w.Self.MaxHp / (dpsIn - heal) : double.PositiveInfinity;
+        return (ttk > ttd, ttk, ttd);
+    }
+
     /// <summary>Decide for target h. <paramref name="swings"/>: this character auto-attacks between casts (melee).
     /// <paramref name="atContact"/>: as if we stood within reach already (no walk in) - the fight itself, wherever the
     /// target stands now.</summary>
