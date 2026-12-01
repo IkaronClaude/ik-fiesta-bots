@@ -111,6 +111,10 @@ public sealed class CombatStats
     {
         LastStoneAt = now; _stoneAt = now; _stoneHpBefore = hp;
     }
+    /// <summary>A stone the game took whose HP has not come yet (its HP change closes it; at most <see cref="HotQuietMs"/>).
+    /// The HP change follows the take by ~30 ms: NextA drank a potion in between, the stone filled HP 11 ms later and the
+    /// potion was refused as having no effect (EldGbl01 18:38:03.185-.216).</summary>
+    public bool StoneLanding(long now) => _stoneAt >= 0 && now - _stoneAt < HotQuietMs;
     internal void HpChanged(double hp, double maxHp, long now)
     {
         if (_stoneAt < 0) return;
