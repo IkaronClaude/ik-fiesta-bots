@@ -141,6 +141,9 @@ public sealed partial class SelfModule(AgentContext ctx) : ApiModule(ctx)
         }
         return false;
     }
+    /// <summary>Time left (ms) of the stasis the game put on us with the last revive (we are not attacked while it holds),
+    /// 0 none.</summary>
+    [LuaFn] public long ReviveGuardMs() { var id = S.ReviveGuardState; if (id < 0) return 0; var v = S.AbstateLeftMs(id, Ctx.Now); return v < 0 ? 0 : v == long.MaxValue ? int.MaxValue : v; }
     /// <summary>Abstate time left (ms), -1 absent.</summary>
     [LuaFn] public long AbstateLeftMs(int id) { var v = S.AbstateLeftMs(id, Ctx.Now); return v == long.MaxValue ? int.MaxValue : v; }
     /// <summary>Displayed stat (not decoded yet: -1).</summary>

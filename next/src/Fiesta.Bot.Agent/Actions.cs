@@ -1311,6 +1311,7 @@ public static class Mounts
 /// <summary>Revive: answer the death menu (revive at the respawn point) and wait for the revive packet.</summary>
 public sealed class ReviveProcedure : ProcedureBase
 {
+    private bool _waitLogged;
     /// <inheritdoc/>
     public override ProcedureKind Kind => ProcedureKind.Revive;
     /// <inheritdoc/>
@@ -1319,6 +1320,19 @@ public sealed class ReviveProcedure : ProcedureBase
         if (Step == "start")
         {
             if (!ctx.World.Self.Dead) { Done(); return; }
+            // a swing started on us before the death lands after an instant revive, wherever it put us: NextA revived 61
+            // ms after dying, 6.9k u away under the revive's immortal state, and the second D_GoblinMage's swing (started
+            // 0.7 s before the death, attack speed 1500) landed 43 ms later for all its HP - a second death and a second
+            // exp loss (GblDn01 14:59:50.805-51.688). Wait for every started swing to have landed first.
+            if (ctx.Now < ctx.World.Self.SwingDueAt)
+            {
+                if (!_waitLogged)
+                {
+                    _waitLogged = true;
+                    ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"revive: waiting {ctx.World.Self.SwingDueAt - ctx.Now} ms for the swings started on us to land");
+                }
+                return;
+            }
             ctx.Actions.Send(IntentEncoder.Raw(IntentEncoder.OpRevive, default, Action.Value));
             Go("awaitRevive", ctx, 25000);
             return;
