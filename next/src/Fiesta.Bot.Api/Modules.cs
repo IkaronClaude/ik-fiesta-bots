@@ -956,6 +956,8 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
         // the mount's cooldown since we got off (MoverMain CoolTime, 3-10 s): inside it the game refuses the summon 0x10C2,
         // and a 3 s retry asked six times in a row (L1Sentinel, L1Joker 19:3x)
         if (MountCoolLeftMs(slot) > 0) return Id(Ctx.Actions.Refuse(ActionKind.Mount, CallingLayer, LocalRefusal.NotReady));
+        // ... and after a 'still in a fight' refusal (0x10C3), a short doubling hold (Self.MountHoldUntil)
+        if (Ctx.Now < Ctx.World.Self.MountHoldUntil) return Id(Ctx.Actions.Refuse(ActionKind.Mount, CallingLayer, LocalRefusal.NotReady));
         // the summon is a cast: stand still first (a walking leg cancels it); the trip re-plans and its legs wait for the
         // mount (MoveController.StartLeg)
         if (Ctx.Move.Moving) Ctx.Move.Stop(Ctx);
@@ -968,7 +970,7 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
         return Math.Max(0, m.CoolMs - (Ctx.Now - at));
     }
     /// <summary>Milliseconds until our mount can be summoned again (its cooldown since we got off), 0 ready, -1 no mount.</summary>
-    [LuaFn] public double MountReadyMs() { var slot = Mounts.FindMount(Ctx); return slot < 0 ? -1 : MountCoolLeftMs(slot); }
+    [LuaFn] public double MountReadyMs() { var slot = Mounts.FindMount(Ctx); return slot < 0 ? -1 : Math.Max(MountCoolLeftMs(slot), Math.Max(0, Ctx.World.Self.MountHoldUntil - Ctx.Now)); }
     /// <summary>Our mount's summon cast (ms, from its riding data), -1 no mount.</summary>
     [LuaFn]
     public double MountCastMs()
