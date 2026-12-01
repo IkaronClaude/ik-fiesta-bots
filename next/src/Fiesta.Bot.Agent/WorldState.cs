@@ -329,6 +329,8 @@ public sealed class EntityTable
         if (t >= d) return (ToX[slot], ToY[slot]);
         return (X[slot] + dx / d * t, Y[slot] + dy / d * t);
     }
+    /// <summary>Where the current move leg ends (its position when standing).</summary>
+    public (double X, double Y) LegEnd(int slot) => (ToX[slot], ToY[slot]);
     /// <summary>Velocity (units/s), zero when standing or arrived.</summary>
     public (double Vx, double Vy) Velocity(int slot, long nowMs)
     {

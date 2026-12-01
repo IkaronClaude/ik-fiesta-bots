@@ -254,6 +254,25 @@ public class AbstateTests
         Assert.Equal((lostBefore.Sum + 50, lostBefore.Count + 1), econ.ExpLost);
     }
 
+    /// <summary>A mob on a move that ends farther from us is moving away; standing, or walking toward us, it is not.</summary>
+    [Fact]
+    public void A_mob_walking_off_is_moving_away()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: Mob, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 500), y: (uint)py);
+        t.Tick();
+        var ents = new Fiesta.Bot.Api.EntsModule(t.Ctx);
+        Assert.False(ents.MovingAway(Mob));                                          // standing
+        t.Ev(InboundKind.EntityMoved, h: Mob, h2: 0, a: (long)(px + 500), b: (long)py, x: (uint)(px + 1500), y: (uint)py, c: 100);   // off, away from us
+        t.Tick();
+        Assert.True(ents.MovingAway(Mob));
+        t.Ev(InboundKind.EntityMoved, h: Mob, h2: 0, a: (long)(px + 500), b: (long)py, x: (uint)(px + 100), y: (uint)py, c: 100);    // back toward us
+        t.Tick();
+        Assert.False(ents.MovingAway(Mob));
+    }
+
     [Fact]
     public void A_mob_that_stopped_attacking_is_no_longer_on_us()
     {
