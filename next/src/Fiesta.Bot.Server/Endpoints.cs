@@ -702,6 +702,9 @@ public static class ObservationEndpoints
                         tags = string.Join(",", Enum.GetValues<SkillTag>().Where(t => t != SkillTag.None && (tags & (int)t) != 0).Select(t => LuaConstants.Upper(t.ToString()))),
                         readyInMs = w.Skills.ReadyInMs(sid, sk?.DelayGroup ?? 0, c.Now), spCost = sk?.Sp ?? 0, canUse = why == CanUseReason.Ok,
                         whyNot = why == CanUseReason.Ok ? null : "R_" + LuaConstants.Upper(why.ToString()),
+                        empower = w.Skills.Empower(sid) is var em ? new { dmg = em.Dmg, sp = em.Sp, keep = em.Dur, cool = em.Cd } : null,
+                        empowerMax = sk is { } ss ? new { dmg = ss.EmpowerMax.Dmg, sp = ss.EmpowerMax.Sp, keep = ss.EmpowerMax.Keep, cool = ss.EmpowerMax.Cool } : null,
+                        freeEmpower = w.Skills.FreeEmpower,
                     };
                 }).ToList();
             });

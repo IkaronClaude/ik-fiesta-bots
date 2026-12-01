@@ -72,6 +72,9 @@ public sealed record ActiveSkillRow(int Id, string InxName, string Name, int Ste
     public int Last { get; init; }
     /// <summary>ActiveSkill DemandSoul: souls on the target the skill needs and spends (0 none; the Joker's finishers).</summary>
     public int DemandSoul { get; init; }
+    /// <summary>The empower points each category takes at most (ActiveSkill nIMPT and the three columns after it, in the
+    /// order of the wire's SKILL_EMPOWER bitfield: damage, SP, keep time, cool time; 0 = not empowerable there).</summary>
+    public (int Dmg, int Sp, int Keep, int Cool) EmpowerMax { get; init; }
 }
 
 /// <summary>Client ItemInfo row.</summary>
@@ -522,7 +525,8 @@ public sealed class ClientData : IClientData
                 I("MinWC"), I("MaxWC"), I("MinMA"), I("MaxMA"), FamilyOf(inx),
                 t.Str(r, "StaNameA") ?? "-", t.Str(r, "StaNameB") ?? "-", t.Str(r, "StaNameC") ?? "-", t.Str(r, "StaNameD") ?? "-")
             { SpecialIndexA = I("SpecialIndexA"), SpecialValueA = I("SpecialValueA"), MaxStep = I("MaxStep"), First = I("First"), Last = I("Last"),
-              DemandSoul = t.Col("DemandSoul") >= 0 ? I("DemandSoul") : 0 };
+              DemandSoul = t.Col("DemandSoul") >= 0 ? I("DemandSoul") : 0,
+              EmpowerMax = t.Col("nIMPT") >= 0 && t.Col("Undefined2") >= 0 ? (I("nIMPT"), I("Undefined0"), I("Undefined1"), I("Undefined2")) : (0, 0, 0, 0) };
         }
         return d;
     }

@@ -568,7 +568,21 @@ public sealed class SkillBook
         return Math.Max(a, b);
     }
     /// <summary>Empower levels (not decoded yet: zeros).</summary>
-    public (int Dmg, int Sp, int Dur, int Cd) Empower(int skillId) => (0, 0, 0, 0);
+    public (int Dmg, int Sp, int Dur, int Cd) Empower(int skillId)
+        => _empow.TryGetValue(skillId, out var v) ? (v & 0xF, (v >> 4) & 0xF, (v >> 8) & 0xF, (v >> 12) & 0xF) : (0, 0, 0, 0);
+    private readonly Dictionary<int, int> _empow = new();
+    /// <summary>Set a skill's allocation (the SKILL_EMPOWER bitfield: damage, SP, keep time, cool time, 4 bits each).</summary>
+    public void SetEmpower(int skillId, int raw) => _empow[skillId] = raw & 0xFFFF;
+    /// <summary>Add to a skill's allocation (an accepted EMPOWALLOC).</summary>
+    public void AddEmpower(int skillId, int dmg, int sp, int keep, int cool)
+    {
+        var (d, s, k, c) = Empower(skillId);
+        SetEmpower(skillId, (d + dmg) & 0xF | ((s + sp) & 0xF) << 4 | ((k + keep) & 0xF) << 8 | ((c + cool) & 0xF) << 12);
+    }
+    /// <summary>Allocations asked for and not answered yet (skill -> the plus bitfield sent).</summary>
+    public Dictionary<int, int> PendingEmpower { get; } = new();
+    /// <summary>Free empower points (EMPOWPOINT_CMD / the skill list's restempow), -1 not seen yet.</summary>
+    public int FreeEmpower { get; set; } = -1;
     /// <summary>Monotonic time the skill itself is ready again (0 = never cast).</summary>
     public long ReadyAt(int skill) => _readyAt.TryGetValue(skill, out var r) ? r : 0;
     /// <summary>Monotonic time a cooldown group is ready again (0 = none).</summary>
@@ -1359,6 +1373,21 @@ public sealed class WorldState
             case InboundKind.SkillLearned:
                 Skills.Learn((int)e.A, now + e.B);
                 Bump(WorldComponent.Skills);
+                break;
+            case InboundKind.SkillEmpower:
+                Skills.SetEmpower((int)e.A, (int)e.B);
+                break;
+            case InboundKind.EmpowerPoints:
+                Skills.FreeEmpower = (int)e.A;
+                Bump(WorldComponent.Skills);
+                break;
+            case InboundKind.EmpowerAck:
+                // done (err 0): the plus we asked for is ours now
+                if (Skills.PendingEmpower.Remove((int)e.A, out var plus) && e.B == 0)
+                {
+                    Skills.AddEmpower((int)e.A, plus & 0xF, (plus >> 4) & 0xF, (plus >> 8) & 0xF, (plus >> 12) & 0xF);
+                    Bump(WorldComponent.Skills);
+                }
                 break;
             case InboundKind.QuestProgress:
             {
