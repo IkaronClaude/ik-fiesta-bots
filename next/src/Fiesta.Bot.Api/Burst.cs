@@ -48,6 +48,14 @@ public static class Burst
     {
         var w = ctx.World;
         if (ctx.Data.Mob(mobId) is not { MaxHp: > 0 } mi || w.Self.MaxHp <= 0) return (false, -1, -1);
+        // what we measured against this very type first: never beaten and it has killed us - it beats us, whatever the
+        // estimate below says. NextA fought Robo 216 s over 6 tries, died 3 times and never killed it, while the estimate
+        // (our average seconds per HP point, stones healing 116 HP/s against its 120) read it as beatable (EldCem02 09:41)
+        var rec = w.Economy.Mob(mobId);
+        // at this level when the record has levels (a level-up asks again, as 'beyond us' does); over all time for a record
+        // kept before deaths had levels
+        if (rec.ExpLevel == w.Self.Level ? rec.LvKills == 0 && rec.LvDeaths > 0 : rec.ExpLevel == 0 && rec.Kills == 0 && rec.Deaths > 0)
+            return (true, double.PositiveInfinity, -1);
         var hit = ctx.Hits.Of(ctx, mobId);
         var gap = ctx.Fact(mobId, MobFact.AttackInterval);
         if (sph <= 0 || hit.Samples <= 0 || hit.Value <= 0 || gap.Value <= 0) return (false, -1, -1);
@@ -55,9 +63,12 @@ public static class Burst
         var heal = w.Fight.StoneHeal.N > 0 && w.Fight.StoneGap > 0 ? w.Fight.StoneHeal.Mean / (w.Fight.StoneGap / 1000.0) : 0;
         // the abstates it puts on us (fear, stun): that share of the fight we deal nothing and use no stone, while it keeps
         // hitting (operator 2026-12-01). No kite or flight is credited either way: a boss often runs faster than we do
-        var off = w.Economy.Mob(mobId).DisabledShare;
+        var off = rec.DisabledShare;
         heal *= 1 - off;
         var ttk = sph * mi.MaxHp / (1 - off);
+        // no kill yet: we fought it this long per try without bringing it down, so it takes at least that
+        var tries = rec.Deaths + rec.Abandons;
+        if (rec.Kills == 0 && tries > 0 && rec.FightMs > 0) ttk = Math.Max(ttk, rec.FightMs / 1000.0 / tries);
         var ttd = dpsIn > heal ? w.Self.MaxHp / (dpsIn - heal) : double.PositiveInfinity;
         return (ttk > ttd, ttk, ttd);
     }

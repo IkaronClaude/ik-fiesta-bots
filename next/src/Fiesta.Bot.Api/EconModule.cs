@@ -24,7 +24,7 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Count the death just suffered against a mob type that did not hit us - the target we died hunting - so its
     /// measured death risk prices what keeps killing us there (a boss whose adds kill us: their hits name the adds only).
     /// Once per death; false when it was counted already.</summary>
-    [LuaFn] public bool DiedHunting(int mobId) => Ctx.World.Economy.CreditDeath(mobId);
+    [LuaFn] public bool DiedHunting(int mobId) => Ctx.World.Economy.CreditDeath(mobId, Ctx.World.Self.Level);
 
     /// <summary>Our death rate per fight outcome over every mob type (deaths / (kills + deaths)), -1 none yet.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)] public double DeathRate() => Ctx.World.Economy.DeathRate();
