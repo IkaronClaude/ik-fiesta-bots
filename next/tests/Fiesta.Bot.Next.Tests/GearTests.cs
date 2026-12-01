@@ -99,3 +99,33 @@ public class GearTests
         Assert.Equal(0, items.EquipUpgrade());
     }
 }
+
+/// <summary>Tests that teach the shared map layer attack blocks: never alongside the others (a learned line blocks their
+/// targets), each clearing what it taught.</summary>
+[CollectionDefinition("AttackLines", DisableParallelization = true)]
+public class AttackLinesCollection { }
+
+[Collection("AttackLines")]
+public class AttackLineTests
+{
+    /// <summary>A ranged swing across an attack block is not in reach (the game refuses it as it refuses the skill): the
+    /// caller closes in instead of swinging - and the refused starts are no desync (L1Archer, RouTemDn01 02:03).</summary>
+    [Fact]
+    public void A_bow_swing_across_an_attack_block_is_not_in_reach()
+    {
+        var d = new TestData();
+        d.Items[7] = new ItemInfoRow(7, "TestBow", "TestBow", 0, 0, 10, 1, 2, 1, 1, 1, 0, "-") { MinWc = 50, MaxWc = 50 };
+        using var t = new TestBot(d);
+        t.Tick(5);
+        t.Ctx.Nav.Layer(t.Ctx.World.Map.MapName)!.ClearLearnedAttack();   // the layer is shared: start from nothing learned
+        t.Ev(InboundKind.ItemCell, a: 8, b: 10, c: 7);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 300), y: (uint)py);
+        t.Tick();
+        var combat = new Fiesta.Bot.Api.CombatModule(t.Ctx);
+        Assert.True(combat.InBashReach(2000));
+        t.Ctx.Nav.Layer(t.Ctx.World.Map.MapName)!.LearnAttackLine(px, py, px + 300, py, refused: true);
+        Assert.False(combat.InBashReach(2000));
+        t.Ctx.Nav.Layer(t.Ctx.World.Map.MapName)!.ClearLearnedAttack();
+    }
+}

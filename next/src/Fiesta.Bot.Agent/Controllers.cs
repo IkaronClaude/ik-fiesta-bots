@@ -954,7 +954,9 @@ public sealed class CombatController
                         // only when nothing else explains it: a target that moves slides out of reach and the game ends the
                         // stream (27 steps in an hour on chasing DesertWolfs / Spiders, none a desync - NextA 09:04-09:24), and a
                         // MOVEFAIL just now already gave us the game's position (a step 150 ms after a correction, 09:08:57)
-                        if (InBashReachNow(ctx, _bashTarget) && TargetStanding(ctx, _bashTarget) && ctx.Now - ctx.Move.LastMoveFailAt > ResyncGapMs)
+                        // (a ranged swing across an attack block is refused the same way: no desync - the brain closes in)
+                        if (InBashReachNow(ctx, _bashTarget) && TargetStanding(ctx, _bashTarget) && ctx.Now - ctx.Move.LastMoveFailAt > ResyncGapMs
+                            && GameRules.SwingLineClear(ctx, ctx.World.Entities.SlotOf(_bashTarget)))
                             ResyncStep_(ctx, _bashTarget, _bashLayer, "swing starts", true);
                         _bashWanted = false; _rearm = false; _refusedStarts = 0;
                         ctx.Events.Raise(EventKind.CastResult, -1, (long)LocalRefusal.OutOfRange);
@@ -1192,7 +1194,17 @@ public static class GameRules
 
     /// <summary>Body size of a mob (MobInfo AbsoluteSize * 50 / 1000).</summary>
     public static double MobBody(MobInfoRow mob) => mob.AbsoluteSize * 50.0 / 1000.0;
-    static bool IsBow(WeaponClass w) => w is WeaponClass.Bow or WeaponClass.Crossbow;
+    /// <summary>A bow or crossbow (a ranged swing).</summary>
+    public static bool IsBow(WeaponClass w) => w is WeaponClass.Bow or WeaponClass.Crossbow;
+    /// <summary>A ranged swing needs the line to its target clear of attack blocks, as a skill does: L1Archer's bow swings
+    /// at a JewelTombRaider were refused at 273-365 u across a block its Multi-Shot had just taught (RouTemDn01 02:03).
+    /// Always true for melee.</summary>
+    public static bool SwingLineClear(AgentContext ctx, int slot)
+    {
+        if (slot < 0 || !IsBow(Weapon(ctx))) return true;
+        var (tx, ty) = ctx.World.Entities.Pos(slot, ctx.Now);
+        return LineOfFire(ctx.Nav.Layer(ctx.World.Map.MapName), ctx.World.Self.Pos.X, ctx.World.Self.Pos.Y, tx, ty);
+    }
     /// <summary>The client's attackable distance to a mob of this body (not a gather object).</summary>
     public static double Attackable(double mobBody, WeaponClass weapon) => mobBody + (IsBow(weapon) ? BowExtra : 0);
     /// <summary>The client's attackable distance to an entity in view.</summary>

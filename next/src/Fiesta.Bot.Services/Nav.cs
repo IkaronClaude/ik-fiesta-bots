@@ -125,6 +125,8 @@ public sealed class BlockLayer
             _suspects = _suspect.Count;
         }
     }
+    /// <summary>Forget every learned attack block (the layer is shared: tests that teach one clear it after).</summary>
+    public void ClearLearnedAttack() { lock (_learnLock) { _suspect.Clear(); _clear.Clear(); _suspects = 0; } }
     /// <summary>Is the tile a learned attack block (suspect and never on a clear line)?</summary>
     public bool LearnedAttackBlocked(int tx, int ty)
     {
