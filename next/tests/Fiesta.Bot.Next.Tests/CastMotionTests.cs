@@ -70,6 +70,29 @@ public class CastMotionTests
         Assert.InRange(t.Ctx.Combat.HitDelayMs(200), 300, 800);   // start and hit are read on the ticks after them
     }
 
+    /// <summary>Our running swing: one measured interval after the last that landed (the game refuses a mount meanwhile,
+    /// 0x10C3); once the swing in flight at a bash stop has landed, none runs.</summary>
+    [Fact]
+    public void The_running_swing_is_one_interval_after_the_last_and_ends_with_the_stop()
+    {
+        using var t = new TestBot(new StunGroupData());
+        t.Tick(2);
+        var me = t.Ctx.World.Self.Handle;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5040, y: 5000);
+        t.Tick();
+        for (var i = 0; i < 3; i++) { t.Ev(InboundKind.Damage, h: me, h2: 2000, a: 50, b: 5000); t.Tick(1, 1500); }
+        // the last landed ~1500 ms ago at a 1500 ms interval: the next is about due
+        t.Ev(InboundKind.Damage, h: me, h2: 2000, a: 50, b: 5000);
+        t.Tick(1, 400);
+        Assert.InRange(t.Ctx.Combat.SwingLeftMs(t.Ctx), 900, 1500);
+        t.Ctx.Combat.StopBash(1, t.Ctx);
+        t.Tick(1, 300);
+        Assert.True(t.Ctx.Combat.SwingLeftMs(t.Ctx) > 0, "the swing in flight at the stop still runs");
+        t.Ev(InboundKind.Damage, h: me, h2: 2000, a: 50, b: 5000);   // it lands
+        t.Tick();
+        Assert.Equal(0, t.Ctx.Combat.SwingLeftMs(t.Ctx));
+    }
+
     /// <summary>A motion whose hit never shows is let go after the cap.</summary>
     [Fact]
     public void A_motion_without_its_hit_ends_at_the_cap()
