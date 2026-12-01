@@ -97,6 +97,8 @@ public sealed class TestData : IClientData
     public MobInfoRow? Mob(int id) => id == 1 ? M : null;
     public ActiveSkillRow? Skill(int id) => id == 0 ? S : null;
     public ActiveSkillRow? SkillByInx(string inxName) => inxName == S.InxName ? S : null;
+    public Dictionary<string, double> StatBonus { get; } = new();
+    public double ItemStatBonus(string inxName) => StatBonus.GetValueOrDefault(inxName);
     public readonly Dictionary<int, ItemInfoRow> Items = new();
     public ItemInfoRow? Item(int id) => Items.GetValueOrDefault(id);
     public static readonly MapInfoRow MapRow = new(7, "TestMap", "Test Map", false, 5000, 5000);

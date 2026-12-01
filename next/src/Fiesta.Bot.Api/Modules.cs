@@ -1086,10 +1086,13 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Equipment slot an item goes into (ItemInfo Equip; 0 = not equipment).</summary>
     [LuaFn] public int EquipSlot(int itemId) => Ctx.Data.Item(itemId)?.Equip ?? 0;
 
-    /// <summary>A plain worth of a piece of gear: mean weapon damage + defence + mean magic damage + magic defence.</summary>
+    /// <summary>A plain worth of a piece of gear: mean weapon damage + defence + mean magic damage + magic defence + the
+    /// stats it grants elsewhere (GradeItemOption: stat points, flat weapon / magic bonus). Rings, necklaces and earrings
+    /// carry nothing in ItemInfo, scored 0, were never 'a gain' and never bought: L1Sentinel's ring and earring slots stayed
+    /// empty at level 61 (03:45).</summary>
     [LuaFn]
     public double GearScore(int itemId) => Ctx.Data.Item(itemId) is not { } i ? -1
-        : (i.MinWc + i.MaxWc) / 2.0 + i.Ac + (i.MinMa + i.MaxMa) / 2.0 + i.Mr;
+        : (i.MinWc + i.MaxWc) / 2.0 + i.Ac + (i.MinMa + i.MaxMa) / 2.0 + i.Mr + Ctx.Data.ItemStatBonus(i.InxName);
 
     /// <summary>The current tier client data says we may wear in an equipment slot at our level: buyable (a BuyPrice),
     /// our class, the highest demand level at most ours, the best <see cref="GearScore"/> of that level; -1 none. (By
