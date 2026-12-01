@@ -785,6 +785,10 @@ public sealed partial class SkillsModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public int HighestRank(int familyOrSkill) => HighestRank(D.Skill(familyOrSkill)?.Family);
     /// <summary>Expected heal amount (heal skills).</summary>
     [LuaFn] public double HealAmount(int id) => D.Skill(id) is { SpecialIndexA: 1 } s ? s.SpecialValueA : 0;
+    /// <summary>How far a skill carries its caster (special index 25 in the client's ActiveSkill: Blink, Light Jump, the
+    /// teleport charm, Advent), 0 when it does not. Measured: Advent (300) took L1Sentinel 279 u along the line to its target
+    /// 39 u away - through it and on (EldPri01 05:42:45).</summary>
+    [LuaFn] public double MovesUs(int id) => D.Skill(id) is { SpecialIndexA: 25 } s ? s.SpecialValueA : 0;
     /// <summary>Damage estimate (the skill's damage values; armour not applied yet).</summary>
     [LuaFn] public double DamageEstimate(int id, int h) => D.Skill(id) is { } s ? (s.MinWc + s.MaxWc + s.MinMa + s.MaxMa) / 2.0 : 0;
     /// <summary>Empower levels (not decoded yet: zeros).</summary>
