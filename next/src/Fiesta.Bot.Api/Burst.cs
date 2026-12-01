@@ -60,6 +60,11 @@ public static class Burst
         // saw "no damage source", pulled nothing, and so never measured anything: NextA hunted 30 min without one fight)
         var weapon = d.Item(w.Bag.Equipped(WeaponSlot(d, w)));
         var weaponDmg = weapon is null ? 0 : (weapon.MinWc + weapon.MaxWc) / 2.0;
+        // ... and a spell's: the weapon's magic attack (a staff's MA), which a magic skill adds to as a physical one adds to
+        // the weapon damage. Without it a mage whose spells were not measured yet - every host restart forgets them - read
+        // its spells at the skill's own few points, refused every pull and so never measured again: L1Mage, which killed
+        // Kebings in 1-7 s with 2-3 casts all night, read 'ttk inf' against a lone one after the restarts (06:52-07:22)
+        var weaponMa = weapon is null ? 0 : (weapon.MinMa + weapon.MaxMa) / 2.0;
         var weaponIv = weapon is { AtkSpeed: > 0 } ? weapon.AtkSpeed : 0;
 
         // the cast queue
@@ -75,7 +80,7 @@ public static class Burst
             var (mean, sd, n) = f.Skill(id);
             if (n == 0)
             {
-                var est = Estimate(d, id) + (sk.MinMa + sk.MaxMa > 0 ? 0 : weaponDmg);   // a physical skill hits with the weapon
+                var est = Estimate(d, id) + (sk.MinMa + sk.MaxMa > 0 ? weaponMa : weaponDmg);   // the weapon's part: magic or physical
                 mean = est * ratio; sd = mean * sdFrac;
             }
             var low = Math.Max(0, mean - ConfidenceSd * sd);
