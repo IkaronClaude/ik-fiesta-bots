@@ -30,6 +30,24 @@ public class GearTests
     private static void Wear(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 8, b: slot, c: item);
     private static void Bag(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 9, b: slot, c: item, x: 1);
 
+    /// <summary>An equip the game answers with a refusal code resolves refused with that code at once (it timed out and was
+    /// asked again every 3 s: L1Archer's Steel Crossbow for minutes, 00:10-00:13).</summary>
+    [Fact]
+    public void A_refused_equip_resolves_refused_with_its_code()
+    {
+        using var t = Bot();
+        Wear(t, Feet, Boots); Bag(t, 0, BetterBoots);
+        t.Tick();
+        var a = new Fiesta.Bot.Api.ActModule(t.Ctx).Equip(0);
+        Assert.True(a > 0);
+        t.Tick();
+        t.Ev(InboundKind.EquipAck, a: 0x0282);
+        t.Tick();
+        var r = t.Ctx.Actions.Get(new ActionId(a));
+        Assert.Equal(ActionState.Refused, r.State);
+        Assert.Equal(0x0282, r.Code);
+    }
+
     [Fact]
     public void A_shield_or_weaker_one_hander_does_not_strip_a_worn_two_hander()
     {

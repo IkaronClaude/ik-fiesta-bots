@@ -175,6 +175,9 @@ public enum InboundKind : ushort
     /// <summary>The bag's auto-arrange answered (ITEM_AUTO_ARRANGE_INVEN_ACK): A code (0x30A8 = done, as the real client's
     /// own sort receives it).</summary>
     SortAck,
+    /// <summary>ITEM_EQUIP_ACK {err u16}: A code (0x0281 equipped - EQUIPCHANGE comes with it; anything else refused, the
+    /// client shows 0x0293 as 'You have to remove Weapon Skin.' and every other code as 'The item cannot be equipped.').</summary>
+    EquipAck,
     /// <summary>ITEM_UPGRADE_ACK {err u16}: A = the result code (0x08C3 success, 0x08C5 failed, 0x08C6 failed -1, 0x08C7 destroyed, 0x08C9 refused).</summary>
     UpgradeAck,
     /// <summary>BAT_EXPLOST {explost u32}: exp a death took (A).</summary>
@@ -740,6 +743,9 @@ public sealed class ItemDecoder : IPacketDecoder
                 break;
             case 0x3018:   // ITEM_UPGRADE_ACK {err u16}
                 e.Kind = InboundKind.UpgradeAck; e.A = p.Length >= 2 ? Rd.U16(p, 0) : -1;
+                break;
+            case 0x3011:   // ITEM_EQUIP_ACK {err u16}
+                e.Kind = InboundKind.EquipAck; e.A = p.Length >= 2 ? Rd.U16(p, 0) : -1;
                 break;
             case 0x304B:   // ITEM_AUTO_ARRANGE_INVEN_ACK {err u16}
                 e.Kind = InboundKind.SortAck; e.A = p.Length >= 2 ? Rd.U16(p, 0) : -1;
