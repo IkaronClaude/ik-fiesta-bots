@@ -558,6 +558,8 @@ public sealed class SkillBook
         Version++;
     }
     internal void Clear() { _readyAt.Clear(); _groupReadyAt.Clear(); _learned.Clear(); Version++; }
+    /// <summary>The game says the skill is still cooling (0x0FC8) when we did not know: not ready before this.</summary>
+    internal void HoldUntil(int skill, long readyAt) { if (_readyAt.TryGetValue(skill, out var r) && r < readyAt) { _readyAt[skill] = readyAt; Version++; } }
 }
 
 /// <summary>Quest log: active, done, available, progress.</summary>

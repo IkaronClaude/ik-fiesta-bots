@@ -478,6 +478,8 @@ public sealed class CombatController
     public const int RefusedCastHoldMs = 600;
     private int _castSkill = -1;
     private int _castTarget = -1;
+    // per skill: the hold after the last 0x0FC8 (doubles per refusal, cleared when the game starts the skill)
+    private readonly Dictionary<int, long> _cooldownProbe = new();
     // the line of the last cast at an object: from where we stood to where the target stood (the game checks it)
     private double _castFx = -1, _castFy, _castTx, _castTy;
     private double _castDist = -1;
@@ -855,6 +857,7 @@ public sealed class CombatController
                 break;
             case InboundKind.SkillCastStart:
                 CastsStarted++;
+                _cooldownProbe.Remove((int)e.A);
                 SpawnGuardSample(ctx, (int)e.Handle2, refused: false);
                 // the game started it: the line from where we stood to the target is clear of attack blocks
                 if (_castFx >= 0 && (int)e.Handle2 == _castTarget) ctx.Nav.Layer(ctx.World.Map.MapName)?.LearnAttackLine(_castFx, _castFy, _castTx, _castTy, refused: false);
@@ -893,6 +896,21 @@ public sealed class CombatController
                     ctx.Knowledge.ObserveAtLeast(-1, MobFact.LoginRefused, age);
                     ctx.Log.Log(LogCategory.Combat, LogLevel.Info, $"login guard: cast refused {age} ms after our map entry; refused up to {ctx.Knowledge.Mob(-1, MobFact.LoginRefused).Value:0} ms");
                 }
+                break;
+            }
+            // 0x0FC8 "Cannot use the skill yet." (the client's text): the game holds a cooldown we do not know - one a
+            // relog forgot, as the login skill list carries no remaining cooldowns (NextA's 42 skills all 0 at 01:01:58).
+            // Re-asked every tick, L1Joker's Nimble Defense (7 min) drew up to 12 refusals in 10 s after a host restart
+            // (01:02-01:03). Ask again after a hold that doubles per refusal, never past the skill's own cooldown
+            case InboundKind.CastFail when e.A == 0x0FC8 && _castSkill >= 0:
+            {
+                CastsRefused++;
+                _castUntil = 0;
+                var full = Math.Max(ctx.Data.Skill(_castSkill)?.DelayMs ?? 0, RefusedCastHoldMs);
+                var hold = _cooldownProbe.TryGetValue(_castSkill, out var h) ? Math.Min(h * 2, full) : Math.Min(RefusedCastHoldMs, full);
+                _cooldownProbe[_castSkill] = hold;
+                ctx.World.Skills.HoldUntil(_castSkill, ctx.Now + hold);
+                ctx.Log.Log(LogCategory.Combat, LogLevel.Info, $"skill {_castSkill}: the game says it is still cooling (0x0FC8) - not asked again for {hold} ms (its cooldown {full} ms)");
                 break;
             }
             case InboundKind.CastFail when e.A is 0x0FC4 or 0x0FC6:
