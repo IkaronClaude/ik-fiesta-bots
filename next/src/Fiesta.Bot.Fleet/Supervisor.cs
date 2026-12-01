@@ -386,7 +386,8 @@ public sealed class BotRuntime
         {
             try
             {
-                var brain = new BrainInstance(cb, ctx) { Resolver = h => _h.Brains.Find(Record.Brain, h) is { } v ? _h.Brains.Load(v) : null };
+                var resume = _h.Checkpoints.Latest(Record.Id) is { } cp && cp.VersionHash == cb.Hash ? cp : null;
+                var brain = new BrainInstance(cb, ctx, resume) { Resolver = h => _h.Brains.Find(Record.Brain, h) is { } v ? _h.Brains.Load(v) : null };
                 brain.Swapped = (from, to) =>
                 {
                     Record = Record with { VersionHash = to };
@@ -394,7 +395,6 @@ public sealed class BotRuntime
                     _h.Brains.RecordAssignment(new AssignmentRecord(Record.Id, DateTime.UtcNow, from, to, "operator", "apply", true) { Brain = Record.Brain ?? "" });
                 };
                 brain.Debug.TransitionRecorded += r => TransitionReady?.Invoke(this, r);
-                if (_h.Checkpoints.Latest(Record.Id) is { } cp && cp.VersionHash == cb.Hash) brain.Resume(cp);
                 agent.Brain = brain;
                 Brain = brain;
                 if (Record.VersionHash != cb.Hash) { Record = Record with { VersionHash = cb.Hash }; _h.Fleet.Upsert(Record); }
