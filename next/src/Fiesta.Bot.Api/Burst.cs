@@ -209,9 +209,28 @@ public static class Burst
         // (sw: per attacker i, [4i] [4i+1] the latest window's from / to, [4i+2] [4i+3] the one before)
         Span<double> sw = stackalloc double[4 * MaxPack];
         sw.Fill(-1);
+        // what heals us while the fight runs, as the one-on-one judgement counts it (OneOnOneNow): a soul stone every
+        // cooldown while the bag has them (the ready one is in hpEff already) and our heal over time, less the share of a
+        // fight the target's type keeps us disabled. Only the ready stone counted: NextA backed off a GoblinMage with one
+        // WereBear joining at 'ttk 7.3 s vs ttd 28.6 s' with 200+ stones in the bag - a 28 s fight takes four (EldGbl01
+        // 16:36:36); L1Sentinel's Lifeline was never counted in a pull
+        var fs = w.Fight;
+        var stoneHeal = fs.StoneHeal.N > 0 ? Math.Max(0, fs.StoneHeal.Mean - ConfidenceSd * fs.StoneHeal.Sd) : 0;
+        var gapS = fs.StoneGap > 0 ? fs.StoneGap / 1000.0 : 0;
+        var readyNow = w.Self.HpStones > 0 && fs.StoneHeal.N > 0 && (fs.LastStoneAt < 0 || fs.StoneGap < 0 || ctx.Now - fs.LastStoneAt >= fs.StoneGap);
+        var laterStones = w.Self.HpStones - (readyNow ? 1 : 0);
+        var nextStoneAt = readyNow ? gapS : fs.LastStoneAt < 0 ? 0 : Math.Max(0, gapS - (ctx.Now - fs.LastStoneAt) / 1000.0);
+        var healOff = 1 - w.Economy.Mob(w.Entities.MobId(slot)).DisabledShare;
+        double Healed(double at)
+        {
+            var hh = fs.HotRate * at;
+            if (stoneHeal > 0 && gapS > 0 && laterStones > 0 && at >= nextStoneAt)
+                hh += Math.Min(laterStones, 1 + Math.Floor((at - nextStoneAt) / gapS)) * stoneHeal;
+            return hh * healOff;
+        }
         double Damage(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win)
         {
-            double sum = restDps * at, v = restVar * at;
+            double sum = restDps * at - Healed(at), v = restVar * at;
             for (var i = 0; i < count; i++)
             {
                 var from = start[i]; var to = Math.Min(at, dead[i]);

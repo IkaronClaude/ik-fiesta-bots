@@ -177,6 +177,31 @@ public class BurstTests
         Assert.True(double.IsPositiveInfinity(with.TtdS), $"stunned for the whole fight: {with.Why} ttk {with.TtkS} ttd {with.TtdS}");
     }
 
+    /// <summary>A bag of soul stones heals through a long pack fight, one a cooldown, as the one-on-one judgement counts
+    /// it: only the ready stone counted, NextA backed off a GoblinMage with one WereBear joining at 'ttd 28.6 s' with 200+
+    /// stones (EldGbl01 16:36:36).</summary>
+    [Fact]
+    public void Stones_in_the_bag_heal_through_a_pack_fight()
+    {
+        double Ttd(int stones)
+        {
+            using var t = Fight(mobHp: 35, attackers: [2000, 2001, 2002]);
+            foreach (var h in new[] { 2001, 2002 })
+            {
+                t.Ev(InboundKind.EntityHp, h: h, a: 500, b: 500);
+                t.Ev(InboundKind.Damage, h: h, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+            }
+            t.Ev(InboundKind.StoneReserve, a: 0, b: stones);
+            for (var i = 0; i < 4; i++) t.Ctx.World.Fight.StoneHeal.Add(60);
+            t.Tick();
+            return Burst.Decide(t.Ctx, 2000, swings: false).TtdS;
+        }
+        var none = Ttd(0);
+        var many = Ttd(200);
+        Assert.False(double.IsPositiveInfinity(none));
+        Assert.True(many > none * 1.2, $"stones heal through the fight: ttd {none} -> {many}");
+    }
+
     /// <summary>Joiners are judged at the spot we fight from: a caster at its skill range is not seen by a mob standing
     /// beyond its target (L1Archer pulled nothing for 8 min with every target 'joined' by its neighbours, RouCos03 22:17-25).</summary>
     [Fact]
