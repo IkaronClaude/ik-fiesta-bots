@@ -29,6 +29,17 @@ public class GearTests
 
     private static void Wear(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 8, b: slot, c: item);
 
+    /// <summary>atlas.mobMaxHp reads the type's MobInfo HP (-1 for an unknown type).</summary>
+    [Fact]
+    public void Mob_max_hp_comes_from_the_mob_data()
+    {
+        var d = new TestData();
+        using var t = new TestBot(d);
+        var atlas = new Fiesta.Bot.Api.AtlasModule(t.Ctx);
+        Assert.Equal(TestData.M.MaxHp, atlas.MobMaxHp(1));
+        Assert.Equal(-1, atlas.MobMaxHp(987654));
+    }
+
     /// <summary>items.mergeable: the slots stacking would free - split stacks of a stackable item, not single gear pieces
     /// (L1Archer's full bag held Return Scrolls in five slots and its sort never ran).</summary>
     [Fact]
