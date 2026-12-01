@@ -827,7 +827,7 @@ public sealed partial class SkillsModule(AgentContext ctx) : ApiModule(ctx)
     private int _behindLv = -1, _behindKnown = -1, _behindClass = -1, _behind;
     private long _behindFame = -1;
     /// <summary>The tags of a skill that adds power (a production line - scrolls, recipes of any tier - has none).</summary>
-    private const int PowerTags = (int)(SkillTag.Damage | SkillTag.Heal | SkillTag.Buff | SkillTag.Debuff | SkillTag.Slow | SkillTag.Stun);
+    internal const int PowerTags = (int)(SkillTag.Damage | SkillTag.Heal | SkillTag.Buff | SkillTag.Debuff | SkillTag.Slow | SkillTag.Stun);
     /// <summary>Learned?</summary>
     [LuaFn] public bool Has(int id) => B.Has(id);
     /// <summary>Learned skills (highest rank per family) with all tags of the mask.</summary>
@@ -1239,10 +1239,12 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     private Dictionary<string, int>? _skillByInx;
 
     /// <summary>A shop's remembered list (the shop lists seen, host-wide and across restarts) judged as a skill master for
-    /// us now: -1 its list was never seen; 0 seen, and no book in it teaches a skill our class may learn that we lack at a
-    /// level we have; else the cheapest such book's price. L1Joker (lv 29) went back to the RouVal01 master that sells
-    /// ranks 1-2 ('the visit changed nothing') while Lacerate [03] and Razor Claws [03] stood in the EldGbl02 master's
-    /// known list - four skills behind for a level (19:07-19:50).</summary>
+    /// us now: -1 its list was never seen; 0 seen, and no book in it is one <see cref="SkillsModule.Behind"/> counts (a
+    /// fighting skill - no production recipe, no gathering or riding - our class may learn, that we lack, at a level we
+    /// have, sold for cen, its fame price within ours); else the cheapest such book's price. L1Joker (lv 29) went back to
+    /// the RouVal01 master that sells ranks 1-2 ('the visit changed nothing') while Lacerate [03] and Razor Claws [03] stood
+    /// in the EldGbl02 master's known list - four skills behind for a level (19:07-19:50); counting every book NextA rode to
+    /// the Eld master for its production recipes, which a leveller never buys ('changed nothing', 20:07).</summary>
     [LuaFn]
     public int ShopBookPrice(int npcId)
     {
@@ -1255,8 +1257,10 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
             seen = true;
             var s = TeachesSkill(o.ItemId);
             if (s < 0 || Ctx.World.Skills.Has(s) || LevelReq(o.ItemId) > lv || !ClassOk(o.ItemId) || !SkillForUs(s)) continue;
+            if (Ctx.Data is ClientData cd && (cd.Produce(s) is not null || (SkillTags.Of(cd, s) & SkillsModule.PowerTags) == 0)) continue;
+            if (Ctx.Data.Item(o.ItemId) is { } it && Ctx.World.Self.Fame >= 0 && it.BuyFame > Ctx.World.Self.Fame) continue;   // (fame not known yet: no limit, as Behind)
             var p = BuyPrice(o.ItemId);
-            if (p >= 0 && p < best) best = p;
+            if (p > 0 && p < best) best = p;
         }
         return !seen ? -1 : best == int.MaxValue ? 0 : Math.Max(1, best);
     }
