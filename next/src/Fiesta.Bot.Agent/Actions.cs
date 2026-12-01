@@ -126,9 +126,12 @@ public static class ActionCatalog
         S(ActionKind.BuyStones, Resource.Npc, new FnMatcher((a, e, w) =>
             e.Kind == InboundKind.StoneReserve && e.A == a.Arg0 ? (ActionState.Acked, (ushort)0)
             : e.Kind == InboundKind.StoneUse && e.A == 3 ? (ActionState.Refused, (ushort)e.B) : null), 3000);
-        // equipping: EQUIPCHANGE puts the item into its equipment slot
+        // equipping: EQUIPCHANGE puts the item into its equipment slot; EQUIP_ACK other than 0x0281 is the refusal (without
+        // it every refusal timed out and was asked again: L1Archer 11 equips seated in the tent, and a Steel Crossbow every
+        // 3 s for minutes, 00:10-00:13)
         S(ActionKind.Equip, Resource.Inventory, new FnMatcher((a, e, w) =>
-            e.Kind == InboundKind.ItemCell && e.Opcode == 0x3002 && e.A == 8 && e.C == a.Arg1 ? (ActionState.Acked, (ushort)0) : null), 3000);
+            e.Kind == InboundKind.ItemCell && e.Opcode == 0x3002 && e.A == 8 && e.C == a.Arg1 ? (ActionState.Acked, (ushort)0)
+            : e.Kind == InboundKind.EquipAck && e.A != 0x0281 ? (ActionState.Refused, (ushort)e.A) : null), 3000);
         S(ActionKind.StatPoint, Resource.None, new FnMatcher((a, e, w) =>
             e.Kind == InboundKind.StatPointSpent && e.A == a.Arg0 ? (ActionState.Acked, (ushort)0)
             : e.Kind == InboundKind.StatPointRefused ? (ActionState.Refused, (ushort)e.A) : null), 3000);
@@ -442,6 +445,8 @@ public static class ErrorCodes
         0x0FC6 => "cast refused: incorrect skill",
         0x0FCA => "cast refused: out of range",
         0x0FD1 => "cast refused: an attack block on the line to the target",
+        0x0282 => "equip refused: the item cannot be equipped (now)",
+        0x0293 => "equip refused: remove the weapon skin first",
         0x0FC8 => "cast refused: cannot use the skill yet (cooldown)",
         0x0FC1 => "cast refused: right after our map entry",
         0x0FC9 => "cast refused: not enough SP",
