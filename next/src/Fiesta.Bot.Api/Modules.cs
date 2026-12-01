@@ -606,6 +606,9 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public (int Started, int Refused) CastCounts() => ((int)Ctx.Combat.CastsStarted, (int)Ctx.Combat.CastsRefused);
     /// <summary>The burst decision for target h (Burst.Decide): commit?, time to kill and to die (s, inf = never), the
     /// first skill of the plan (-1 none: swings only / nothing). <paramref name="swings"/>: this character auto-attacks.</summary>
+    /// <summary>Does a mob type beat us one on one at our full HP (Burst.OneOnOne): stronger?, our time to kill it and its
+    /// time to kill us (s; -1 when not measured yet).</summary>
+    [LuaFn] public (bool Stronger, double Ttk, double Ttd) OneOnOne(int mobId) => Fiesta.Bot.Api.Burst.OneOnOne(Ctx, mobId);
     [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) Burst(int h, bool swings = false)
     { var p = Decided(h, swings, false, true); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
 

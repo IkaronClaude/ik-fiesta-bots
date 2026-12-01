@@ -152,6 +152,18 @@ public sealed class Economy
 
     /// <summary>A mob type's measured numbers (all 0 when never fought).</summary>
     public MobCost Mob(int mobId) => _mobs.GetValueOrDefault(mobId);
+    /// <summary>Our measured fight seconds per mob HP point over every type we killed (-1 none measured).</summary>
+    public double SecondsPerHp(Func<int, double> maxHp)
+    {
+        double ms = 0, hp = 0;
+        foreach (var (id, c) in _mobs)
+        {
+            if (c.Kills <= 0 || c.FightMs <= 0) continue;
+            var h = maxHp(id); if (h <= 0) continue;
+            ms += c.FightMs; hp += h * c.Kills;
+        }
+        return hp > 0 ? ms / 1000.0 / hp : -1;
+    }
     /// <summary>Exp that came with no kill (quest rewards), in the last-hour buckets' total.</summary>
     public long QuestExp => _questExp;
 

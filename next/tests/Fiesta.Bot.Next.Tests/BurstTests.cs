@@ -452,4 +452,28 @@ public class MovesUsTests
         using var plain = new TestBot(new BurstData());
         Assert.Equal(0, new SkillsModule(plain.Ctx).MovesUs(1));
     }
+    /// <summary>'Above us' is measured one-on-one strength (operator 2026-12-01): our seconds per HP point over our kills
+    /// times its HP against its measured hit per attack interval on our full HP. A low-level type that hits hard enough
+    /// beats us (Robo, lv 39, ~123 dps, killed NextA lv 42 twice at EldCem02).</summary>
+    [Fact]
+    public void A_mob_type_beats_us_one_on_one_by_measured_strength_not_level()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Knight", 1, 1, 42);                      // the test mob is level 10: far below us
+        t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+        // our kills: 10 of type 1 (500 HP) in 50 s = 0.01 s per HP point -> 5 s to kill one
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 50000, 0, 500, 0] }), 0, 0);
+        for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000);
+        for (var i = 0; i < 6; i++) t.Ctx.Knowledge.SampleHitOn(1, "Knight", 20);   // 20 a second: 50 s to kill us
+        t.Tick();
+        var weak = Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1);
+        Assert.False(weak.Stronger);
+        Assert.Equal(5, weak.TtkS, 1);
+        for (var i = 0; i < 40; i++) t.Ctx.Knowledge.SampleHitOn(1, "Knight", 600);  // now it hits for hundreds
+        t.Tick();
+        var strong = Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1);
+        Assert.True(strong.Stronger, $"ttk {strong.TtkS:0.0} s vs ttd {strong.TtdS:0.0} s");
+        Assert.True(strong.TtdS < strong.TtkS);
+    }
 }

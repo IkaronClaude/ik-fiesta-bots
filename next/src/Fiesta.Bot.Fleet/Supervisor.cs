@@ -77,7 +77,8 @@ public sealed class HostServices : IAsyncDisposable
         ClientFiles.For(ClientRoot).OnMiss = (what, tried) => Console.WriteLine($"[files] not found: {what}; tried {string.Join(", ", tried)}");
         Atlas.GateCorrected += (m, gx, gy, to, n) => Console.WriteLine($"[atlas] gate on map {m} at ({gx:0},{gy:0}) leads to map {to}: {n} table link(s) from that spot to other maps dropped");
         Atlas.GateLearned += (m, gx, gy, to) => { lock (Atlas) File.AppendAllText(gates, $"{m}\t{gx:0}\t{gy:0}\t{to}\n"); };
-        // danger marks: map, x, y, mob level, attackers, HP lost share, died, our level, our max HP, unix ms, our speed
+        // danger marks: map, x, y, mob level, attackers, HP lost share, died, our level, our max HP, unix ms, our speed, and
+        // the mob types on us (comma-separated; the spot's price asks whether one beats us one on one)
         var marks = Path.Combine(DataDir, "knowledge-danger.tsv");
         if (File.Exists(marks))
             foreach (var line in File.ReadAllLines(marks))
@@ -87,10 +88,11 @@ public sealed class HostServices : IAsyncDisposable
                 var inv = System.Globalization.CultureInfo.InvariantCulture;
                 Atlas.AddMark(new DangerMark(int.Parse(p[0]), double.Parse(p[1], inv), double.Parse(p[2], inv), int.Parse(p[3]), int.Parse(p[4]),
                     double.Parse(p[5], inv), p[6] == "1", int.Parse(p[7]), double.Parse(p[8], inv), long.Parse(p[9]),
-                    p.Length > 10 ? double.Parse(p[10], inv) : 0), quiet: true);
+                    p.Length > 10 ? double.Parse(p[10], inv) : 0,
+                    p.Length > 11 && p[11].Length > 0 ? p[11].Split(',').Select(int.Parse).ToArray() : null), quiet: true);
             }
         Atlas.MarkAdded += m => { lock (Atlas) File.AppendAllText(marks, string.Create(System.Globalization.CultureInfo.InvariantCulture,
-            $"{m.MapId}\t{m.X:0}\t{m.Y:0}\t{m.MobLevel}\t{m.Attackers}\t{m.HpLost:0.00}\t{(m.Died ? 1 : 0)}\t{m.OurLevel}\t{m.OurMaxHp:0}\t{m.AtUnixMs}\t{m.OurSpeed:0}\n")); };
+            $"{m.MapId}\t{m.X:0}\t{m.Y:0}\t{m.MobLevel}\t{m.Attackers}\t{m.HpLost:0.00}\t{(m.Died ? 1 : 0)}\t{m.OurLevel}\t{m.OurMaxHp:0}\t{m.AtUnixMs}\t{m.OurSpeed:0}\t{(m.Mobs is { } ms ? string.Join(",", ms) : "")}\n")); };
         var pvp = Path.Combine(DataDir, "atlas-pvp-maps.txt");
         if (File.Exists(pvp)) foreach (var line in File.ReadAllLines(pvp)) if (int.TryParse(line, out var pm)) Atlas.LearnPvp(pm);
         Atlas.PvpLearned += m => { lock (Atlas) File.AppendAllText(pvp, m + Environment.NewLine); };

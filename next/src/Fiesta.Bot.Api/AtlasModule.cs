@@ -156,10 +156,18 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         var lv = W.Self.Level; var hp = W.Self.MaxHp; var sp = W.Self.RunSpeed;
         double sum = 0, reach = r + WorldAtlas.MarkRadius;
         foreach (var m in Ctx.Atlas.MarksOn(mi.Id))
-            // only what mobs above our level did: deaths to level-appropriate mobs are combat bugs to fix, never a reason
-            // to leave the spot (operator rule) - priced, they cut NextM's in-band RouTemDn02 hunt to an 8 exp/s pick
-            if (m.MobLevel > lv && MoveController.Dist(m.X, m.Y, x, y) <= reach) sum += TravelProcedure.MarkWeight(m, lv, hp, sp) / TravelProcedure.MarkCost / 2;
+            // only what mobs above us did: deaths to level-appropriate mobs are combat bugs to fix, never a reason to leave
+            // the spot (operator rule) - priced, they cut NextM's in-band RouTemDn02 hunt to an 8 exp/s pick. 'Above us' is
+            // a higher level OR a type on us that beats us one on one (Burst.OneOnOne; operator 2026-12-01)
+            if (MoveController.Dist(m.X, m.Y, x, y) <= reach && (m.MobLevel > lv || BeatsUs(m.Mobs)))
+                sum += TravelProcedure.MarkWeight(m, lv, hp, sp) / TravelProcedure.MarkCost / 2;
         return sum;
+    }
+    private bool BeatsUs(int[]? mobs)
+    {
+        if (mobs is null) return false;
+        foreach (var t in mobs) if (Fiesta.Bot.Api.Burst.OneOnOne(Ctx, t).Stronger) return true;
+        return false;
     }
 
     /// <summary>A grind spot for a level band: the spawn area of hostile mobs with level in [minLv, maxLv] that has the

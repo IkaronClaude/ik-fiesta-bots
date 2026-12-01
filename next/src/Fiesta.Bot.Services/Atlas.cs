@@ -17,7 +17,9 @@ public readonly record struct TownPortalSpot(int Index, int MinLevel, int MapId,
 /// <summary>A spot where a bot died or a fight took most of its HP: the strongest attacker's level, how many were on it,
 /// the HP lost as a share of its max (a death counts as at least 1), and the bot's level and max HP then - so the spot's
 /// danger can be judged again for a stronger bot (<see cref="WorldAtlas.MarkHazard"/>). Shared by every bot.</summary>
-public readonly record struct DangerMark(int MapId, double X, double Y, int MobLevel, int Attackers, double HpLost, bool Died, int OurLevel, double OurMaxHp, long AtUnixMs, double OurSpeed = 0);
+/// <summary>A spot that took most of our HP or killed us. <see cref="Mobs"/>: the mob types that were on us (null in marks
+/// kept before they were recorded) - the spot's price asks whether any of them beats us one on one.</summary>
+public readonly record struct DangerMark(int MapId, double X, double Y, int MobLevel, int Attackers, double HpLost, bool Died, int OurLevel, double OurMaxHp, long AtUnixMs, double OurSpeed = 0, int[]? Mobs = null);
 
 /// <summary>A route between maps: the hops in order and the walking cost (world units, straight segments).</summary>
 public sealed record WorldRoute(IReadOnlyList<RouteHop> Hops, double Cost);
