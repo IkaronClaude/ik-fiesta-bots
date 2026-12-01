@@ -851,6 +851,16 @@ public interface IKnowledgeStore
     void ObserveAtMost(int mobId, MobFact fact, double value);
     /// <summary>Add a direct sample (an interval, a hit).</summary>
     void Sample(int mobId, MobFact fact, double value);
+    /// <summary>What a mob type's hits did to one defender (a character): the damage depends on the defender's defence, so
+    /// the pooled <see cref="MobFact.HitAvg"/> of every bot is a heavy-armoured bot's number to a mage. Unknown when that
+    /// defender took none.</summary>
+    Estimate HitOn(int mobId, string defender) => Estimate.Unknown;
+    /// <summary>Record a hit a mob type dealt one defender (the pooled HitAvg is sampled too).</summary>
+    void SampleHitOn(int mobId, string defender, double dmg) => Sample(mobId, MobFact.HitAvg, dmg);
+    /// <summary>How many hits this defender has taken in all (a version: it moves with each new reading).</summary>
+    long HitsOn(string defender) => 0;
+    /// <summary>The mob types this defender holds hit readings of.</summary>
+    IReadOnlyList<int> HitMobsOn(string defender) => Array.Empty<int>();
     /// <summary>Family assist radius.</summary>
     Estimate Assist(int familyId);
     /// <summary>NPC role mask learned from menus.</summary>
@@ -948,6 +958,41 @@ public sealed class KnowledgeStore : IKnowledgeStore
         }
     }
     private readonly ConcurrentDictionary<(int, MobFact), Acc> _mob = new();
+    // the hits each defender took, per mob type (see IKnowledgeStore.HitOn); the count per defender is its version
+    private readonly ConcurrentDictionary<(string, int), Acc> _hitOn = new();
+    private readonly ConcurrentDictionary<string, long> _hitsOn = new();
+    private readonly ConcurrentDictionary<string, (long At, int[] Ids)> _hitMobsOn = new();
+    /// <inheritdoc/>
+    public Estimate HitOn(int mobId, string defender)
+    {
+        if (!_hitOn.TryGetValue((defender, mobId), out var a)) return Estimate.Unknown;
+        lock (a) return a.Get();
+    }
+    /// <inheritdoc/>
+    public void SampleHitOn(int mobId, string defender, double dmg)
+    {
+        Sample(mobId, MobFact.HitAvg, dmg);
+        if (string.IsNullOrEmpty(defender)) return;
+        var a = _hitOn.GetOrAdd((defender, mobId), _ => new Acc());
+        lock (a)
+        {
+            a.Sum += dmg; a.N++; a.SqSum += dmg; a.SqSumSq += dmg * dmg; a.SqN++;
+            a.Lo = double.IsNaN(a.Lo) ? dmg : Math.Min(a.Lo, dmg);
+            a.Hi = double.IsNaN(a.Hi) ? dmg : Math.Max(a.Hi, dmg);
+        }
+        _hitsOn.AddOrUpdate(defender, 1, (_, n) => n + 1);
+    }
+    /// <inheritdoc/>
+    public long HitsOn(string defender) => _hitsOn.GetValueOrDefault(defender);
+    /// <inheritdoc/>
+    public IReadOnlyList<int> HitMobsOn(string defender)
+    {
+        var v = HitsOn(defender);
+        if (_hitMobsOn.TryGetValue(defender, out var c) && c.At == v) return c.Ids;
+        var ids = _hitOn.Keys.Where(k => k.Item1 == defender).Select(k => k.Item2).ToArray();
+        _hitMobsOn[defender] = (v, ids);
+        return ids;
+    }
     private readonly ConcurrentDictionary<int, Acc> _assist = new();
     private readonly ConcurrentDictionary<int, (int Mask, int Map, uint X, uint Y)> _npc = new();
 
@@ -1009,6 +1054,9 @@ public sealed class KnowledgeStore : IKnowledgeStore
                 sb.Append(string.Create(inv, $"\t{a.SqN};{a.SqSum:R};{a.SqSumSq:R}"));
                 sb.Append('\n');
             }
+        // the hits per defender: '@defender', mob, lo, hi, sum, n, spread (older readers skip these lines)
+        foreach (var ((who, mob), a) in _hitOn)
+            lock (a) sb.Append(string.Create(inv, $"@{who}\t{mob}\t{a.Lo:R}\t{a.Hi:R}\t{a.Sum:R}\t{a.N}\t{a.SqN};{a.SqSum:R};{a.SqSumSq:R}\n"));
         return sb.ToString();
     }
     /// <summary>Load facts written by <see cref="ExportMobs"/> (unknown fact names and bad lines are skipped).</summary>
@@ -1018,6 +1066,16 @@ public sealed class KnowledgeStore : IKnowledgeStore
         foreach (var line in tsv.Split('\n'))
         {
             var p = line.Trim('\r').Split('\t');
+            if (p.Length >= 7 && p[0].StartsWith('@') && int.TryParse(p[1], out var hm)
+                && double.TryParse(p[2], System.Globalization.NumberStyles.Float, inv, out var hlo) && double.TryParse(p[3], System.Globalization.NumberStyles.Float, inv, out var hhi)
+                && double.TryParse(p[4], System.Globalization.NumberStyles.Float, inv, out var hsum) && int.TryParse(p[5], out var hn) && p[6].Split(';') is { Length: 3 } hq
+                && int.TryParse(hq[0], out var hqn) && double.TryParse(hq[1], System.Globalization.NumberStyles.Float, inv, out var hqs) && double.TryParse(hq[2], System.Globalization.NumberStyles.Float, inv, out var hqss))
+            {
+                var who = p[0][1..];
+                _hitOn[(who, hm)] = new Acc { Lo = hlo, Hi = hhi, Sum = hsum, N = hn, SqN = hqn, SqSum = hqs, SqSumSq = hqss };
+                _hitsOn.AddOrUpdate(who, hn, (_, n) => n + hn);
+                continue;
+            }
             if (p.Length < 7 || !int.TryParse(p[0], out var mob) || !Enum.TryParse<MobFact>(p[1], out var f)) continue;
             if (!double.TryParse(p[2], System.Globalization.NumberStyles.Float, inv, out var lo) || !double.TryParse(p[3], System.Globalization.NumberStyles.Float, inv, out var hi)
                 || !double.TryParse(p[4], System.Globalization.NumberStyles.Float, inv, out var sum) || !int.TryParse(p[5], out var n) || !int.TryParse(p[6], out var b)) continue;

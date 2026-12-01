@@ -1153,7 +1153,7 @@ public sealed class WorldState
                     var stale = s >= 0 && Self.SpawnedAt >= 0 && started >= 0 && started < Self.SpawnedAt;
                     if (s >= 0 && stale)
                     {
-                        if (Knowledge is { } ks && Entities.Mob[s] >= 0) ks.Sample(Entities.Mob[s], MobFact.HitAvg, dmg);
+                        if (Knowledge is { } ks && Entities.Mob[s] >= 0) ks.SampleHitOn(Entities.Mob[s], Self.Name, dmg);
                     }
                     else if (s >= 0)
                     {
@@ -1170,7 +1170,7 @@ public sealed class WorldState
                         if (e.Kind == InboundKind.Damage) Entities.LastSwingAt[s] = now;
                         if (Knowledge is { } kk && Entities.Mob[s] >= 0)
                         {
-                            kk.Sample(Entities.Mob[s], MobFact.HitAvg, dmg);
+                            kk.SampleHitOn(Entities.Mob[s], Self.Name, dmg);
                             if (e.Kind == InboundKind.Damage) kk.ObserveAtLeast(Entities.Mob[s], MobFact.Reach, Math.Max(0, d - GameRules.PlayerBody));
                             // a skill it began at us after our spawn: how far its spells reach
                             else if (Entities.SkillStartAt[s] >= 0) kk.ObserveAtLeast(Entities.Mob[s], MobFact.SpellReach, Math.Max(0, d - GameRules.PlayerBody));

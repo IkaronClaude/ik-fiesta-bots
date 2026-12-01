@@ -317,6 +317,55 @@ public interface IBrainTicker
 }
 
 /// <summary>Everything a tick step or helper module may touch for one bot (tick thread only).</summary>
+/// <summary>What a mob type's hits do to THIS bot. The damage a mob deals depends on the defender's defence, and the
+/// pooled reading of every bot is mostly the heavy-armoured ones': SkelSoldier read 9.95 a hit over 1336 hits (NextA lv 40,
+/// L1Cleric), L1Mage (lv 22, 354 HP) took ~65 a second from one, committed at 'ttd inf' on '7 dps' and died (RouTemDn01
+/// 04:22:52-04:23:00). Its own readings once it holds <see cref="OwnMin"/> of them; before that the pooled reading scaled
+/// by how much harder than the pool mobs hit this bot (the median, over the types it has <see cref="OwnMin"/> readings of,
+/// of its mean over the pool's mean; 1 while it has none).</summary>
+public sealed class HitModel
+{
+    /// <summary>Own readings of a type before they stand alone (the knowledge store's minimum for a spread).</summary>
+    public const int OwnMin = 4;
+    private long _factorAt = -1;
+    private double _factor = 1;
+    private string _factorOf = "";
+
+    /// <summary>The hit estimate of a mob type against this bot (value, low, high, samples, spread).</summary>
+    public Estimate Of(AgentContext ctx, int mobId)
+    {
+        var pool = ctx.Knowledge.Mob(mobId, MobFact.HitAvg);
+        var me = ctx.World.Self.Name;
+        if (string.IsNullOrEmpty(me)) return pool;
+        var own = ctx.Knowledge.HitOn(mobId, me);
+        if (own.Samples >= OwnMin || pool.Samples == 0) return own.Samples > 0 ? own : pool;
+        var f = Factor(ctx);
+        if (f == 1) return pool;
+        return new Estimate(pool.Value * f, pool.Low * f, pool.High * f, pool.Samples) { Sd = pool.Sd >= 0 ? pool.Sd * f : -1 };
+    }
+
+    /// <summary>How much harder than the pool mob types hit this bot (1 until it has readings of its own).</summary>
+    public double Factor(AgentContext ctx)
+    {
+        var me = ctx.World.Self.Name;
+        if (string.IsNullOrEmpty(me)) return 1;
+        var v = ctx.Knowledge.HitsOn(me);
+        if (v == _factorAt && me == _factorOf) return _factor;
+        _factorAt = v; _factorOf = me;
+        var ratios = new List<double>();
+        foreach (var id in ctx.Knowledge.HitMobsOn(me))
+        {
+            var own = ctx.Knowledge.HitOn(id, me);
+            var pool = ctx.Knowledge.Mob(id, MobFact.HitAvg);
+            if (own.Samples >= OwnMin && pool.Value > 0 && own.Value >= 0) ratios.Add(own.Value / pool.Value);
+        }
+        if (ratios.Count == 0) return _factor = 1;
+        ratios.Sort();
+        var n = ratios.Count;
+        return _factor = n % 2 == 1 ? ratios[n / 2] : (ratios[n / 2 - 1] + ratios[n / 2]) / 2;
+    }
+}
+
 public sealed class AgentContext
 {
     /// <summary>Bot index in the fleet (stable for the process).</summary>
@@ -325,6 +374,8 @@ public sealed class AgentContext
     public string BotId { get; init; } = "";
     /// <summary>World state.</summary>
     public WorldState World { get; init; } = new();
+    /// <summary>What mob types' hits do to this bot (its own readings, else the pool scaled to it).</summary>
+    public HitModel Hits { get; } = new();
     /// <summary>Events.</summary>
     public BrainEventBus Events { get; init; } = new();
     /// <summary>Actions.</summary>

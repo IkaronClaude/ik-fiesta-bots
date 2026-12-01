@@ -285,7 +285,7 @@ public static class Burst
                 onUs = joins = MoveController.Dist(cx, cy, tx, ty) < r;
             }
             if (!onUs) continue;
-            var hit = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.HitAvg);
+            var hit = ctx.Hits.Of(ctx, w.Entities.MobId(sl));
             attackers?.Append(attackers.Length > 0 ? ", " : "").Append(ctx.Data.Mob(w.Entities.MobId(sl))?.Name ?? "?").Append(joins ? " joins" : " on us");
             if (hit.Samples == 0 || iv.Samples == 0)
             {
@@ -370,7 +370,7 @@ public static class Burst
         {
             if (ctx.Data.Mob(id) is not { } mi || Math.Abs(mi.Level - level) > PriorLevelBand) continue;
             if (grade >= 0 && mi.GradeType != grade) continue;
-            var hit = ctx.Knowledge.Mob(id, MobFact.HitAvg); var iv = ctx.Knowledge.Mob(id, MobFact.AttackInterval);
+            var hit = ctx.Hits.Of(ctx, id); var iv = ctx.Knowledge.Mob(id, MobFact.AttackInterval);
             if (hit.Samples == 0 || iv.Samples == 0) continue;
             var rate = 1 / Math.Max(1e-3, iv.Value / 1000.0);
             var d = hit.Value * rate; var sd = hit.Sd >= 0 ? hit.Sd : 0;
