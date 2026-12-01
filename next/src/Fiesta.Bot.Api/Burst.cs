@@ -76,18 +76,49 @@ public static class Burst
         // quest at level 45 (8 hits of ~606 measured, 0 kills / 4 deaths at 44; EldGbl01 17:52)
         var ivMs = gap.Value > 0 ? gap.Value : IntervalPrior(ctx, mi.Level, mi.GradeType);
         if (sph <= 0 || hit.Samples <= 0 || hit.Value <= 0 || ivMs <= 0) return (false, -1, -1);
-        var dpsIn = hit.Value / (ivMs / 1000.0);
-        var heal = w.Fight.StoneHeal.N > 0 && w.Fight.StoneGap > 0 ? w.Fight.StoneHeal.Mean / (w.Fight.StoneGap / 1000.0) : 0;
+        var ivS = ivMs / 1000.0;
+        var dpsIn = hit.Value / ivS;
         // the abstates it puts on us (fear, stun): that share of the fight we deal nothing and use no stone, while it keeps
         // hitting (operator 2026-12-01). No kite or flight is credited either way: a boss often runs faster than we do
         var off = rec.DisabledShare;
-        heal += w.Fight.HotRate;   // a heal over time of ours (measured), on top of the stones
-        heal *= 1 - off;
         var ttk = sph * mi.MaxHp / (1 - off);
         // no kill yet: we fought it this long per try without bringing it down, so it takes at least that
         var tries = rec.Deaths + rec.Abandons;
         if (rec.Kills == 0 && tries > 0 && rec.FightMs > 0) ttk = Math.Max(ttk, rec.FightMs / 1000.0 / tries);
-        var ttd = dpsIn > heal ? w.Self.MaxHp / (dpsIn - heal) : double.PositiveInfinity;
+        // the time to die by the fight's own model (Decide's Damage, one attacker standing on us): its dps plus ConfidenceSd
+        // of its hits' spread, against a soul stone every cooldown while the bag has them - each the stone's mean heal less
+        // ConfidenceSd of its spread, the ready one on top of our HP - and our heal over time, less the share it keeps us
+        // disabled. Stones as an endless rate at their mean read Q_GhostSlime (88 dps, 4.5k HP) as beatable for L1Archer
+        // (804 HP: 60 HP/s of stones, 'ttd 28 s') while the fight backed off it at 'ttd 15.6 s' each time - the plan sent it
+        // back three times and it died to it (EldCem01 19:30-19:38); NextA's Robo and WereBearFighter the same. One model
+        // for both: the plan no longer picks what the fight then refuses.
+        var sd = hit.Sd >= 0 ? hit.Sd : hit.Samples > 1 ? Math.Max(0, hit.High - hit.Value) : 0;
+        var dpsVar = sd * sd / ivS;
+        var fs = w.Fight;
+        var stones = w.Self.HpStones;
+        var stoneHeal = stones > 0 && fs.StoneHeal.N > 0 ? Math.Max(0, fs.StoneHeal.Mean - ConfidenceSd * fs.StoneHeal.Sd) : 0;
+        var gapS = fs.StoneGap > 0 ? fs.StoneGap / 1000.0 : 0;
+        var later = Math.Max(0, stones - 1);
+        var hpEff = w.Self.MaxHp + stoneHeal;
+        var hot = fs.HotRate;
+        double Damage(double at)
+        {
+            var healed = hot * at;
+            if (stoneHeal > 0 && gapS > 0 && later > 0 && at >= gapS) healed += Math.Min(later, Math.Floor(at / gapS)) * stoneHeal;
+            return dpsIn * at + ConfidenceSd * Math.Sqrt(dpsVar * at) - healed * (1 - off);
+        }
+        double ttd;
+        if (Damage(EffectiveTtdMaxS) < hpEff) ttd = double.PositiveInfinity;
+        else
+        {
+            // the first time the damage reaches our HP (the stones make it a saw-tooth, so scanned per stone gap before
+            // bisecting the crossing)
+            double lo = 0, hi = EffectiveTtdMaxS, step = gapS > 0 ? gapS : EffectiveTtdMaxS / 64;
+            for (var at = step; at <= EffectiveTtdMaxS; at += step)
+                if (Damage(at) >= hpEff || Damage(Math.Max(0, at - 1e-3)) >= hpEff) { hi = at; lo = at - step; break; }
+            for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid) >= hpEff) hi = mid; else lo = mid; }
+            ttd = hi;
+        }
         return (ttk > ttd, ttk, ttd);
     }
 
