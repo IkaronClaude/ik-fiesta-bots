@@ -48,6 +48,27 @@ public class DangerMarkTests
     }
 }
 
+/// <summary>A spot's danger for one pick is at most one death, however many marks bots left round it.</summary>
+public class SpotDangerTests
+{
+    [Fact]
+    public void Many_marks_round_a_spot_price_one_death_at_most()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var map = t.Ctx.Data.Map(TestData.MapRow.MapName)!;
+        var lv = t.Ctx.World.Self.Level;
+        var atlas = new Fiesta.Bot.Api.AtlasModule(t.Ctx);
+        t.Ctx.Atlas.AddMark(new DangerMark(map.Id, 5000, 5000, lv + 3, 4, 1, true, lv, t.Ctx.World.Self.MaxHp, 0), quiet: true);
+        var one = atlas.Danger(map.MapName, 5000, 5000, 300);
+        Assert.InRange(one, 0.01, Fiesta.Bot.Api.AtlasModule.MaxDangerPerPick);
+        for (var i = 0; i < 30; i++)
+            t.Ctx.Atlas.AddMark(new DangerMark(map.Id, 5000 + i, 5000, lv + 3, 4, 1, true, lv, t.Ctx.World.Self.MaxHp, 0), quiet: true);
+        Assert.Equal(Fiesta.Bot.Api.AtlasModule.MaxDangerPerPick, atlas.Danger(map.MapName, 5000, 5000, 300), 6);
+        Assert.Equal(0, atlas.Danger(map.MapName, 20000, 20000, 300));   // far from them: none
+    }
+}
+
 /// <summary>Learned mob facts survive a restart.</summary>
 public class MobKnowledgePersistTests
 {
