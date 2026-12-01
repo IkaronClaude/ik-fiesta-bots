@@ -24,6 +24,24 @@ public sealed class BurstData : IClientData
     public string Dir => "";
 }
 
+/// <summary><see cref="BurstData"/> and a weak area stun (skill 2: 10 targets within 200, a stun longer than any fight).</summary>
+public sealed class StunBurstData : IClientData
+{
+    private readonly BurstData _b = new();
+    public static readonly ActiveSkillRow Stun = BurstData.S1 with { Id = 2, InxName = "TestStun01", Name = "Test Stun", Area = 200, TargetNumber = 10, MinMa = 1, MaxMa = 2, DelayMs = 20000, StunKeepMs = 600000, StunChance = 1 };
+    public MobInfoRow? Mob(int id) => _b.Mob(id);
+    public ActiveSkillRow? Skill(int id) => id == 2 ? Stun : _b.Skill(id);
+    public ItemInfoRow? Item(int id) => _b.Item(id);
+    public MapInfoRow? Map(int id) => _b.Map(id);
+    public MapInfoRow? Map(string mapName) => _b.Map(mapName);
+    public QuestDef? Quest(int id) => _b.Quest(id);
+    public string? Dialog(int id) => null;
+    public int ClassFamily(int classId) => 1;
+    public string ClassName(int classId) => "";
+    public IReadOnlyCollection<QuestDef> Quests => [];
+    public string Dir => "";
+}
+
 /// <summary>The burst decision: time to kill from the soonest-available cast queue against time to die from what is on
 /// us, both on the pessimistic side of their measured spread.</summary>
 public class BurstTests
@@ -126,6 +144,37 @@ public class BurstTests
         Assert.False(strong.Commit, $"two 500-HP mobs stay on us: {strong.Why} ttk {strong.TtkS} ttd {strong.TtdS}");
         Assert.Equal("the rest of the pack kills us", strong.Why);
         Assert.True(weak.Commit, $"two 10-HP mobs die with it: {weak.Why} ttk {weak.TtkS} ttd {weak.TtdS}");
+    }
+
+    /// <summary>A certain area stun in the plan silences the pack on us for its time: the same strong pack that is a
+    /// back-off without it is a commit when the stun outlasts the fight (Devastate on Goblin Camp's packs, NextA 16:14).</summary>
+    [Fact]
+    public void An_area_stun_in_the_plan_silences_the_pack_it_lands_on()
+    {
+        Burst.Plan Decide(bool stun)
+        {
+            using var t = new TestBot(new StunBurstData());
+            t.Ev(InboundKind.SkillLearned, a: 1);
+            if (stun) t.Ev(InboundKind.SkillLearned, a: 2);
+            t.Tick(2);
+            foreach (var h in new[] { 2000, 2001, 2002 })
+            {
+                t.Ev(InboundKind.EntityAppeared, h: h, a: (long)EntityKind.Mob, b: 1, x: 5050, y: 5000);
+                t.Ev(InboundKind.EntityHp, h: h, a: h == 2000 ? 35 : 500, b: 500);
+            }
+            t.Tick();
+            for (var i = 0; i < 4; i++) { t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, 20); t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000); }
+            foreach (var h in new[] { 2001, 2002 })
+                t.Ev(InboundKind.Damage, h: h, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+            t.Tick();
+            return Burst.Decide(t.Ctx, 2000, swings: false);
+        }
+        var without = Decide(false);
+        var with = Decide(true);
+        Assert.False(without.Commit, $"two 500-HP mobs on us: {without.Why} ttk {without.TtkS} ttd {without.TtdS}");
+        Assert.False(double.IsPositiveInfinity(without.TtdS));
+        // silenced for longer than the plan runs: what is on us never brings us down
+        Assert.True(double.IsPositiveInfinity(with.TtdS), $"stunned for the whole fight: {with.Why} ttk {with.TtkS} ttd {with.TtdS}");
     }
 
     /// <summary>Joiners are judged at the spot we fight from: a caster at its skill range is not seen by a mob standing

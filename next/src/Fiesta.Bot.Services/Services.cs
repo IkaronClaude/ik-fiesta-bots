@@ -79,6 +79,16 @@ public sealed record ActiveSkillRow(int Id, string InxName, string Name, int Ste
     /// the four caps - nT3 and the four columns after it), empty when the file has none. The client takes the value at the
     /// point count off DlyTime when it records a use (Skill::RecordSkillUse): Devastate 20000 - 6000 at 5 points.</summary>
     public int[] EmpowerCool { get; init; } = [];
+    /// <summary>What 1-5 keep-time empower points add to the skill's state (ms; the third group of five after the caps:
+    /// Devastate 1000-3000), empty when none.</summary>
+    public int[] EmpowerKeep { get; init; } = [];
+    /// <summary>How long the stun the skill lands lasts (ms): its state StaNameA at StaStrengthA, when that state is a stun
+    /// (client data: no-act), the SubAbState row's KeepTime - Devastate's StaBattleBlowStun 5000; 0 for no stun.</summary>
+    public int StunKeepMs { get; init; }
+    /// <summary>The stun's chance to land (StaSucRateA / 1000).</summary>
+    public double StunChance { get; init; }
+    /// <summary>The stun with this many keep-time empower points (StunKeepMs plus the group value at that count).</summary>
+    public int StunMs(int keepPoints) => StunKeepMs <= 0 ? 0 : StunKeepMs + (keepPoints >= 1 && keepPoints <= EmpowerKeep.Length ? EmpowerKeep[keepPoints - 1] : 0);
     /// <summary>The skill's cooldown with this many cool-time empower points (DlyTime less the group value at that count).</summary>
     public int CooldownMs(int coolPoints) => Math.Max(0, DelayMs - (coolPoints >= 1 && coolPoints <= EmpowerCool.Length ? EmpowerCool[coolPoints - 1] : 0));
 }
@@ -438,6 +448,19 @@ public sealed class ClientData : IClientData
     }
     /// <summary>Does the abnormal state (AbState InxName) keep its holder from attacking and casting (a stun, by effect)?</summary>
     public bool IsStunStateName(string abStateInx) => StateIndexByName(abStateInx) is >= 0 and var ix && IsNoActState(ix);
+    /// <summary>How long a stun state lasts at a strength (ms): AbState's SubAbState row of that strength, its KeepTime; 0
+    /// when the state is not a stun or has no such row.</summary>
+    public int StunKeep(string abStateInx, int strength)
+    {
+        if (abStateInx is not { Length: > 1 } || !IsStunStateName(abStateInx)) return 0;
+        if (T("AbState") is not { } ab || T("SubAbState") is not { } sub) return 0;
+        string? subName = null;
+        for (var r = 0; r < ab.RowCount; r++) if (ab.Str(r, "InxName") == abStateInx) { subName = ab.Str(r, "SubAbState"); break; }
+        if (subName is null) return 0;
+        for (var r = 0; r < sub.RowCount; r++)
+            if (sub.Str(r, "InxName") == subName && (int)sub.Num(r, "Strength") == strength) return (int)sub.Num(r, "KeepTime");
+        return 0;
+    }
 
     /// <summary>The AbState row name of a wire index (for logs), null unknown.</summary>
     public string? AbStateName(int abstateIndex)
@@ -537,7 +560,11 @@ public sealed class ClientData : IClientData
                   ? ((int)t.Num(r, ei), (int)t.Num(r, ei + 1), (int)t.Num(r, ei + 2), (int)t.Num(r, ei + 3)) : (0, 0, 0, 0),
               // after the four caps come four groups of five (damage, SP, keep time, cool time): the cool time's is the last
               EmpowerCool = t.Col("nIMPT") is var ci and >= 0 && ci + 23 < t.Columns.Length
-                  ? [(int)t.Num(r, ci + 19), (int)t.Num(r, ci + 20), (int)t.Num(r, ci + 21), (int)t.Num(r, ci + 22), (int)t.Num(r, ci + 23)] : [] };
+                  ? [(int)t.Num(r, ci + 19), (int)t.Num(r, ci + 20), (int)t.Num(r, ci + 21), (int)t.Num(r, ci + 22), (int)t.Num(r, ci + 23)] : [],
+              EmpowerKeep = t.Col("nIMPT") is var ki and >= 0 && ki + 18 < t.Columns.Length
+                  ? [(int)t.Num(r, ki + 14), (int)t.Num(r, ki + 15), (int)t.Num(r, ki + 16), (int)t.Num(r, ki + 17), (int)t.Num(r, ki + 18)] : [],
+              StunKeepMs = StunKeep(t.Str(r, "StaNameA") ?? "-", t.Col("StaStrengthA") >= 0 ? I("StaStrengthA") : 1),
+              StunChance = t.Col("StaSucRateA") >= 0 ? I("StaSucRateA") / 1000.0 : 0 };
         }
         return d;
     }

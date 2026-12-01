@@ -20,5 +20,7 @@ public class ClassOnlyTests
         Assert.Equal((5, 5, 5, 5), d.Skill(200)!.EmpowerMax);   // Devastate [01]: 5 in each category
         Assert.Equal(14000, d.Skill(200)!.CooldownMs(5));        // 20 s less 6000 at 5 cool-time points
         Assert.Equal(20000, d.Skill(200)!.CooldownMs(0));
+        Assert.Equal(5000, d.Skill(200)!.StunKeepMs);            // StaBattleBlowStun at strength 1: SubAbState KeepTime
+        Assert.Equal(8000, d.Skill(200)!.StunMs(5));             // + 3000 at 5 keep-time points
     }
 }
