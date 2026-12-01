@@ -129,6 +129,33 @@ layers:
         Assert.Contains("not offered by the NPC", ErrorCodes.Describe(t.Ctx.Actions.Get(a).Code));
     }
 
+    /// <summary>A fight left with the mob alive (we fled, it left view, we changed map) counts its time toward the type's
+    /// kill time: only kills added fight time, so a type we keep failing to finish was priced as cheap as one we kill.</summary>
+    [Fact]
+    public void A_fight_left_with_the_mob_alive_counts_toward_its_kill_time()
+    {
+        using var t = new TestBot();
+        t.Tick(5);
+        var me = t.Ctx.World.Self.Handle;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5080, y: 5000); t.Tick();
+        t.Ev(InboundKind.Damage, h: me, h2: 2000, a: 10, b: 90); t.Tick();
+        t.Clock.NowMs += 3000;
+        t.Ev(InboundKind.Damage, h: me, h2: 2000, a: 10, b: 80); t.Tick();
+        t.Clock.NowMs += 5000;
+        t.Ev(InboundKind.EntityLeft, h: 2000); t.Tick();                              // fled: it leaves view alive
+        var c = t.Ctx.World.Economy.Mob(1);
+        Assert.Equal((1, 0), (c.Abandons, c.Kills));
+        Assert.InRange(c.FightMs, 3000, 3100);                                        // first to last hit (a tick is 50 ms)
+        // one of the type killed in 2 s: the kill time now carries the failed try
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, x: 5080, y: 5000); t.Tick();
+        t.Ev(InboundKind.Damage, h: me, h2: 2001, a: 50, b: 50); t.Tick();
+        t.Clock.NowMs += 2000;
+        t.Ev(InboundKind.Damage, h: me, h2: 2001, a: 50, b: 0); t.Ev(InboundKind.EntityDied, h: 2001); t.Tick();
+        c = t.Ctx.World.Economy.Mob(1);
+        Assert.Equal(1, c.Kills);
+        Assert.InRange(c.FightMs, 5000, 5200);
+    }
+
     [Fact]
     public void The_ledger_learns_what_a_mob_type_costs_and_pays()
     {

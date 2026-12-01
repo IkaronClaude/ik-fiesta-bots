@@ -191,6 +191,7 @@ public sealed class EntityTable
     internal readonly bool[] Dead = new bool[Cap];
     internal readonly long[] DamageByUs = new long[Cap];
     internal readonly long[] FirstHitByUsAt = new long[Cap];
+    internal readonly long[] LastHitByUsAt = new long[Cap];
     /// <summary>The entity was on us (hit us or had us as its target) when we died or revived: it may still want us, and
     /// a run at us from anywhere is its old chase, not a first sight.</summary>
     internal readonly bool[] HadUs = new bool[Cap];
@@ -310,7 +311,7 @@ public sealed class EntityTable
             _slotOf[handle] = (short)s;
             _livePos[s] = LiveN; Live[LiveN++] = s;
             Handle[s] = handle; HpV[s] = -1; MaxHpV[s] = -1; Lvl[s] = -1; TargetH[s] = -1; TargetAt[s] = -1; HitUsAt[s] = -1; DamagedAt[s] = -1;
-            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
+            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; LastHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
             LastSwingAt[s] = -1; SwingStartAt[s] = -1; SkillStartAt[s] = -1; HitDist[s] = -1; AbN[s] = 0;
         }
         Kinds[s] = kind; Mob[s] = mob; X[s] = x; Y[s] = y; ToX[s] = x; ToY[s] = y; Spd[s] = 0; MoveAt[s] = now; Ran[s] = false;
@@ -806,6 +807,14 @@ public sealed class WorldState
     private int _hadUsN, _hadUsAt;
     /// <summary>Handles remembered as having had us (bot behaviour: more than ever chase one bot on a map visit).</summary>
     public const int HadUsCap = 64;
+    // a fight we left: a mob we damaged that leaves our view or that we leave behind (a map change) alive - the time we
+    // spent on it counts against its type, so a type we keep failing to finish is not priced as cheap as one we kill
+    // (fights left or fled cost nothing before: only kills added fight time)
+    private void Abandoned(int s)
+    {
+        if (s < 0 || Entities.DamageByUs[s] <= 0 || Entities.IsDead(s) || Entities.Mob[s] < 0 || Entities.FirstHitByUsAt[s] < 0) return;
+        Economy.Abandoned(Entities.Mob[s], Math.Max(0, Entities.LastHitByUsAt[s] - Entities.FirstHitByUsAt[s]));
+    }
     private void RememberHadUs(int h)
     {
         for (var i = 0; i < _hadUsN; i++) if (_hadUsH[i] == h) return;
@@ -930,6 +939,7 @@ public sealed class WorldState
                 if (s < 0) break;
                 var wasAggro = Entities.HitUsAt[s] >= 0 && now - Entities.HitUsAt[s] < EntityTable.AggroWindowMs;
                 if (Entities.HadUs[s] || Entities.HitUsAt[s] >= 0 || Entities.TargetH[s] == me || Entities.DamageByUs[s] > 0) RememberHadUs(e.Handle);
+                Abandoned(s);
                 Grid.Remove(s);
                 Entities.Remove(e.Handle);
                 Bump(WorldComponent.Entities);
@@ -1160,7 +1170,7 @@ public sealed class WorldState
                         if (e.Handle == me && e.A > 0)
                         {
                             if (Entities.DamageByUs[s] == 0) { Entities.FirstHitByUsAt[s] = now; Economy.FightStart(Entities.Mob[s], now); }
-                            Entities.DamageByUs[s] += e.A; Self.LastHitOutAt = now; ev.Raise(EventKind.Hit, e.Handle2, e.A);
+                            Entities.DamageByUs[s] += e.A; Entities.LastHitByUsAt[s] = now; Self.LastHitOutAt = now; ev.Raise(EventKind.Hit, e.Handle2, e.A);
                         }
                     }
                 }
@@ -1338,6 +1348,7 @@ public sealed class WorldState
             case InboundKind.MapLink:
             {
                 var prev = Map.MapId;
+                for (var i = 0; i < Entities.Count; i++) Abandoned(Entities.LiveSlot(i));
                 Entities.Clear(); Grid.Clear(); _hadUsN = 0;
                 Bag.StorageOpenAt = -1;
                 Scenario.Clear();
@@ -1352,7 +1363,11 @@ public sealed class WorldState
             case InboundKind.Revive:
             {
                 Self.Dead = false;
-                if (e.B == 0 && e.A != Map.MapId) { Entities.Clear(); Grid.Clear(); _hadUsN = 0; SetMap((int)e.A, Data?.Map((int)e.A)?.MapName ?? ""); }
+                if (e.B == 0 && e.A != Map.MapId)
+                {
+                    for (var i = 0; i < Entities.Count; i++) Abandoned(Entities.LiveSlot(i));
+                    Entities.Clear(); Grid.Clear(); _hadUsN = 0; SetMap((int)e.A, Data?.Map((int)e.A)?.MapName ?? "");
+                }
                 Self.ServerPos = (e.X, e.Y); Self.Pos = (e.X, e.Y); Self.SpawnedAt = now;
                 // again at the revive: hits and chases that landed between the death menu and here re-marked their mobs as
                 // on us (judged against the old spawn), and the fight picked the Zombie that killed us and walked 7.9k u back

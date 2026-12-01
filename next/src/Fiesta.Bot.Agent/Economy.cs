@@ -97,6 +97,8 @@ public sealed class Economy
     {
         /// <summary>Kills, total fight ms over them, stones used in them, exp they paid, deaths by this type.</summary>
         public int Kills; public long FightMs; public int Stones; public long Exp; public int Deaths;
+        /// <summary>Fights left with the mob alive (their time is in FightMs too: the cost of a kill includes the tries).</summary>
+        public int Abandons;
         /// <summary>On trips: ms we spent fighting this type, and the distance walked inside its spawn areas.</summary>
         public long TripFightMs; public long TripStretch;
     }
@@ -151,6 +153,15 @@ public sealed class Economy
         if (mobId < 0) return;
         var c = _mobs.GetValueOrDefault(mobId);
         c.Kills++; if (firstHitAt >= 0) c.FightMs += now - firstHitAt;
+        _mobs[mobId] = c;
+        if (_fightMob == mobId) { _fightMob = -1; _fightStart = -1; }
+    }
+    /// <summary>A fight against this type left with the mob alive: its time counts toward the type's kill time.</summary>
+    internal void Abandoned(int mobId, long ms)
+    {
+        if (mobId < 0 || ms < 0) return;
+        var c = _mobs.GetValueOrDefault(mobId);
+        c.FightMs += ms; c.Abandons++;
         _mobs[mobId] = c;
         if (_fightMob == mobId) { _fightMob = -1; _fightStart = -1; }
     }
@@ -226,7 +237,7 @@ public sealed class Economy
         for (var i = 0; i < Minutes; i++)
             if (_exp[i] != 0 || _earn[i] != 0 || _spend[i] != 0 || _stones[i] != 0 || _deaths[i] != 0)
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i]]);
-        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch });
+        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen);
     }
@@ -246,7 +257,7 @@ public sealed class Economy
         }
         foreach (var (id, v) in s.Mobs)
             if (v.Length >= 5) _mobs[id] = new MobCost { Kills = (int)v[0], FightMs = v[1], Stones = (int)v[2], Exp = v[3], Deaths = (int)v[4],
-                TripFightMs = v.Length >= 7 ? v[5] : 0, TripStretch = v.Length >= 7 ? v[6] : 0 };
+                TripFightMs = v.Length >= 7 ? v[5] : 0, TripStretch = v.Length >= 7 ? v[6] : 0, Abandons = v.Length >= 8 ? (int)v[7] : 0 };
         _questExp = s.QuestExp;
         DonatedCen = Math.Max(DonatedCen, s.DonatedCen);
         if (s.DeathRecoveries is { } dr) { _recoveries.Clear(); foreach (var ms in dr.TakeLast(RecoveriesKept)) if (ms > 0) _recoveries.Add(ms); }
