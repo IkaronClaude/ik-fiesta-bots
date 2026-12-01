@@ -1,3 +1,4 @@
+using Fiesta.Bot.Brain;
 using Xunit;
 
 namespace Fiesta.Bot.Next.Tests;
@@ -64,6 +65,35 @@ public class BlackboardTests
         b2.Resume(cp);
         t.Tick(10);
         Assert.Contains("\"got\":7", b2.BlackboardJson().ToJsonString());
+    }
+
+    /// <summary>A brain resumed at a host start enters its states with bb.bot already restored: the initial state's enter
+    /// never runs on an empty blackboard (it planned once with no skips at every restart).</summary>
+    [Fact]
+    public void A_resumed_brain_enters_its_states_with_the_restored_blackboard()
+    {
+        var mods = new Dictionary<string, string>
+        {
+            ["brain/t/m"] = """
+                local M = {}
+                -- (the module table outlives a restore of bb.bot: it counts the enters that found bb.bot empty)
+                local function seen()
+                  if bb.bot.v == nil then M.empty = (M.empty or 0) + 1 end
+                  bb.bot.v = 1; bb.bot.empty = M.empty or 0
+                end
+                function M.write() seen() end
+                function M.read() seen() end
+                return M
+                """,
+        };
+        using var t = new TestBot();
+        var b = t.Load(Brain, mods);
+        t.Tick(3);
+        var cp = b.Checkpoint();
+        Assert.Contains("\"empty\":1", cp.BotBlackboardJson);   // the first start: empty, once
+        var c = BrainCompiler.Compile(BrainLoader.Parse(Brain), mods);
+        using var b2 = new BrainInstance(c, t.Ctx, cp);
+        Assert.Contains("\"empty\":0", b2.BlackboardJson().ToJsonString());   // the resumed one: never empty
     }
 
     [Fact]

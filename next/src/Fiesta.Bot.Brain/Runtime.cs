@@ -245,11 +245,17 @@ public sealed class BrainInstance : IBrainTicker, IDisposable
     public Action<string, string>? Swapped { get; set; }
 
     /// <summary>Build from a compiled brain version.</summary>
-    public BrainInstance(CompiledBrain brain, AgentContext ctx)
+    public BrainInstance(CompiledBrain brain, AgentContext ctx) : this(brain, ctx, null) { }
+
+    /// <summary>A brain resumed from a checkpoint: bb.bot is restored BEFORE any state is entered and the layers start
+    /// in the kept states, as a hot swap does. Built empty and resumed after, every layer's initial state was entered on
+    /// an empty bb.bot first - at each host restart the quest layer planned once with no skips, no task and no learned
+    /// state (the one-time skip migrations logged 'cleared once' on every restart, 8 times per bot 17:08-18:50).</summary>
+    public BrainInstance(CompiledBrain brain, AgentContext ctx, BrainCheckpoint? resume)
     {
         _brain = brain; _ctx = ctx;
         _engine = new NativeLuaEngine();
-        Build(brain, null);
+        Build(brain, resume, resume is null ? null : JsonNode.Parse(resume.BotBlackboardJson) as JsonObject);
     }
 
     /// <summary>Version hash.</summary>
