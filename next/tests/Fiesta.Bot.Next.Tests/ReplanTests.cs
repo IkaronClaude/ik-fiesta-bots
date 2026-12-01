@@ -105,6 +105,33 @@ public class ReplanTests
         Assert.True(x < px, $"the step ({x:0},{y:0}) leads toward the mob at ({px + 200:0},{py:0})");
     }
 
+    /// <summary>The flee step never runs back through a mob on us because its end lies past it: chasers ahead and behind
+    /// and beside, the step goes round, not through (L1Cleric shuttled north-south through its chasers until it died,
+    /// ValDn01 07:51).</summary>
+    [Fact]
+    public void A_flee_step_does_not_run_through_a_mob_on_us()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        var me = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        // on us: one close to the east, one 600 west, two 700 north and south - every end point but east's is near one
+        var on = new (int H, double X, double Y)[] { (2001, px + 150, py), (2002, px - 600, py), (2003, px, py - 700), (2004, px, py + 700) };
+        foreach (var (h, x0, y0) in on)
+        {
+            t.Ev(InboundKind.EntityAppeared, h: h, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)x0, y: (uint)y0);
+            t.Ev(InboundKind.Damage, h: h, h2: me, a: 5, b: 1);
+        }
+        t.Tick(2);
+        foreach (var (h, _, _) in on)
+            Assert.True((t.Ctx.World.KindOf(t.Ctx.World.Entities.SlotOf(h), t.Ctx.Now) & EntityKind.Aggro) != 0, $"mob {h} not on us");
+        var (x, y) = new Fiesta.Bot.Api.NavModule(t.Ctx).FleeStep(670);
+        Assert.True(x >= 0, "no flee step on open ground");
+        var pass = Fiesta.Bot.Api.NavModule.PassDistance(px, py, x, y, px + 150, py);
+        Assert.True(pass > 75, $"the step ({x - px:0},{y - py:0}) runs through the mob on us 150 u east (passes at {pass:0} u)");
+    }
+
     /// <summary>A 0x0FC8 ('Cannot use the skill yet.') for a skill we thought ready - a cooldown a relog forgot - holds it,
     /// doubling per refusal up to its own cooldown (re-asked every tick it drew 12 refusals in 10 s: L1Joker 01:02).</summary>
     [Fact]
