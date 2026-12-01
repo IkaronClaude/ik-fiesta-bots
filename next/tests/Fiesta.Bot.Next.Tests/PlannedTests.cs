@@ -830,6 +830,25 @@ public class ActionTests
         Assert.DoesNotContain(((long)800 << 32) | 800u, blocked);
     }
 
+    /// <summary>The distance covered along a leg is summed tick by tick at that tick's speed: a speed change mid-leg (a
+    /// dismount, 335 -> 120 u/s) must not rewrite the leg at the new speed and snap our belief back toward its start - 291 u
+    /// short of the game's position after L1Sentinel's dismount (EldPri01 04:52:59).</summary>
+    [Fact]
+    public void A_speed_change_mid_leg_keeps_the_distance_already_covered()
+    {
+        using var t = new TestBot();
+        t.Tick(30);
+        t.Ev(InboundKind.SelfSpeed, a: 36, b: 355); t.Tick();          // 335 u/s (a mount's)
+        t.Ctx.Move.Order(new MoveOrder(6400, 5000, false, 1, ActionId.None), t.Ctx, 1);
+        t.TickUntil(() => t.Ctx.Move.Moving);
+        var x0 = t.Ctx.World.Self.Pos.X;
+        t.Tick(20);
+        var x1 = t.Ctx.World.Self.Pos.X;
+        Assert.True(x1 - x0 > 250, $"moved {x1 - x0:0} u");
+        t.Ev(InboundKind.SelfSpeed, a: 36, b: 127); t.Tick();          // on foot again: 120 u/s
+        Assert.True(t.Ctx.World.Self.Pos.X >= x1, $"snapped back: {x1:0} -> {t.Ctx.World.Self.Pos.X:0}");
+    }
+
     /// <summary>A MOVEFAIL that answers our STOP (the one before a mount summon cuts a leg anywhere along it) is measured
     /// against the STOP's spot, not the leg's start: NextA logged five 'desyncs' of 239-673 u an hour though the game's
     /// position lay 28 u from its STOP (03:58). It refuses no leg: nothing is learned blocked.</summary>

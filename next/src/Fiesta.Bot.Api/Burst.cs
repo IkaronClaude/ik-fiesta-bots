@@ -263,7 +263,7 @@ public static class Burst
             // first' - 'dps from [HERB6 joins ?, FLOWER1 joins ?, ...]' - and the mounted flee fired (NextA 11:10-11:12)
             if (i < n && ctx.Data.Mob(w.Entities.MobId(sl)) is { } gm && GameRules.GatherTypes.Contains(gm.Type)) continue;
             // on us: the target, anything that has us as its target, or hit us within its last few intervals
-            var iv = ctx.Knowledge.Mob(w.Entities.MobId(sl), MobFact.AttackInterval);
+            var iv = ctx.Fact(w.Entities.MobId(sl), MobFact.AttackInterval);
             var recent = iv.Samples > 0 ? 3 * iv.Value : 0;
             var joins = false;
             // (its targeting us lapses as the world's aggro does: a JokeKebing that ran at L1Archer once read 'on us' for 7 min
@@ -370,7 +370,7 @@ public static class Burst
         {
             if (ctx.Data.Mob(id) is not { } mi || Math.Abs(mi.Level - level) > PriorLevelBand) continue;
             if (grade >= 0 && mi.GradeType != grade) continue;
-            var hit = ctx.Hits.Of(ctx, id); var iv = ctx.Knowledge.Mob(id, MobFact.AttackInterval);
+            var hit = ctx.Hits.Of(ctx, id); var iv = ctx.Fact(id, MobFact.AttackInterval);
             if (hit.Samples == 0 || iv.Samples == 0) continue;
             var rate = 1 / Math.Max(1e-3, iv.Value / 1000.0);
             var d = hit.Value * rate; var sd = hit.Sd >= 0 ? hit.Sd : 0;

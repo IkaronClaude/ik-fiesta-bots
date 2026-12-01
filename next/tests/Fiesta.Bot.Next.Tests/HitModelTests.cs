@@ -18,11 +18,14 @@ public class HitModelTests
         t.Ctx.World.Self.Seed("Mage", 1, 1, 22);
         // a knight takes 10 a hit from types 1 and 2
         for (var i = 0; i < 40; i++) { k.SampleHitOn(1, "Knight", 10); k.SampleHitOn(2, "Knight", 10); }
+        t.Tick();                                                     // read once a tick: new readings show the next
         Assert.Equal(10, t.Ctx.Hits.Of(t.Ctx, 2).Value, 1);          // nothing of its own: the pool
         // a few of its own: not enough to stand alone, nor to scale by
         for (var i = 0; i < HitModel.OwnMin - 1; i++) k.SampleHitOn(1, "Mage", 80);
+        t.Tick();
         Assert.Equal(k.Mob(1, MobFact.HitAvg).Value, t.Ctx.Hits.Of(t.Ctx, 1).Value, 1);
         k.SampleHitOn(1, "Mage", 80);
+        t.Tick();
         Assert.Equal(80, t.Ctx.Hits.Of(t.Ctx, 1).Value, 1);           // its own
         // type 2, never on the mage: the pool scaled by how much harder the mage is hit than type 1's pool
         var factor = 80 / k.Mob(1, MobFact.HitAvg).Value;

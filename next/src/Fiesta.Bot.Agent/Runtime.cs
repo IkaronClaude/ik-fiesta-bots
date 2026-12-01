@@ -331,10 +331,21 @@ public sealed class HitModel
     private double _factor = 1;
     private string _factorOf = "";
 
-    /// <summary>The hit estimate of a mob type against this bot (value, low, high, samples, spread).</summary>
+    private long _ofTick = long.MinValue;
+    private readonly Dictionary<int, Estimate> _of = new();
+    /// <summary>The hit estimate of a mob type against this bot (value, low, high, samples, spread); once per tick.</summary>
     public Estimate Of(AgentContext ctx, int mobId)
     {
-        var pool = ctx.Knowledge.Mob(mobId, MobFact.HitAvg);
+        if (_ofTick != ctx.Now) { _ofTick = ctx.Now; _of.Clear(); }
+        if (_of.TryGetValue(mobId, out var hit)) return hit;
+        hit = Compute(ctx, mobId);
+        _of[mobId] = hit;
+        return hit;
+    }
+
+    private Estimate Compute(AgentContext ctx, int mobId)
+    {
+        var pool = ctx.Fact(mobId, MobFact.HitAvg);
         var me = ctx.World.Self.Name;
         if (string.IsNullOrEmpty(me)) return pool;
         var own = ctx.Knowledge.HitOn(mobId, me);
@@ -376,6 +387,22 @@ public sealed class AgentContext
     public WorldState World { get; init; } = new();
     /// <summary>What mob types' hits do to this bot (its own readings, else the pool scaled to it).</summary>
     public HitModel Hits { get; } = new();
+
+    // the learned mob facts, read from the store once per tick: the fight math asks the same types' sight, reach, attack
+    // interval and hits for every candidate it sizes up - each a dictionary lookup, a lock and an allocation in the store.
+    // Ten candidates among a pack took the combat layer over its 2 ms budget until it halted (NextA, WindyCave 04:55:00,
+    // 'combat.burst 0.33-0.48 ms' each; L1Cleric ValDn01 04:22:51)
+    private long _factTick = long.MinValue;
+    private readonly Dictionary<(int, MobFact), Estimate> _facts = new();
+    /// <summary>A learned mob fact (<see cref="IKnowledgeStore.Mob"/>), read once per tick.</summary>
+    public Estimate Fact(int mobId, MobFact fact)
+    {
+        if (_factTick != Now) { _factTick = Now; _facts.Clear(); }
+        if (_facts.TryGetValue((mobId, fact), out var e)) return e;
+        e = Knowledge.Mob(mobId, fact);
+        _facts[(mobId, fact)] = e;
+        return e;
+    }
     /// <summary>Events.</summary>
     public BrainEventBus Events { get; init; } = new();
     /// <summary>Actions.</summary>
