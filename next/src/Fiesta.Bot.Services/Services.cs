@@ -394,7 +394,7 @@ public sealed class ClientData : IClientData
     /// <summary>Does the abnormal state (its wire index) slow its holder (<see cref="IsSlowState"/>)? Cached per index.</summary>
     public bool IsSlowStateIndex(int abstateIndex) => _slowByIndex.GetOrAdd(abstateIndex, i => AbStateName(i) is { } n && IsSlowState(n));
     private Dictionary<string, int>? _stateIndexByName;
-    private int StateIndexByName(string abStateInx)
+    public int StateIndexByName(string abStateInx)
     {
         if (_stateIndexByName is null)
         {
