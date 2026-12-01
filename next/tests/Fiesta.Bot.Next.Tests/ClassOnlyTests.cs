@@ -17,5 +17,6 @@ public class ClassOnlyTests
         Assert.True(d.ClassRestricted(book.UseClass));
         var potion = d.Item(3500)!;                 // HP Potion (Tier 1): every class
         Assert.False(d.ClassRestricted(potion.UseClass));
+        Assert.Equal((5, 5, 5, 5), d.Skill(200)!.EmpowerMax);   // Devastate [01]: 5 in each category
     }
 }

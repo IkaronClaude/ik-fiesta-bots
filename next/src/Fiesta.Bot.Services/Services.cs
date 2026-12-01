@@ -526,7 +526,9 @@ public sealed class ClientData : IClientData
                 t.Str(r, "StaNameA") ?? "-", t.Str(r, "StaNameB") ?? "-", t.Str(r, "StaNameC") ?? "-", t.Str(r, "StaNameD") ?? "-")
             { SpecialIndexA = I("SpecialIndexA"), SpecialValueA = I("SpecialValueA"), MaxStep = I("MaxStep"), First = I("First"), Last = I("Last"),
               DemandSoul = t.Col("DemandSoul") >= 0 ? I("DemandSoul") : 0,
-              EmpowerMax = t.Col("nIMPT") >= 0 && t.Col("Undefined2") >= 0 ? (I("nIMPT"), I("Undefined0"), I("Undefined1"), I("Undefined2")) : (0, 0, 0, 0) };
+              // (the three after nIMPT carry no name in the file: read by position)
+              EmpowerMax = t.Col("nIMPT") is var ei and >= 0 && ei + 3 < t.Columns.Length
+                  ? ((int)t.Num(r, ei), (int)t.Num(r, ei + 1), (int)t.Num(r, ei + 2), (int)t.Num(r, ei + 3)) : (0, 0, 0, 0) };
         }
         return d;
     }
