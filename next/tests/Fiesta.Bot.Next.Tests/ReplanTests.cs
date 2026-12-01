@@ -105,6 +105,26 @@ public class ReplanTests
         Assert.True(x < px, $"the step ({x:0},{y:0}) leads toward the mob at ({px + 200:0},{py:0})");
     }
 
+    /// <summary>A revive that takes us to a town on another zone server comes as a map link and a fresh zone entry, never as
+    /// REVIVE: entering the world alive after a death is the revive (L1Sentinel's 'dead' state waited 7 min for it, Eld
+    /// 00:45-00:52, while its upkeep trip stood still).</summary>
+    [Fact]
+    public void Entering_the_world_alive_after_a_death_is_a_revive()
+    {
+        using var t = new TestBot();
+        t.Tick(5);
+        t.Ev(InboundKind.DeadMenu); t.Tick();
+        Assert.True(t.Ctx.World.Self.Dead);
+        var before = t.Ctx.Events.Count(EventKind.Revived, 60_000, t.Clock.NowMs);
+        t.Clock.NowMs += 200;
+        t.Ev(InboundKind.MapLoginAck, h: 1001, x: 6000, y: 6000, a: 100, b: 50); t.Tick();
+        Assert.False(t.Ctx.World.Self.Dead);
+        Assert.Equal(before + 1, t.Ctx.Events.Count(EventKind.Revived, 60_000, t.Clock.NowMs));
+        // an entry without a death before it is no revive
+        t.Ev(InboundKind.MapLoginAck, h: 1002, x: 6000, y: 6000, a: 100, b: 50); t.Tick();
+        Assert.Equal(before + 1, t.Ctx.Events.Count(EventKind.Revived, 60_000, t.Clock.NowMs));
+    }
+
     /// <summary>A 0x0FD1 at a cast on an object marks its line blocked (an attack block the client data does not show:
     /// L1Archer's Multi-Shot refused 470 times in 30 s on RouTemDn01); a line elsewhere stays open, and a cast the game
     /// starts over the same line clears it again.</summary>

@@ -1033,12 +1033,17 @@ public sealed class WorldState
                 Self.ServerPos = (e.X, e.Y); Self.Pos = (e.X, e.Y);
                 if (e.A > 0) Self.MaxHp = e.A;
                 if (e.B > 0) Self.MaxSp = e.B;
+                // entering the world alive after a death is a revive: one that takes us to a town on another zone server
+                // comes as a map link and this entry, never as REVIVE - the 'dead' state waited for it 7 min while the
+                // upkeep trip stood still (L1Sentinel, Eld 00:45:09-00:52)
+                var revived = Self.Dead;
                 Self.InWorld = true; Self.SpawnedAt = now; Self.BattleMode = false; Self.Dead = false;
                 // a fresh entry into the world: the rooms a scenario asked in the session before are not asked now - a relog that
                 // put L1Joker outside its job change kept 'Zone_Mob02' asked, and its instance layer held a room on RouVal01
                 Scenario.Clear();
                 Bump(WorldComponent.Self);
                 ev.Raise(EventKind.MapChanged, Map.MapId, -1);
+                if (revived) ev.Raise(EventKind.Revived, Map.MapId);
                 break;
             case InboundKind.SelfExpBand:
                 Self.PrevExp = e.A; Self.NextExp = e.B;
