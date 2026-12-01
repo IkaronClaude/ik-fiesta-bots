@@ -1231,6 +1231,27 @@ layers:
         Assert.True(b.BlackboardJson()["bot"]!["enterSaw"]!.GetValue<bool>());
     }
 
+    /// <summary>A version that does not load is refused: the running brain is rebuilt and keeps ticking (a swap to a brain
+    /// whose state named a missing function left five bots brainless for 90 s and three died, 09:01-09:03).</summary>
+    [Fact]
+    public void Hot_swap_to_a_brain_that_does_not_load_keeps_the_running_one()
+    {
+        using var t = new TestBot();
+        var b = t.Load(Two, Mods);
+        t.Ev(InboundKind.SelfHp, a: 20);
+        t.Tick(8);
+        Assert.Equal("low", b.Layers[0].ActivePath[0].Name);
+        var hash = b.VersionHash;
+        var bad = Two.Replace("        low:\n          tick: m.low", "        low:\n          enter: m.gone\n          tick: m.low");
+        Assert.NotEqual(Two, bad);
+        b.Swap(BrainCompiler.Compile(BrainLoader.Parse(bad), Mods), keepState: true);
+        Assert.Empty(b.LoadErrors);
+        Assert.Equal(hash, b.VersionHash);
+        var before = b.BlackboardJson()["bot"]!["lowTicks"]!.GetValue<long>();
+        t.Tick(4);
+        Assert.True(b.BlackboardJson()["bot"]!["lowTicks"]!.GetValue<long>() > before, "the running brain stopped ticking");
+    }
+
     [Fact]
     public void Hot_swap_keeps_bb_bot_and_states_and_seeds_new_defaults()
     {

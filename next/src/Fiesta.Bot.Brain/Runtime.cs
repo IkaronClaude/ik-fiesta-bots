@@ -832,10 +832,25 @@ public sealed class BrainInstance : IBrainTicker, IDisposable
         // a fresh start must not inherit the old version's trips, talks and casts (they would keep resources busy)
         if (!keepState && _ctx.Actions.CancelBrainActions() is var n and > 0)
             _ctx.Log.Text(LogCategory.Brain, LogLevel.Note, $"swap: cancelled {n} pending action(s) of the previous version");
+        var prev = _brain;
         _engine.Dispose();
         _engine = new NativeLuaEngine();
         _brain = next;
         Build(next, keepState ? cp : null, JsonNode.Parse(cp.BotBlackboardJson) as JsonObject);
+        // a version that does not load is refused and the running one rebuilt: a brain with load errors does not tick, and
+        // a swap to one left five bots with no brain at all for 90 s - no survival, no combat - and three died (a state's
+        // enter named a function its module no longer had; 09:01:50-09:03:20)
+        if (LoadErrors.Count > 0 && prev is not null && !ReferenceEquals(prev, next))
+        {
+            var errs = string.Join(" | ", LoadErrors);
+            _engine.Dispose();
+            _engine = new NativeLuaEngine();
+            _brain = prev;
+            Build(prev, cp, JsonNode.Parse(cp.BotBlackboardJson) as JsonObject);
+            SeedBlackboardDefaults();
+            _ctx.Log.Text(LogCategory.Brain, LogLevel.Crit, $"brain swap to {next.Definition.Brain}@{next.Hash} REFUSED (load errors: {errs}) - still running {prev.Definition.Brain}@{prev.Hash}");
+            return;
+        }
         SeedBlackboardDefaults();
         _suspended = false;
         _ctx.Log.Text(LogCategory.Brain, LogLevel.Note, $"brain swapped to {next.Definition.Brain}@{next.Hash} (keepState={keepState})");
