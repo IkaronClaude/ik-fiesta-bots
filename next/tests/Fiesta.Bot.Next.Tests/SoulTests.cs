@@ -218,5 +218,27 @@ END
         t.Ev(InboundKind.QuestProgress, a: 385, b: 8, c: 0); t.Tick();   // the quest moved on
         Assert.False(log.TalkStillUndone(385));
     }
+
+    /// <summary>The in-progress talk outlives a restart: saved, restored into a fresh session before the login list, it
+    /// holds the quest while the list brings it back unchanged (L1Cleric re-rode to Hopeless James 2 after every restart).</summary>
+    [Fact]
+    public void An_in_progress_talk_is_kept_across_a_restart()
+    {
+        Dictionary<int, long[]> saved;
+        using (var t = new TestBot())
+        {
+            t.Tick(2);
+            t.Ev(InboundKind.QuestProgress, a: 6, b: 6, c: 0); t.Tick();
+            t.Ctx.World.Quests.TalkedUndone(6);
+            saved = System.Text.Json.JsonSerializer.Deserialize<Dictionary<int, long[]>>(System.Text.Json.JsonSerializer.Serialize(t.Ctx.World.Quests.ExportTalkedUndone()))!;
+        }
+        using var t2 = new TestBot();
+        t2.Ctx.World.Quests.ImportTalkedUndone(saved);
+        t2.Tick(2);
+        t2.Ev(InboundKind.QuestProgress, a: 6, b: 6, c: 0); t2.Tick();
+        Assert.True(t2.Ctx.World.Quests.TalkStillUndone(6), "restored: still undone while the quest is unchanged");
+        t2.Ev(InboundKind.QuestProgress, a: 6, b: 8, c: 0); t2.Tick();
+        Assert.False(t2.Ctx.World.Quests.TalkStillUndone(6));
+    }
 }
 

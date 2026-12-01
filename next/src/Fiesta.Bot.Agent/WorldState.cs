@@ -629,6 +629,17 @@ public sealed class QuestLog
     public void TalkedUndone(int q) { if (_active.TryGetValue(q, out var a)) _talkedUndone[q] = a; }
     /// <summary>Has the quest's talk run its in-progress script since its status or counters last changed?</summary>
     public bool TalkStillUndone(int q) => _talkedUndone.TryGetValue(q, out var t) && _active.TryGetValue(q, out var a) && a == t;
+    /// <summary>The in-progress talks as kept across host restarts (quest -> [status, counters]): a restart forgot them and
+    /// the planner read a quest whose only listed objective is the hand-in talk as ready again - L1Cleric rode to Hopeless
+    /// James 2's NPC after every restart and was told the enhancement it asks for is not done (02:31, 08:10).</summary>
+    public Dictionary<int, long[]> ExportTalkedUndone() => _talkedUndone.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Status, kv.Value.Counts });
+    /// <summary>Restore saved in-progress talks (what this session learned already is kept); they hold while the quest
+    /// comes back from the login list with the same status and counters.</summary>
+    public void ImportTalkedUndone(Dictionary<int, long[]>? saved)
+    {
+        foreach (var (q, a) in saved ?? new())
+            if (a is { Length: 2 } && !_talkedUndone.ContainsKey(q)) _talkedUndone[q] = ((int)a[0], a[1]);
+    }
 }
 
 /// <summary>Party membership.</summary>

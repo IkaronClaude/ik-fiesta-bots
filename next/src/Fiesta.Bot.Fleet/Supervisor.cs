@@ -375,6 +375,7 @@ public sealed class BotRuntime
         ctx.Learners.Add(new DoorLearner());
         LoadEconomy(ctx);
         LoadCombat(ctx);
+        LoadTalks(ctx);
         var agent = new BotAgent(ctx, inbound, outbound, new ControlQueue(), null, _h.Clock);
         agent.OnPublish = OnPublish;
         agent.Lifecycle = cmd => { if (cmd.Kind == ControlKind.Relog) _ = RelogAsync(); else _ = StopAsync(true); };
@@ -455,6 +456,7 @@ public sealed class BotRuntime
             SaveAvoids(a.Context);   // after the tick stopped touching it
             SaveEconomy(a.Context);
             SaveCombat(a.Context);
+            SaveTalks(a.Context);
             if (Brain is { } br)
             {
                 try { _h.Checkpoints.Save(br.Checkpoint()); } catch (Exception e) { Log.Text(LogCategory.Brain, LogLevel.Note, $"checkpoint failed: {e.Message}"); }
@@ -504,6 +506,25 @@ public sealed class BotRuntime
             Log.Text(LogCategory.Core, LogLevel.Info, $"economy ledger restored: {s.Buckets.Count} minutes, {s.Mobs.Count} mob types, quest exp {s.QuestExp}");
         }
         catch (Exception e) { Log.Text(LogCategory.Core, LogLevel.Note, $"economy load failed: {e.Message}"); }
+    }
+
+    // quests whose talk answered 'not done yet' outlive restarts too (QuestLog.ExportTalkedUndone)
+    private string TalksFile => Path.Combine(_h.DataDir, $"talks-{Record.Id}.json");
+    private void SaveTalks(AgentContext ctx)
+    {
+        try { File.WriteAllText(TalksFile, System.Text.Json.JsonSerializer.Serialize(ctx.World.Quests.ExportTalkedUndone())); }
+        catch (Exception e) { Log.Text(LogCategory.Core, LogLevel.Note, $"quest talks save failed: {e.Message}"); }
+    }
+    private void LoadTalks(AgentContext ctx)
+    {
+        try
+        {
+            if (!File.Exists(TalksFile)) return;
+            var s = System.Text.Json.JsonSerializer.Deserialize<Dictionary<int, long[]>>(File.ReadAllText(TalksFile));
+            ctx.World.Quests.ImportTalkedUndone(s);
+            Log.Text(LogCategory.Core, LogLevel.Info, $"quest talks restored: {s?.Count ?? 0} quest(s) whose talk said not done ({string.Join(", ", (s ?? new()).Keys)})");
+        }
+        catch (Exception e) { Log.Text(LogCategory.Core, LogLevel.Note, $"quest talks load failed: {e.Message}"); }
     }
 
     // our own combat measurements (skill damage, swings, stone heal) outlive sessions and host restarts like the economy:
