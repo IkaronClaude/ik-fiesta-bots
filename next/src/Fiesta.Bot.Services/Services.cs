@@ -358,34 +358,41 @@ public sealed class ClientData : IClientData
     // NO ACT: the action every stun row adds to the no-move one (SubStaBattleBlowStun / SubStaShockBladeStun 19 + 25,
     // SubStaQuestEntangle 19 + 25; a plain entangle, SubStaSpiritThornEntangle, has 19 alone and still lets its holder fight)
     private const int NoActAction = 25;
-    private Dictionary<int, (bool NoMove, bool NoAct)>? _stateEffects;
-    private (bool NoMove, bool NoAct) StateEffect(int abstateIndex)
+    // FEAR: the action every fear row carries in place of the stun's no-move one (the *Fear rows - the common fears, the
+    // ghost / drain-mind / boss fears - have 38 + 25, no stun row has 38): its holder is walked about at random, often
+    // into other mobs (operator 2026-12-01)
+    private const int FearAction = 38;
+    private Dictionary<int, (bool NoMove, bool NoAct, bool Fear)>? _stateEffects;
+    private (bool NoMove, bool NoAct, bool Fear) StateEffect(int abstateIndex)
     {
         if (_stateEffects is null)
         {
-            var bySub = new Dictionary<string, (bool, bool)>(StringComparer.Ordinal);
+            var bySub = new Dictionary<string, (bool, bool, bool)>(StringComparer.Ordinal);
             if (T("SubAbState") is { } sub)
                 for (var r = 0; r < sub.RowCount; r++)
                 {
-                    bool mv = false, act = false;
+                    bool mv = false, act = false, fear = false;
                     foreach (var c in new[] { "ActionIndexA", "ActionIndexB", "ActionIndexC", "ActionIndexD" })
                     {
                         if (sub.Col(c) < 0) continue;
                         var a = sub.Num(r, c);
                         if (a == NoMoveAction) mv = true;
                         if (a == NoActAction) act = true;
+                        if (a == FearAction) fear = true;
                     }
-                    if ((mv || act) && sub.Str(r, "InxName") is { Length: > 0 } n)
-                        bySub[n] = bySub.TryGetValue(n, out var o) ? (o.Item1 || mv, o.Item2 || act) : (mv, act);
+                    if ((mv || act || fear) && sub.Str(r, "InxName") is { Length: > 0 } n)
+                        bySub[n] = bySub.TryGetValue(n, out var o) ? (o.Item1 || mv, o.Item2 || act, o.Item3 || fear) : (mv, act, fear);
                 }
-            var d = new Dictionary<int, (bool, bool)>();
+            var d = new Dictionary<int, (bool, bool, bool)>();
             if (T("AbState") is { } ab)
                 for (var r = 0; r < ab.RowCount; r++)
                     if (ab.Str(r, "SubAbState") is { Length: > 0 } sn && bySub.TryGetValue(sn, out var e)) d[(int)ab.Num(r, "AbStataIndex")] = e;
             _stateEffects = d;
         }
-        return _stateEffects.TryGetValue(abstateIndex, out var v) ? v : (false, false);
+        return _stateEffects.TryGetValue(abstateIndex, out var v) ? v : (false, false, false);
     }
+    /// <summary>Is the abnormal state (its wire index) a fear (its holder walked about at random)?</summary>
+    public bool IsFearState(int abstateIndex) => StateEffect(abstateIndex).Fear;
     /// <summary>Does the abnormal state (its wire index) keep its holder from moving?</summary>
     public bool IsRootState(int abstateIndex) => StateEffect(abstateIndex).NoMove;
     /// <summary>Does the abnormal state keep its holder from attacking and casting (a stun)?</summary>

@@ -1169,7 +1169,7 @@ public sealed class WorldState
                             var mt = Entities.Mob[sl]; if (mt < 0) continue;
                             var dup = false; for (var k = 0; k < ns; k++) if (seen[k] == mt) { dup = true; break; }
                             if (dup) continue;
-                            seen[ns++] = mt; Economy.Disabled(mt, e.C);
+                            seen[ns++] = mt; Economy.Disabled(mt, e.C, cd.IsFearState((int)e.A));
                         }
                     }
                 }
