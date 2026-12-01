@@ -179,7 +179,8 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     private (string Map, double X, double Y, double R, int MobId) GrindSpotScan(int minLv, int maxLv)
     {
         SpawnArea? best = null; var bestScore = double.NegativeInfinity;
-        foreach (var (a, n) in Candidates(minLv, maxLv))
+        var hood = HoodOf(Ctx.Atlas, Ctx.Data);
+        foreach (var (a, n, i) in Candidates(minLv, maxLv))
         {
             if (Ctx.Refused(a.MapId)) continue;
             if (EmptyArea(a, a.MobId, typeWide: true)) continue;
@@ -190,10 +191,29 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             // is priced): each expected death halves the spot's worth. Density alone sent L1Cleric to grind in ValDn01's
             // dungeon, where it died at once (03:18:55 -> 03:20:21) and before (02:45)
             var danger = MapName(a.MapId) is { Length: > 0 } mn ? Danger(mn, a.X, a.Y, Math.Max(150, Math.Min(a.HalfW, a.HalfH))) : 0;
-            var score = n / (1 + danger) - walk / 4000.0;
+            // ... and what a lone pull there wakes: density counts the band's areas within 1500, and in a dungeon that
+            // density is the packs - L1Cleric's band picked ValDn01 and it died ~30 times an hour there (1 % of lv 25 for
+            // an hour) while L1Archer of the same band ground RouVal02's open field at 20-30k exp/h (06:30-07:35)
+            var score = n / (1 + danger) / (1 + Joiners(hood, i)) - walk / 4000.0;
             if (score > bestScore) { bestScore = score; best = a; }
         }
         return best is { } b ? (MapName(b.MapId), b.X, b.Y, Math.Max(150, Math.Min(b.HalfW, b.HalfH)), b.MobId) : ("", -1, -1, -1, -1);
+    }
+
+    // how many spawn areas round area i would join a pull at its centre: types that notice us (not a gather object, their
+    // level within MobIgnoresLevelGap of ours - as MobSight.Notices judges a live mob) whose sight (learned per type)
+    // from their own area reaches it - its own kind in the next area too (a packmate comes to help a hit one).
+    private int Joiners(Hood h, int i)
+    {
+        var a = h.Areas[i]; var lv = W.Self.Level; var c = 0;
+        foreach (var j in h.Near[i])
+        {
+            if (j == i) continue;
+            var b = h.Areas[j];
+            if (Ctx.Data.Mob(b.MobId) is not { } m || GameRules.GatherTypes.Contains(m.Type) || m.Level + GameRules.MobIgnoresLevelGap < lv) continue;
+            if (MoveController.Dist(a.X, a.Y, b.X, b.Y) <= MobSight.Detect(Ctx, b.MobId) + Math.Max(b.HalfW, b.HalfH)) c++;
+        }
+        return c;
     }
 
     // the spawn areas of a level band with their density (matching areas within 1500 on the same map): client data
@@ -201,7 +221,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     // per host - Prepare runs it at host start, off the tick - and a band then only counts its own neighbours.
     private sealed record Hood(SpawnArea[] Areas, int[] Level, int[][] Near);
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<object, Hood> _hoods = new();
-    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(object, int, int), (SpawnArea A, int N)[]> _bands = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(object, int, int), (SpawnArea A, int N, int I)[]> _bands = new();
 
     /// <summary>Compute the spawn-area neighbourhoods of an atlas (seconds of work; call it off the tick at host start).</summary>
     public static void Prepare(WorldAtlas atlas, IClientData data)
@@ -231,10 +251,10 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         return new Hood(areas.ToArray(), lv.ToArray(), near.ToArray());
     });
 
-    private (SpawnArea A, int N)[] Candidates(int minLv, int maxLv) => _bands.GetOrAdd((Ctx.Atlas, minLv, maxLv), _ =>
+    private (SpawnArea A, int N, int I)[] Candidates(int minLv, int maxLv) => _bands.GetOrAdd((Ctx.Atlas, minLv, maxLv), _ =>
     {
         var h = HoodOf(Ctx.Atlas, Ctx.Data);
-        var list = new List<(SpawnArea, int)>();
+        var list = new List<(SpawnArea, int, int)>();
         // only ordinary field mobs are ground (MobInfo GradeType 0; not a gather object): the band's level alone took a
         // boss-grade quest mob for a grind spot - L1Sentinel 'ground' Q_A_KaraTempler (lv 59, grade 4, 5,434 HP) on
         // EldPri01 at -273 exp/s and died to it 7 times (20:08-20:22)
@@ -244,7 +264,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             if (h.Level[i] < minLv || h.Level[i] > maxLv || !Grindable(i)) continue;
             var n = 0;
             foreach (var j in h.Near[i]) if (h.Level[j] >= minLv && h.Level[j] <= maxLv && Grindable(j)) n++;
-            list.Add((h.Areas[i], n));
+            list.Add((h.Areas[i], n, i));
         }
         return list.ToArray();
     });
