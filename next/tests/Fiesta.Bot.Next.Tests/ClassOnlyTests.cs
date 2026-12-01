@@ -31,6 +31,8 @@ public class ClassOnlyTests
         t.Tick();
         Assert.Equal(0, items.ShopBookPrice(157));
         Assert.Equal(d.Item(lac3)!.BuyPrice, items.ShopBookPrice(130));
+        ks.ShopOpened(8651, "Eld", 0, 0); ks.ShopSells(8651, 20000); ks.ShopSells(8651, 29206);   // a recipe, Riding
+        Assert.Equal(0, items.ShopBookPrice(8651));                // no fighting skill: nothing for a leveller (NextA 20:07)
         t.Ctx.World.Self.Seed("Joker", 22, 21, 28);                // a level short of the book
         Assert.Equal(0, items.ShopBookPrice(130));
     }
