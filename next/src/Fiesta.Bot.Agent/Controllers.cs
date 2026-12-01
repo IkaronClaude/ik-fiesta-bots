@@ -927,6 +927,10 @@ public sealed class CombatController
                 else if (_bashWanted)
                 {
                     if (_landedSinceStart) { _refusedStarts = 0; _rearm = true; }
+                    // our own skill ends the swing stream (the game ceases it as the skill starts): no refusal - re-arm.
+                    // Three skills back to back drew three such ceases with nothing landed between them, read as refused
+                    // starts: a re-sync step away and back in most of NextA's fights (EldCem01 00:28:19-00:28:22)
+                    else if (Casting(ctx.Now)) _rearm = true;
                     else if (++_refusedStarts >= 2)
                     {
                         // only when nothing else explains it: a target that moves slides out of reach and the game ends the

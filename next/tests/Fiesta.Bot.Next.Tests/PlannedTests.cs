@@ -501,6 +501,27 @@ public class ActionTests
         Assert.False(t.Ctx.Combat.Bashing);                                         // the second refusal ends it
     }
 
+    /// <summary>A cease fire as our own skill starts is the skill ending the swing stream, not a refused start: skills
+    /// back to back drew one each with nothing landed between, read as refusals - a re-sync step away and back in most of
+    /// NextA's fights (EldCem01 00:28:19-00:28:22).</summary>
+    [Fact]
+    public void Cease_fires_from_our_own_skills_are_no_refused_starts()
+    {
+        using var t = new TestBot();
+        t.Tick();
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5016, y: 5000);
+        t.Tick();
+        t.Ctx.Combat.Bash(2000, 1, t.Ctx);
+        t.Tick();
+        var c = t.Ctx.Combat.Cast(0, 2000, 1, t.Ctx);
+        Assert.True(c.Value > 0 && t.Ctx.Actions.Get(c).State != ActionState.Refused);
+        // two cease fires with nothing landed, both while our skill is under way (two refused starts would re-sync)
+        t.Ev(InboundKind.BashStop, h: 1000); t.Tick();
+        t.Ev(InboundKind.BashStop, h: 1000); t.Tick();
+        Assert.False(t.Ctx.Combat.Resyncing);
+        Assert.True(t.Ctx.Combat.Bashing);
+    }
+
     [Fact]
     public void Swing_starts_refused_in_reach_by_our_position_take_a_resync_step()
     {
