@@ -446,6 +446,9 @@ public static class ErrorCodes
         0x0FCA => "cast refused: out of range",
         0x0FD1 => "cast refused: an attack block on the line to the target",
         0x0282 => "equip refused: the item cannot be equipped (now)",
+        // QUEST_SELECT_START_ACK: the quest is unknown to the game or its state with this NPC does not let us start it now
+        // (an event quest outside its event: L1Mage travelled back to 65481 every 30 min, 00:19 / 00:49)
+        0x0B47 => "quest not offered by the NPC now",
         0x0293 => "equip refused: remove the weapon skin first",
         0x0FC8 => "cast refused: cannot use the skill yet (cooldown)",
         0x0FC1 => "cast refused: right after our map entry",
@@ -500,6 +503,8 @@ public interface IProcedure
     ProcedureStatus Status { get; }
     /// <summary>Failure reason when failed.</summary>
     string? FailReason { get; }
+    /// <summary>The game's code that failed it (0 none): resolves the procedure's action, so the brain reads why.</summary>
+    ushort FailCode { get; }
     /// <summary>When the current step began (ms).</summary>
     long StepSince { get; }
     /// <summary>Advance: look at new events/state, issue intents, update status.</summary>
@@ -523,6 +528,8 @@ public abstract class ProcedureBase : IProcedure
     public ProcedureStatus Status { get; protected set; }
     /// <inheritdoc/>
     public string? FailReason { get; protected set; }
+    /// <inheritdoc/>
+    public ushort FailCode { get; protected set; }
     /// <summary>The procedure ended because another layer took what it needed (its walk was cancelled: a fight, the mount,
     /// a rest), not because the game refused it - a caller counting failures does not count this one.</summary>
     public bool Interrupted { get; protected set; }
@@ -548,6 +555,8 @@ public abstract class ProcedureBase : IProcedure
     protected byte OwnerLayer(AgentContext ctx) => Action.Value > 0 ? ctx.Actions.Get(Action).Layer : (byte)0;
     /// <summary>Fail the procedure with a reason.</summary>
     protected void Fail(string reason) { if (Status == ProcedureStatus.Running) { Status = ProcedureStatus.Failed; FailReason = reason; } }
+    /// <summary>Fail with the game's code (the action resolves with it).</summary>
+    protected void Fail(string reason, int code) { if (Status == ProcedureStatus.Running) { FailCode = (ushort)code; Fail(reason); } }
     /// <summary>At an NPC or gate about to be clicked: get off the mount first (the mount item used again; a mounted
     /// rider's click is ignored) and wait in step "dismount", which returns to "click". True while getting off. Only at
     /// the click: getting off before the walk sent every mounted flee through a gate on foot at a third of the speed it
@@ -753,7 +762,7 @@ public sealed class QuestDialogueProcedure(int npcHandle, int questId, int rewar
         {
             if (Terminal >= 0 || (Pages > 0 && _selectCode < 0)) Done();
             // the NPC listed its quests but would not start ours: the server's answer to the selection says why
-            else if (_selectCode >= 0) Fail($"quest {QuestId} not offered by the NPC: QUEST_SELECT_START_ACK 0x{_selectCode:X4}");
+            else if (_selectCode >= 0) Fail($"quest {QuestId} not offered by the NPC: QUEST_SELECT_START_ACK 0x{_selectCode:X4}", _selectCode);
             else Fail($"no dialogue page in step {Step}");
         }
     }
@@ -1346,7 +1355,7 @@ public sealed class ProcedureRunner
                 if (r.Id != 0 && !r.Pending) p.Cancel(); else continue;
             }
             var ok = p.Status == ProcedureStatus.Succeeded;
-            ctx.Actions.Resolve(p.Action, ok ? ActionState.Acked : p.Status == ProcedureStatus.Cancelled ? ActionState.Cancelled : ActionState.Failed, 0);
+            ctx.Actions.Resolve(p.Action, ok ? ActionState.Acked : p.Status == ProcedureStatus.Cancelled ? ActionState.Cancelled : ActionState.Failed, ok ? (ushort)0 : p.FailCode);
             ctx.Events.Raise(EventKind.ProcedureDone, (long)p.Kind, ok ? 1 : 0);
             if (!ok) ctx.Log.Text(LogCategory.Core, LogLevel.Note, $"procedure {p.Kind} {p.Status}: {p.FailReason}");
             _active.RemoveAt(i);
