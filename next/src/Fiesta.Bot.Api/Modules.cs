@@ -1556,7 +1556,10 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Where to run from what is on us: of 16 directions from where we stand, the point <paramref name="dist"/>
     /// away (then half, then a quarter) that a straight run reaches on walkable ground and that leaves the mobs on us
     /// farthest - its distance to the nearest of them, less what it walks into other mobs' sight; (-1, -1) when no
-    /// direction is walkable. kiteStep (a point at a gap from ONE mob, 135 degrees of directions, the unwalkable straight
+    /// direction is walkable. A run that closes on a mob on us is scored by how close it passes, not by where it ends:
+    /// the end alone counted a run back through the pack as good once its end lay past them, and L1Cleric's mounted flight
+    /// in ValDn01 re-aimed north and south every 1.5 s - (2434,4779), (2401,5752), (2713,4969), (2384,5763) - and died
+    /// among its chasers with nothing landing on them (07:51:04-16). kiteStep (a point at a gap from ONE mob, 135 degrees of directions, the unwalkable straight
     /// line when none fit) fed the flee goals off the walkable ground eleven times running: NextA circled within 40 u by a
     /// wall, mounted, until a SkelKnight caught it (RouTemDn02 19:35:25-36).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
@@ -1581,7 +1584,13 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
                 {
                     var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
                     var md = MoveController.Dist(mx, my, x, y);
-                    if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) != 0) { nearOn = Math.Min(nearOn, md); continue; }
+                    if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) != 0)
+                    {
+                        // a run toward it passes closer than we stand now: that pass is what it is worth
+                        var pass = PassDistance(px, py, x, y, mx, my);
+                        nearOn = Math.Min(nearOn, pass < MoveController.Dist(mx, my, px, py) ? pass : md);
+                        continue;
+                    }
                     if (MobSight.AvoidCircle(Ctx, s[i]) is not { } c) continue;
                     nearAny = Math.Min(nearAny, md);
                     if (MoveController.Dist(c.X, c.Y, x, y) < c.R) sight += c.R * c.Weight;
@@ -1595,6 +1604,13 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>Directions fleeStep tries (bot behaviour).</summary>
     public const int FleeDirections = 16;
+    // the closest a straight run from (ax,ay) to (bx,by) comes to (mx,my)
+    public static double PassDistance(double ax, double ay, double bx, double by, double mx, double my)
+    {
+        double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        var t = l2 <= 0 ? 0 : Math.Clamp(((mx - ax) * dx + (my - ay) * dy) / l2, 0, 1);
+        return MoveController.Dist(ax + t * dx, ay + t * dy, mx, my);
+    }
     /// <summary>Map short name of a map id.</summary>
     [LuaFn(Alloc = Alloc.LuaString)] public string MapOf(int mapId) => Ctx.Data.Map(mapId)?.MapName ?? "";
     /// <summary>Distance between two points.</summary>
