@@ -353,6 +353,30 @@ public static class Burst
     /// at which their damage, at their measured mean hits and attack intervals, plus <see cref="ConfidenceSd"/> standard
     /// deviations of that sum reaches our HP - a t + b sqrt(t) = hp with a the mean damage per second and b the spread of
     /// one second's damage. Attackers with no measured hit are counted as unknown (and as the strongest measured one).</summary>
+    /// <summary>When the mob's current walk brings its sight (centre cx,cy, radius r, carried along with it) over the spot
+    /// (tx,ty): the first second of it, within the leg and the horizon, else -1. Only a walk we see counts - a standing mob,
+    /// or one walking elsewhere, is not assumed to head for us: counting every mob in walking range of a long fight as if
+    /// it came straight in made a lv-39 Robo (17k HP, a horizon of minutes) read six Procks, an EarthSpider and the
+    /// BoneImps as joiners (NextA, EldCem02 18:48), and those walkers were in 9 of NextA's 9 BACK OFFs and 21 of
+    /// L1Archer's 24 (18:43-19:08).</summary>
+    internal static double WalksIntoSight(AgentContext ctx, int slot, double cx, double cy, double r, double tx, double ty, double horizon)
+    {
+        var e = ctx.World.Entities;
+        var (vx, vy) = e.Velocity(slot, ctx.Now);
+        var vv = vx * vx + vy * vy;
+        if (vv <= 0) return -1;
+        var (mx, my) = e.Pos(slot, ctx.Now); var (ex, ey) = e.LegEnd(slot);
+        var legS = MoveController.Dist(mx, my, ex, ey) / Math.Sqrt(vv);
+        // |(c - t) + v s| < r: the first s of it
+        double dx = cx - tx, dy = cy - ty;
+        double b = dx * vx + dy * vy, c = dx * dx + dy * dy - r * r;
+        var disc = b * b - vv * c;
+        if (disc < 0) return -1;
+        var s = (-b - Math.Sqrt(disc)) / vv;
+        if (s < 0) return -1;   // (already inside is handled by the caller; behind us: it walks away)
+        return s <= Math.Min(legS, horizon) ? s : -1;
+    }
+
     /// <param name="attackers">when set, each attacker counted: its name, why (on us / joins: its sight covers the fight)
     /// and its dps (? not measured yet) - a log line's text only.</param>
     public static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot, System.Text.StringBuilder? attackers = null)
@@ -436,8 +460,8 @@ public static class Burst
                 var (tx, ty) = double.IsNaN(fightX) || sameKind ? w.Entities.Pos(targetSlot, ctx.Now) : (fightX, fightY);
                 var jd = MoveController.Dist(cx, cy, tx, ty);
                 onUs = joins = jd < r;
-                if (!onUs && horizon > 0 && ctx.Data.Mob(w.Entities.MobId(sl)) is { WalkSpeed: > 0 } wm && jd - r <= wm.WalkSpeed * horizon)
-                { onUs = joins = true; walkDelay = (jd - r) / wm.WalkSpeed; }
+                if (!onUs && horizon > 0 && WalksIntoSight(ctx, sl, cx, cy, r, tx, ty, horizon) is var at and >= 0)
+                { onUs = joins = true; walkDelay = Math.Max(1e-3, at); }
             }
             if (!onUs) continue;
             var hit = ctx.Hits.Of(ctx, w.Entities.MobId(sl));

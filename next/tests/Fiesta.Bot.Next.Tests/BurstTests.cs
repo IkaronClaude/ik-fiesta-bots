@@ -219,13 +219,14 @@ public class BurstTests
         Assert.True(many > none * 1.2, $"stones heal through the fight: ttd {none} -> {many}");
     }
 
-    /// <summary>A mob whose sight does not cover the fight spot now but that walks into it within the fight's own length (our
-    /// seconds per HP times the target's HP) joins when its walk gets it there; one too far to arrive does not (NextA's
-    /// GoblinCaptain pull, two WereBears and two GoblinMages walked in, EldGbl01 18:19:39).</summary>
+    /// <summary>A mob whose sight does not cover the fight spot now joins when its current walk carries its sight over the
+    /// spot within the leg and the fight's own length (our seconds per HP times the target's HP); standing, walking away, or
+    /// arriving after the fight, it does not (NextA's GoblinCaptain pull, two WereBears and two GoblinMages walked in,
+    /// EldGbl01 18:19:39; a standing Prock 'walking in' to Robo's minutes-long fight, EldCem02 18:48).</summary>
     [Fact]
-    public void A_mob_that_walks_into_sight_within_the_fight_joins()
+    public void A_mob_whose_walk_brings_it_into_sight_within_the_fight_joins()
     {
-        string Attackers(double beyond)
+        string Attackers(double beyond, double legTo)
         {
             using var t = new TestBot();
             t.Tick(2);
@@ -234,16 +235,20 @@ public class BurstTests
             var r = (1 + MobSight.SightAhead) * MobSight.Detect(t.Ctx, 1);   // its sight round it (facing unknown)
             t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5050, y: 5000);
             t.Ev(InboundKind.EntityHp, h: 2000, a: 500, b: 500);
-            t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, x: (uint)(5050 + r + beyond), y: 5000);
+            var mx = 5050 + r + beyond;
+            t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, x: (uint)mx, y: 5000);
+            if (!double.IsNaN(legTo))
+                t.Ev(InboundKind.EntityMoved, h: 2001, h2: 0, a: (long)mx, b: 5000, x: (uint)(mx + legTo), y: 5000, c: 30);
             t.Tick();
             var sb = new System.Text.StringBuilder();
             Burst.Decide(t.Ctx, 2000, swings: false, attackers: sb);
             return sb.ToString();
         }
-        var near = Attackers(150);    // 150 u past its sight: a 5 s walk at 30 u/s, inside the ~10 s fight
-        var far = Attackers(900);     // 30 s of walk: the fight is over by then
-        Assert.Contains("walks in", near);
-        Assert.DoesNotContain("walks in", far);
+        Assert.Contains("walks in", Attackers(150, -400));           // walking at us: in sight after ~5 s of a ~10 s fight
+        Assert.DoesNotContain("walks in", Attackers(150, double.NaN)); // standing: not assumed to come
+        Assert.DoesNotContain("walks in", Attackers(150, +400));       // walking off
+        Assert.DoesNotContain("walks in", Attackers(150, -100));       // its walk ends before its sight reaches the spot
+        Assert.DoesNotContain("walks in", Attackers(900, -1200));      // 30 s of walk: the fight is over by then
     }
 
     /// <summary>Joiners are judged at the spot we fight from: a caster at its skill range is not seen by a mob standing
