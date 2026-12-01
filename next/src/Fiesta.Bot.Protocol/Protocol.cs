@@ -95,6 +95,12 @@ public enum InboundKind : ushort
     PickAck,
     /// <summary>Learned skill A, B = cooldown left ms.</summary>
     SkillLearned,
+    /// <summary>A skill's empower allocation (A skill, B the SKILL_EMPOWER bitfield: damage, SP, keep, cool, 4 bits each).</summary>
+    SkillEmpower,
+    /// <summary>Free empower points (A).</summary>
+    EmpowerPoints,
+    /// <summary>EMPOWALLOC_ACK (A skill, B err).</summary>
+    EmpowerAck,
     /// <summary>Quest A in the log with status B, objective counts packed in C (5 bytes).</summary>
     QuestProgress,
     /// <summary>Quest A done (completed list).</summary>
@@ -502,7 +508,7 @@ public sealed class SelfDecoder : IPacketDecoder
 {
     /// <inheritdoc/>
     public IReadOnlyList<ushort> Opcodes { get; } =
-        [0x240E, 0x240F, 0x1035, 0x1038, 0x240C, 0x240B, 0x1033, 0x203E, 0x2427, 0x2428, 0x2429, 0x242A, 0x1C19, 0x1802, 0x1804, 0x103D, 0x105B, 0x105F, 0x1061, 0x2411, 0xCC02, 0xCC06, 0xCC0A, 0xCC0D, 0x1C18, 0x4804, 0x4805, 0x1059, 0x106F];
+        [0x240E, 0x240F, 0x1035, 0x1038, 0x240C, 0x240B, 0x1033, 0x203E, 0x2427, 0x2428, 0x2429, 0x242A, 0x1C19, 0x1802, 0x1804, 0x103D, 0x105B, 0x105F, 0x1061, 0x2411, 0xCC02, 0xCC06, 0xCC0A, 0xCC0D, 0x1C18, 0x4804, 0x4805, 0x4810, 0x4814, 0x1059, 0x106F];
 
     /// <inheritdoc/>
     public void Decode(ushort op, ReadOnlySpan<byte> p, long at, WireProfile wire, IEventSink sink)
@@ -615,14 +621,27 @@ public sealed class SelfDecoder : IPacketDecoder
             case 0x103D:   // CLIENT_SKILL {restempow, partmark, maxnum u16, chrregnum u32, number u16, n x 12 {skill, cooltime u32, empow, mastery}}
             {
                 if (p.Length < 10) return;
+                var ep = InboundEvent.Of(InboundKind.EmpowerPoints, op, at); ep.A = p[0]; sink.TryWrite(ep);
                 for (int i = 0, n = Rd.U16(p, 8); i < n && 10 + (i + 1) * 12 <= p.Length; i++)
                 {
                     var s = InboundEvent.Of(InboundKind.SkillLearned, op, at);
                     s.A = Rd.U16(p, 10 + i * 12); s.B = Rd.U32(p, 12 + i * 12);
                     sink.TryWrite(s);
+                    // the record's empow (PROTO_SKILLREADBLOCKCLIENT @6): the skill's empower allocation
+                    var em = InboundEvent.Of(InboundKind.SkillEmpower, op, at);
+                    em.A = s.A; em.B = Rd.U16(p, 16 + i * 12);
+                    sink.TryWrite(em);
                 }
                 return;
             }
+            case 0x4810:   // SKILL_EMPOWPOINT_CMD {restempow u8}: free empower points
+                if (p.Length < 1) return;
+                e.Kind = InboundKind.EmpowerPoints; e.A = p[0];
+                break;
+            case 0x4814:   // SKILL_EMPOWALLOC_ACK {skill u16, err u16}
+                if (p.Length < 4) return;
+                e.Kind = InboundKind.EmpowerAck; e.A = Rd.U16(p, 0); e.B = Rd.U16(p, 2);
+                break;
             case 0x105B: if (p.Length < 1) return; e.Kind = InboundKind.StatPoints; e.A = p[0]; break;
             case 0x1059:   // CHAR_PROMOTE_ACK {new class u8} (captured at the end of the job change instance: {02})
                 if (p.Length < 1) return;
@@ -1103,7 +1122,7 @@ public static class IntentEncoder
         OpChangeMode = 0x2008, OpCastObj = 0x2440, OpCastFld = 0x2441, OpBashStart = 0x242B, OpBashStop = 0x2432,
         OpItemUse = 0x3015, OpBuy = 0x3003, OpSell = 0x3006, OpNpcClick = 0x200A, OpChat = 0x2001, OpPick = 0x3009,
         OpServerMenuAck = 0x3C02, OpNpcMenuAck = 0x201D, OpEndOfTrade = 0x200B, OpTownPortal = 0x181A, OpQuestScriptAck = 0x4402,
-        OpQuestSelectStart = 0x440F, OpRevive = 0x104E, OpHeartbeatAck = 0x0805, OpStoneHp = 0x5007, OpStoneSp = 0x5009, OpStoneBuyHp = 0x5001, OpStoneBuySp = 0x5002, OpStatPoint = 0x105C, OpEquip = 0x300F, OpPartyAllow = 0x3804, OpFriendConfirm = 0x5404, OpQuestGiveUp = 0x4407, OpQuestRewardSelect = 0x4411, OpReloc = 0x300B, OpSplit = 0x300D, OpAreaEntryAck = 0x6C06, OpProduceCast = 0x2035, OpProductField = 0x4822, OpPitchTent = 0x2027, OpFoldTent = 0x202A, OpBagSort = 0x304A, OpUpgrade = 0x3017,
+        OpQuestSelectStart = 0x440F, OpRevive = 0x104E, OpHeartbeatAck = 0x0805, OpStoneHp = 0x5007, OpStoneSp = 0x5009, OpStoneBuyHp = 0x5001, OpStoneBuySp = 0x5002, OpStatPoint = 0x105C, OpEmpowAlloc = 0x4811, OpEquip = 0x300F, OpPartyAllow = 0x3804, OpFriendConfirm = 0x5404, OpQuestGiveUp = 0x4407, OpQuestRewardSelect = 0x4411, OpReloc = 0x300B, OpSplit = 0x300D, OpAreaEntryAck = 0x6C06, OpProduceCast = 0x2035, OpProductField = 0x4822, OpPitchTent = 0x2027, OpFoldTent = 0x202A, OpBagSort = 0x304A, OpUpgrade = 0x3017,
         OpLoginComplete = 0x1803;
 
     private static Intent Make(ushort op, int action, ReadOnlySpan<byte> payload)

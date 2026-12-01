@@ -900,6 +900,11 @@ public sealed partial class SkillsModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public double DamageEstimate(int id, int h) => D.Skill(id) is { } s ? (s.MinWc + s.MaxWc + s.MinMa + s.MaxMa) / 2.0 : 0;
     /// <summary>Empower levels (not decoded yet: zeros).</summary>
     [LuaFn] public (int Dmg, int Sp, int Dur, int Cd) Empower(int id) => B.Empower(id);
+    /// <summary>The empower points each category of the skill takes at most (client ActiveSkill: damage, SP, keep time,
+    /// cool time; 0 = not empowerable there).</summary>
+    [LuaFn] public (int Dmg, int Sp, int Dur, int Cd) EmpowerMax(int id) => D.Skill(id) is { } s ? s.EmpowerMax : (0, 0, 0, 0);
+    /// <summary>Free empower points, -1 not seen yet.</summary>
+    [LuaFn] public int FreeEmpower() => B.FreeEmpower;
 }
 
 /// <summary>Lua module `act`: actions return an action id at once (-1 = rejected; act.lastRejection() says why).</summary>
@@ -985,6 +990,20 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
     {
         Span<byte> b = stackalloc byte[1]; b[0] = (byte)slot;
         return One(ActionKind.Equip, slot, Ctx.World.Bag.At(slot).ItemId, IntentEncoder.Raw(IntentEncoder.OpEquip, b, -1));
+    }
+    /// <summary>Spend empower points on a skill (EMPOWALLOC_REQ): this many more in damage, SP, keep time, cool time;
+    /// resolves on its ack, and the allocation the bot keeps grows when it is done.</summary>
+    [LuaFn]
+    public int Empower(int skill, int dmg, int sp, int keep, int cool)
+    {
+        // EMPOWALLOC_REQ {skill u16, plus SKILL_EMPOWER, minus SKILL_EMPOWER}; plus = damage | sp << 4 | keep << 8 | cool << 12
+        var plus = (dmg & 0xF) | (sp & 0xF) << 4 | (keep & 0xF) << 8 | (cool & 0xF) << 12;
+        Span<byte> b = stackalloc byte[6];
+        b[0] = (byte)skill; b[1] = (byte)(skill >> 8); b[2] = (byte)plus; b[3] = (byte)(plus >> 8); b[4] = 0; b[5] = 0;
+        Ctx.Log.Log(Fiesta.Bot.Services.Logging.LogCategory.Combat, Fiesta.Bot.Services.Logging.LogLevel.Note,
+            $"empower: skill {skill} +damage {dmg} +sp {sp} +keep {keep} +cool {cool} (EMPOWALLOC_REQ plus 0x{plus:X4})");
+        Ctx.World.Skills.PendingEmpower[skill] = plus;
+        return One(ActionKind.Empower, skill, plus, IntentEncoder.Raw(IntentEncoder.OpEmpowAlloc, b, -1));
     }
     /// <summary>Spend one stat point (0 Str, 1 End, 2 Dex, 3 Int, 4 Spr); resolves on the server's ack.</summary>
     [LuaFn]
