@@ -132,10 +132,11 @@ public static class ActionCatalog
         S(ActionKind.Equip, Resource.Inventory, new FnMatcher((a, e, w) =>
             e.Kind == InboundKind.ItemCell && e.Opcode == 0x3002 && e.A == 8 && e.C == a.Arg1 ? (ActionState.Acked, (ushort)0)
             : e.Kind == InboundKind.EquipAck && e.A != 0x0281 ? (ActionState.Refused, (ushort)e.A) : null), 3000);
-        // EMPOWALLOC: answered by its ack for that skill (err 0 taken as done - to be confirmed on the first live one; the
-        // raw answer is logged); the allocation is added on the bot's side when done
+        // EMPOWALLOC: answered by its ack for that skill; GameRules.EmpowAllocOk is done (seen live: NextA's 8 asks were all
+        // answered 0x0881 and the skill list sent next showed the 8 points placed, 21 -> 13 free, 14:48-14:49); the
+        // allocation is added on the bot's side when done
         S(ActionKind.Empower, Resource.None, new FnMatcher((a, e, w) =>
-            e.Kind == InboundKind.EmpowerAck && e.A == a.Arg0 ? (e.B == 0 ? (ActionState.Acked, (ushort)0) : (ActionState.Refused, (ushort)e.B)) : null), 3000);
+            e.Kind == InboundKind.EmpowerAck && e.A == a.Arg0 ? (e.B == GameRules.EmpowAllocOk ? (ActionState.Acked, (ushort)0) : (ActionState.Refused, (ushort)e.B)) : null), 3000);
         S(ActionKind.StatPoint, Resource.None, new FnMatcher((a, e, w) =>
             e.Kind == InboundKind.StatPointSpent && e.A == a.Arg0 ? (ActionState.Acked, (ushort)0)
             : e.Kind == InboundKind.StatPointRefused ? (ActionState.Refused, (ushort)e.A) : null), 3000);

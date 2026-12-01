@@ -1382,8 +1382,8 @@ public sealed class WorldState
                 Bump(WorldComponent.Skills);
                 break;
             case InboundKind.EmpowerAck:
-                // done (err 0): the plus we asked for is ours now
-                if (Skills.PendingEmpower.Remove((int)e.A, out var plus) && e.B == 0)
+                // done (GameRules.EmpowAllocOk): the plus we asked for is ours now
+                if (Skills.PendingEmpower.Remove((int)e.A, out var plus) && e.B == GameRules.EmpowAllocOk)
                 {
                     Skills.AddEmpower((int)e.A, plus & 0xF, (plus >> 4) & 0xF, (plus >> 8) & 0xF, (plus >> 12) & 0xF);
                     Bump(WorldComponent.Skills);
