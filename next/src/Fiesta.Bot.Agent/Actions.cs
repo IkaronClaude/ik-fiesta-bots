@@ -485,6 +485,8 @@ public static class ErrorCodes
         0x0241 => "moved",
         0x0441 => "split",
         0x30A8 => "bag arranged",
+        0x30AA => "bag arrange refused: only the inventory window should be open",
+        0x30AB => "bag arrange refused: a non-movable item is in the bag (the summoned mount's)",
         0x08C3 => "upgrade succeeded (+1)",
         0x08C5 => "upgrade failed, nothing lost",
         0x08C6 => "upgrade failed, the item lost a level",
