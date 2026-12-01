@@ -870,6 +870,18 @@ public sealed class CombatController
             case InboundKind.SkillCastStart:
                 CastsStarted++;
                 _cooldownProbe.Remove((int)e.A);
+                // each cast the game started, with where we and the target stood: only refusals were logged, so a fight's
+                // casts could not be read back (did L1Sentinel's Advent - client data: special index 25, the caster moved
+                // 300 u - start before its 299 u and 385 u desyncs? EldPri01 04:09, Linkfield02 04:47)
+                if (ctx.Log.IsEnabled(LogCategory.Combat, LogLevel.Info))
+                {
+                    var csk = ctx.Data.Skill((int)e.A);
+                    var cts = ctx.World.Entities.SlotOf((int)e.Handle2);
+                    var (cpx, cpy) = ctx.World.Self.Pos;
+                    var where = "";
+                    if (cts >= 0) { var (tgx, tgy) = ctx.World.Entities.Pos(cts, ctx.Now); where = $", target at ({tgx:0},{tgy:0}) {MoveController.Dist(cpx, cpy, tgx, tgy):0} u"; }
+                    ctx.Log.Log(LogCategory.Combat, LogLevel.Info, $"cast started: {csk?.Name ?? "skill"} ({e.A}) at {e.Handle2} from ({cpx:0},{cpy:0}){where}{(csk is { SpecialIndexA: 25 } ? $" - its data moves us up to {csk.SpecialValueA} u" : "")}");
+                }
                 SpawnGuardSample(ctx, (int)e.Handle2, refused: false);
                 // the game started it: the line from where we stood to the target is clear of attack blocks
                 if (_castFx >= 0 && (int)e.Handle2 == _castTarget) ctx.Nav.Layer(ctx.World.Map.MapName)?.LearnAttackLine(_castFx, _castFy, _castTx, _castTy, refused: false);
