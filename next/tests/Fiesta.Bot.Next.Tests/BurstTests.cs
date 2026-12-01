@@ -45,6 +45,24 @@ public class BurstTests
         return t;
     }
 
+    /// <summary>The Lua burst is decided once per target and form per tick (the brain asks it of the same mobs several
+    /// times a tick; L1Cleric's combat layer overran its budget in a pack and halted, 04:22) - and never served stale:
+    /// the next tick decides again on the world as it is then.</summary>
+    [Fact]
+    public void The_lua_burst_is_decided_once_a_tick_and_fresh_the_next()
+    {
+        using var t = Fight(mobHp: 90, attackers: [2000]);
+        var combat = new CombatModule(t.Ctx);
+        var a = combat.Burst(2000);
+        Assert.Equal(a, combat.Burst(2000));                  // the same tick: the same answer
+        Assert.True(a.Commit, $"ttk {a.Ttk} ttd {a.Ttd}");
+        t.Ev(InboundKind.SelfHp, a: 15);                      // the world changes ...
+        t.Tick();                                             // ... and the next tick sees it
+        var b = combat.Burst(2000);
+        Assert.True(b.Ttd < a.Ttd, $"before {a.Ttd} after {b.Ttd}");
+        Assert.False(b.Commit);
+    }
+
     [Fact]
     public void A_two_hit_mob_with_both_skills_ready_commits_in_a_fraction_of_a_second()
     {

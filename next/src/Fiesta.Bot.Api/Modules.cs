@@ -607,7 +607,23 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>The burst decision for target h (Burst.Decide): commit?, time to kill and to die (s, inf = never), the
     /// first skill of the plan (-1 none: swings only / nothing). <paramref name="swings"/>: this character auto-attacks.</summary>
     [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) Burst(int h, bool swings = false)
-    { var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
+    { var p = Decided(h, swings, false, true); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
+
+    // the burst decision once per (target, form) per tick: the world does not change within a tick, and the brain asks it
+    // of the same mobs several times a tick (the aggro pick, the pull pick, the clear-win check). Each costs 0.2-0.34 ms
+    // among ten mobs; asked per candidate and again per check, L1Cleric's combat layer overran its 2 ms budget three
+    // times in 14 s in a ValDn01 pack, halted, and the bot died with no combat logic running (04:22:51-54)
+    private long _burstTick = long.MinValue;
+    private readonly Dictionary<long, Fiesta.Bot.Api.Burst.Plan> _burstMemo = new();
+    internal Fiesta.Bot.Api.Burst.Plan Decided(int h, bool swings, bool atContact, bool joiners)
+    {
+        if (_burstTick != Ctx.Now) { _burstTick = Ctx.Now; _burstMemo.Clear(); }
+        var key = ((long)h << 3) | (swings ? 1L : 0) | (atContact ? 2L : 0) | (joiners ? 4L : 0);
+        if (_burstMemo.TryGetValue(key, out var p)) return p;
+        p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, atContact: atContact, joiners: joiners);
+        _burstMemo[key] = p;
+        return p;
+    }
     /// <summary>The burst decision as if we stood within reach of h already (no walk in): the fight itself. An infinite
     /// ttk from <see cref="Burst"/> says only that we die first, the walk included; this asks whether the fight is ever
     /// ours. A melee bot never walks up to a mob it refuses, so a 'beyond us' judged within its swing reach was never
@@ -615,12 +631,12 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     /// <para><paramref name="joiners"/> false: the type alone, one on one - what 'beyond us' asks. With the joiners a dense
     /// camp read every type of it 'beyond us' (L1Archer marked 8 types of RouCos03 at level 21 and pulled nothing).</para>
     [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) BurstAtContact(int h, bool swings = false, bool joiners = true)
-    { var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, atContact: true, joiners: joiners); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
+    { var p = Decided(h, swings, true, joiners); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
     /// <summary>The burst decision on the fight already on us: what has us (targets us, hits us) and the target, no joiner
     /// predicted. The flee's question - is the fight we are in lost - not the pull's: a predicted joiner made L1Archer flee
     /// at 100 % HP from a LittleLizardMan at 24 % that was on it (RouCos03 22:36:40).</summary>
     [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) BurstOnUs(int h, bool swings = false)
-    { var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, joiners: false); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
+    { var p = Decided(h, swings, false, false); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
     /// <summary>A desync re-sync is under way (a step out and back that makes the game re-send where it holds us and the
     /// target): the melee's own walk and swing requests wait for it.</summary>
     [LuaFn] public bool Resyncing() => Ctx.Combat.Resyncing;
