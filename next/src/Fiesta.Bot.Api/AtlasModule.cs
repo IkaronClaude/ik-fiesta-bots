@@ -22,10 +22,8 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     private string MapName(int id) => Ctx.Data.Map(id)?.MapName ?? "";
 
     // Sightings only count where we can walk to: the walkable ground connected to the map's arrival (its regen point), or
-    // to where we stand (here). The Tower of Iyzel stands on RouVal01 - its floors' T_HungryWolves are seen from outside
-    // but no path leads in (the tower is entered otherwise) - and its 200 sightings made a hunt area that four bots walked
-    // to and stood in, hunting nothing (L1Archer, L1Cleric, L1Joker, L1Mage: quest 871, 20:37-23:42). Null (keep all):
-    // no walkability for the map or no reference point on it.
+    // to where we stand (here) - a mob seen across a wall or water on ground no path reaches makes no hunt area. Null
+    // (keep all): no walkability for the map or no reference point on it.
     private Func<double, double, bool>? Walkable(int mapId, string map, bool here = false)
     {
         var mesh = Ctx.Nav.Mesh(map);

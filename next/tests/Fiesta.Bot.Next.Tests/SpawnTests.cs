@@ -33,6 +33,27 @@ public class SpawnTests
         Assert.NotEmpty(sv.Spots("M", 7));
     }
 
+    /// <summary>A spot bots have since looked at, for three respawn times with the mob gone, no longer counts as the mob's
+    /// (200 Iyzel Hungry Wolves seen before 20:42 drew bots to an empty RouVal01 spot for three hours); a mob of the type in
+    /// view at a later look brings it back.</summary>
+    [Fact]
+    public void Sightings_where_bots_have_since_looked_and_found_nothing_no_longer_count()
+    {
+        var sv = new SurveyStore(null);
+        sv.Appeared(1000);                                                    // sight radius 1000
+        sv.MobDied("M", 7, 5000, 5000, 1000);                                 // a respawn of 20 s measured for mob 7
+        sv.SawMob("M", 7, 10, 5010, 5000, 21_000, spawned: true);
+        for (var i = 0; i < 10; i++) sv.SawMob("M", 7, 10, 5000 + i * 10, 5000, 21_000 + i);
+        Assert.NotNull(sv.ObservedArea("M", 7));
+        sv.Look("M", 5100, 5100, 51_000, []);                                 // 30 s on, gone: within three respawns
+        Assert.NotNull(sv.ObservedArea("M", 7));
+        sv.Look("M", 5100, 5100, 621_000, []);                                // 10 min on, still gone
+        Assert.Null(sv.ObservedArea("M", 7));
+        Assert.Empty(sv.Spots("M", 7));
+        sv.Look("M", 5100, 5100, 630_000, [(7, 5020, 5000)]);                 // one there again
+        Assert.NotNull(sv.ObservedArea("M", 7));
+    }
+
     [Fact]
     public void Survey_respawn_gaps_come_from_spawns_and_drops_name_their_mob()
     {
