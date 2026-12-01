@@ -686,6 +686,21 @@ public sealed class ClientData : IClientData
 
     /// <summary>May a class use something whose UseClass is this UseClassTypeInfo row (column k = class k)? True when the
     /// table or the row is missing.</summary>
+    /// <summary>Does the class requirement leave some class out (UseClassTypeInfo: a 0 in some class column)? An item every
+    /// class may use is not one that names a class's own master.</summary>
+    public bool ClassRestricted(int useClass)
+    {
+        if (_useClass.Value is not { } u || useClass < 0) return false;
+        var idc = u.Columns.Length > 0 ? 0 : -1;
+        for (var r = 0; r < u.RowCount; r++)
+            if (u.Num(r, idc) == useClass)
+            {
+                for (var c = 1; c < u.Columns.Length; c++) if (u.Num(r, c) == 0) return true;
+                return false;
+            }
+        return false;
+    }
+
     public bool ClassAllowed(int useClass, int classId)
     {
         if (_useClass.Value is not { } u || useClass < 0) return true;
