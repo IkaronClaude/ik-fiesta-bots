@@ -40,6 +40,10 @@ public sealed class SurveyStore
         public Dictionary<string, long> Looked { get; set; } = new();
         /// <summary>When a mob type was last in a look cell ("cx,cy:mob"), in view or appearing (unix ms).</summary>
         public Dictionary<string, long> Present { get; set; } = new();
+        // the same two keyed by numbers (built from the saved ones on first use, written alongside): the stale check runs
+        // per sighting inside atlas.mobSpot, and string keys there took it to 15-38 ms a call (brains suspended, 00:17-00:21)
+        internal Dictionary<long, long>? LookedN;
+        internal Dictionary<(long, int), long>? PresentN;
     }
 
     /// <summary>The grid looks and presence are kept on (world units; bot behaviour: a few cells inside one sight radius).</summary>
@@ -49,6 +53,37 @@ public sealed class SurveyStore
     /// before 20:42 drew four bots there again and again for three hours that found none (L1Mage four times 23:55-00:01).</summary>
     public const int StaleRespawns = 3;
     private static string LookKey(double x, double y) => $"{(int)Math.Floor(x / LookCell)},{(int)Math.Floor(y / LookCell)}";
+    private static long LookCellOf(double x, double y) => ((long)(int)Math.Floor(x / LookCell) << 32) | (uint)(int)Math.Floor(y / LookCell);
+    // the numeric mirrors of a map's looks and presence (caller holds _lock)
+    private static void Mirror(MapSurvey s)
+    {
+        if (s.LookedN is not null) return;
+        s.LookedN = new(); s.PresentN = new();
+        foreach (var (k, v) in s.Looked)
+            if (ParseCell(k, out var c)) s.LookedN[c] = v;
+        foreach (var (k, v) in s.Present)
+        {
+            var i = k.IndexOf(':');
+            if (i > 0 && ParseCell(k[..i], out var c) && int.TryParse(k[(i + 1)..], out var m)) s.PresentN[(c, m)] = v;
+        }
+    }
+    private static bool ParseCell(string k, out long cell)
+    {
+        cell = 0; var i = k.IndexOf(',');
+        if (i <= 0 || !int.TryParse(k[..i], out var cx) || !int.TryParse(k[(i + 1)..], out var cy)) return false;
+        cell = ((long)cx << 32) | (uint)cy; return true;
+    }
+    // a mob's respawn time for the stale check, kept a minute (the median over every map's gaps is a sort of them all)
+    private readonly ConcurrentDictionary<(string, int), (long At, long Ms)> _respawnCache = new();
+    private const long RespawnCacheMs = 60_000;
+    private long CachedRespawnMs(string map, int mobId)
+    {
+        var now = Environment.TickCount64;
+        if (_respawnCache.TryGetValue((map, mobId), out var c) && now - c.At < RespawnCacheMs) return c.Ms;
+        var ms = RespawnMs(map, mobId);
+        _respawnCache[(map, mobId)] = (now, ms);
+        return ms;
+    }
 
     /// <summary>Sightings kept per mob id per map (bot behaviour: enough for a spawn area and its spread).</summary>
     public const int SightsPerMob = 200;
@@ -121,13 +156,16 @@ public sealed class SurveyStore
         {
             int x0 = (int)Math.Floor((x - r) / LookCell), x1 = (int)Math.Floor((x + r) / LookCell);
             int y0 = (int)Math.Floor((y - r) / LookCell), y1 = (int)Math.Floor((y + r) / LookCell);
+            Mirror(s);
             for (var cx = x0; cx <= x1; cx++)
                 for (var cy = y0; cy <= y1; cy++)
                 {
                     double mx = (cx + 0.5) * LookCell, my = (cy + 0.5) * LookCell;
-                    if (Math.Sqrt((mx - x) * (mx - x) + (my - y) * (my - y)) + half <= r) s.Looked[$"{cx},{cy}"] = unixMs;
+                    if (Math.Sqrt((mx - x) * (mx - x) + (my - y) * (my - y)) + half > r) continue;
+                    s.Looked[$"{cx},{cy}"] = unixMs;
+                    s.LookedN![((long)cx << 32) | (uint)cy] = unixMs;
                 }
-            foreach (var (m, px, py) in present) s.Present[LookKey(px, py) + ":" + m] = unixMs;
+            foreach (var (m, px, py) in present) SetPresent(s, m, px, py, unixMs);
         }
     }
 
@@ -136,10 +174,18 @@ public sealed class SurveyStore
     private static bool Stale(MapSurvey s, Sight p, long respawnMs)
     {
         if (respawnMs <= 0) return false;
-        var c = LookKey(p.X, p.Y);
-        if (!s.Looked.TryGetValue(c, out var looked)) return false;
-        var there = s.Present.TryGetValue(c + ":" + p.Id, out var pr) ? Math.Max(pr, p.UnixMs) : p.UnixMs;
+        Mirror(s);
+        var c = LookCellOf(p.X, p.Y);
+        if (!s.LookedN!.TryGetValue(c, out var looked)) return false;
+        var there = s.PresentN!.TryGetValue((c, p.Id), out var pr) ? Math.Max(pr, p.UnixMs) : p.UnixMs;
         return looked - there > StaleRespawns * respawnMs;
+    }
+    private static void SetPresent(MapSurvey s, int mobId, double x, double y, long unixMs)
+    {
+        Mirror(s);
+        var c = LookCellOf(x, y);
+        s.Present[LookKey(x, y) + ":" + mobId] = unixMs;   // (written off the tick: a look every 5 s, a sighting)
+        s.PresentN![(c, mobId)] = unixMs;
     }
 
     /// <summary>A mob seen; <paramref name="spawned"/>: it appeared through its spawn (not coming into view).</summary>
@@ -148,7 +194,7 @@ public sealed class SurveyStore
         var s = Of(map);
         lock (_lock)
         {
-            s.Present[LookKey(x, y) + ":" + mobId] = unixMs;
+            SetPresent(s, mobId, x, y, unixMs);
             if (!s.Mobs.TryGetValue(mobId, out var l)) s.Mobs[mobId] = l = new();
             l.Add(new Sight(mobId, level, x, y, unixMs));
             if (l.Count > SightsPerMob) l.RemoveAt(0);
@@ -229,7 +275,7 @@ public sealed class SurveyStore
             if (s.Mobs.TryGetValue(mobId, out var x) && x.Count > 0) seen = x.ToList();
         }
         // only sightings on ground we can walk to, and not where bots have since looked and found the mob gone
-        var respawn = RespawnMs(map, mobId);
+        var respawn = CachedRespawnMs(map, mobId);
         bool Keep(Sight p) => (keep is null || keep(p.X, p.Y)) && !Stale(s, p, respawn);
         lock (_lock)
         {
@@ -264,7 +310,7 @@ public sealed class SurveyStore
             if (s.Spawns.TryGetValue(mobId, out var a)) all.AddRange(a);
             if (s.Mobs.TryGetValue(mobId, out var x)) all.AddRange(x);
         }
-        var respawn = RespawnMs(map, mobId);
+        var respawn = CachedRespawnMs(map, mobId);
         lock (_lock) all = all.Where(p => (keep is null || keep(p.X, p.Y)) && !Stale(s, p, respawn)).ToList();
         return all.GroupBy(p => (Cell(p.X), Cell(p.Y)))
             .Select(g => (g.Average(p => p.X), g.Average(p => p.Y), g.Count()))
