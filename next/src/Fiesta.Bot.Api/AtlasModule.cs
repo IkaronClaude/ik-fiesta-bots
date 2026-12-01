@@ -85,10 +85,26 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             return s;
         }
         SpawnArea? best = null; var bc = double.PositiveInfinity;
-        foreach (var a in Ctx.Atlas.SpawnAreas(mobId)) { var c = CostTo(a.MapId, a.X, a.Y); if (c < bc) { bc = c; best = a; } }
+        foreach (var a in Ctx.Atlas.SpawnAreas(mobId))
+        {
+            if (EmptyArea(a, mobId)) continue;
+            var c = CostTo(a.MapId, a.X, a.Y); if (c < bc) { bc = c; best = a; }
+        }
         return best is { } b ? (MapName(b.MapId), b.X, b.Y, Math.Max(100, Math.Min(b.HalfW, b.HalfH))) : ("", -1, -1, -1);
     }
     private readonly HashSet<(int, string)> _saidConflict = new();
+
+    // a client spawn area bots watched long enough without the mob (SurveyStore.WatchedEmpty): skipped, said once
+    private bool EmptyArea(SpawnArea a, int mobId)
+    {
+        if ((Ctx.Knowledge as KnowledgeStore)?.Survey is not { } sv) return false;
+        var map = MapName(a.MapId);
+        if (string.IsNullOrEmpty(map) || !sv.WatchedEmpty(map, mobId, a.X, a.Y, Math.Max(a.HalfW, a.HalfH))) return false;
+        if (_saidEmpty.Add((mobId, map, (int)a.X, (int)a.Y)))
+            Ctx.Log.Log(Fiesta.Bot.Services.Logging.LogCategory.Nav, Fiesta.Bot.Services.Logging.LogLevel.Note, $"survey: mob {mobId}'s spawn area on {map} at ({a.X:0},{a.Y:0}) was watched empty for {SurveyStore.StaleRespawns} respawn times: not picked until it is seen there again");
+        return true;
+    }
+    private readonly HashSet<(int, string, int, int)> _saidEmpty = new();
 
     /// <summary>The k-th spot (0-based, the most seen first) where a mob has been seen on the map we are on: centre and how
     /// many sightings; (-1, -1, 0) past the last. The hunt walks them nearest-first when its mob is not in view.</summary>
@@ -150,6 +166,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         foreach (var (a, n) in Candidates(minLv, maxLv))
         {
             if (Ctx.Refused(a.MapId)) continue;
+            if (EmptyArea(a, a.MobId)) continue;
             var route = a.MapId == W.Map.MapId ? 0 : Ctx.Atlas.MapDistance(W.Map.MapId, a.MapId);
             if (route < 0) continue;
             var walk = a.MapId == W.Map.MapId ? MoveController.Dist(W.Self.Pos.X, W.Self.Pos.Y, a.X, a.Y) : route;
