@@ -66,6 +66,33 @@ public class AbstateTests
         Assert.False(t.Ctx.World.Self.HasAbstate(291, t.Clock.NowMs));   // never put on us
     }
 
+    /// <summary>The game takes our abstates off ~0.85 s after their stated end (NextA: 813-889 ms on every reset): the
+    /// lateness is learned from the resets and an abstate counts as on until then - read as over at the stated end, a stun
+    /// let 21 refused casts through in 10 s (03:40).</summary>
+    [Fact]
+    public void Our_abstates_count_as_on_for_the_lateness_learned_from_their_resets()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var self = t.Ctx.World.Self;
+        t.Ev(InboundKind.SelfAbstate, h: -1, a: 157, b: 1, c: 5000); t.Tick();
+        Assert.Equal(0, self.AbstateLateMs);                 // nothing learned yet: the stated end
+        t.Clock.NowMs += 5850; t.Tick();
+        t.Ev(InboundKind.SelfAbstate, h: -1, a: 157, b: 0); t.Tick();
+        Assert.False(self.HasAbstate(157, t.Clock.NowMs));
+        Assert.InRange(self.AbstateLateMs, 850, 1000);      // reset 850 ms past the stated end (+ the ticks)
+        // the next stun: past its stated end, before the learned lateness ran out, it is still on
+        t.Ev(InboundKind.SelfAbstate, h: -1, a: 157, b: 1, c: 5000); t.Tick();
+        t.Clock.NowMs += 5400; t.Tick();
+        Assert.True(self.AbstateLeftMs(157, t.Clock.NowMs) > 0);
+        // a reset before the stated end (a dispel) teaches nothing
+        t.Ev(InboundKind.SelfAbstate, h: -1, a: 166, b: 1, c: 6000); t.Tick();
+        t.Clock.NowMs += 1000; t.Tick();
+        var late = self.AbstateLateMs;
+        t.Ev(InboundKind.SelfAbstate, h: -1, a: 166, b: 0); t.Tick();
+        Assert.Equal(late, self.AbstateLateMs);
+    }
+
     [Fact]
     public void A_corpse_shows_no_states()
     {

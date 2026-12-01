@@ -97,7 +97,15 @@ public sealed class SelfState
     public long ExpGained { get; internal set; }
     private readonly int[] _abId = new int[64];
     private readonly long[] _abUntil = new long[64];
+    private readonly long[] _abStated = new long[64];
     private int _abN;
+    private readonly long[] _late = new long[9], _lateSorted = new long[9];
+    private int _lateN, _lateAt;
+    /// <summary>How long after its stated end the game takes an abstate of ours off: the median of the last resets (0 until
+    /// one). Every one on NextA came 813-889 ms late (stun 157 x5, 166 x3, 728 x3; 02:55-03:50) - read as over at the stated
+    /// end, a stun let 21 casts through in 10 s, each refused (03:40). An abstate counts as on until its reset arrives or
+    /// its stated end plus this.</summary>
+    public long AbstateLateMs { get; private set; }
 
     /// <summary>Hit or hitting within 8 s.</summary>
     public bool InCombat(long now) => (LastHitAt >= 0 && now - LastHitAt < WorldState.CombatWindowMs) || (LastHitOutAt >= 0 && now - LastHitOutAt < WorldState.CombatWindowMs);
@@ -106,16 +114,30 @@ public sealed class SelfState
     /// <summary>SP percent.</summary>
     public double SpPct => MaxSp > 0 ? Sp * 100 / MaxSp : 0;
 
-    internal void SetAbstate(int id, bool on, long until)
+    internal void SetAbstate(int id, bool on, long until, long now)
     {
+        var held = until == long.MaxValue ? until : until + AbstateLateMs;
         for (var i = 0; i < _abN; i++)
             if (_abId[i] == id)
             {
-                if (on) _abUntil[i] = until;
-                else { _abN--; _abId[i] = _abId[_abN]; _abUntil[i] = _abUntil[_abN]; }
+                if (on) { _abUntil[i] = held; _abStated[i] = until; }
+                else
+                {
+                    if (_abStated[i] != long.MaxValue && now >= _abStated[i]) LearnLate(now - _abStated[i]);
+                    _abN--; _abId[i] = _abId[_abN]; _abUntil[i] = _abUntil[_abN]; _abStated[i] = _abStated[_abN];
+                }
                 return;
             }
-        if (on && _abN < _abId.Length) { _abId[_abN] = id; _abUntil[_abN] = until; _abN++; }
+        if (on && _abN < _abId.Length) { _abId[_abN] = id; _abUntil[_abN] = held; _abStated[_abN] = until; _abN++; }
+    }
+
+    private void LearnLate(long ms)
+    {
+        _late[_lateAt] = ms; _lateAt = (_lateAt + 1) % _late.Length;
+        if (_lateN < _late.Length) _lateN++;
+        Array.Copy(_late, _lateSorted, _lateN);
+        Array.Sort(_lateSorted, 0, _lateN);
+        AbstateLateMs = _lateSorted[_lateN / 2];
     }
 
     /// <summary>Seed the identity known from the character list (before zone entry).</summary>
@@ -1105,7 +1127,7 @@ public sealed class WorldState
                 break;
             case InboundKind.SelfAbstate:
                 // ours (no handle on the wire, or our own) or an entity in view (allies and enemies alike)
-                if (e.Handle < 0 || e.Handle == me || me < 0) Self.SetAbstate((int)e.A, e.B == 1, e.C > 0 ? now + e.C : long.MaxValue);
+                if (e.Handle < 0 || e.Handle == me || me < 0) Self.SetAbstate((int)e.A, e.B == 1, e.C > 0 ? now + e.C : long.MaxValue, now);
                 else if (Entities.SlotOf(e.Handle) is var es and >= 0 && !Entities.Dead[es]) { Entities.SetAbstate(es, (int)e.A, e.B == 1, e.C > 0 ? now + e.C : long.MaxValue); Bump(WorldComponent.Entities); }
                 break;
             case InboundKind.Damage:

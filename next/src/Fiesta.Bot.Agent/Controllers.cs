@@ -874,13 +874,18 @@ public sealed class CombatController
                 ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"skill {_castSkill} at {_castTarget}: refused 0x0FD1 - an attack block on the line ({_castFx:0},{_castFy:0}) -> ({_castTx:0},{_castTy:0}), {MoveController.Dist(_castFx, _castFy, _castTx, _castTy):0} u: learned{(layer is null ? " (no layer for the map)" : "")}");
                 break;
             }
-            // 0x0FCD "Skill has not been finished normally." (the client's text): observed only at a mob that spawned in
-            // view under ~2 s before (every one of 121 runs, 2026-11-26): learn the window, CanUse waits it out
+            // 0x0FCD "Skill has not been finished normally." (the client's text): the game's general 'not now'. Drawn at a mob
+            // that spawned in view under ~2 s before (121 runs, 2026-11-26: learn the window, CanUse waits it out) and in the
+            // ~0.85 s a stun outlasts its stated length (NextA 03:40, see Self.AbstateLateMs). Any other one is held like the
+            // other refusals: re-sent every tick it drew 17 refusals in 0.8 s
             case InboundKind.CastFail when e.A == 0x0FCD:
                 CastsRefused++;
                 _castUntil = 0;
                 if (!SpawnGuardSample(ctx, _castTarget, refused: true))
-                    ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"skill {_castSkill} at {_castTarget}: refused 0x0FCD at a target not seen spawning");
+                {
+                    _castUntil = ctx.Now + RefusedCastHoldMs;
+                    ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"skill {_castSkill} at {_castTarget}: refused 0x0FCD at a target not seen spawning - held {RefusedCastHoldMs} ms");
+                }
                 break;
             // 0x0FC4 "Casting another skill now." / 0x0FC6 "Incorrect Skill." (the client's own error texts): every cast
             // waits 600 ms, as the old drivers learned - re-pressing at tick cadence drew runs of refusals (NextM: 138
@@ -929,9 +934,10 @@ public sealed class CombatController
                 ctx.World.Self.Pos = (ctx.World.Self.ServerPos.X, ctx.World.Self.ServerPos.Y);
                 if (_castTarget >= 0) RangeRefused(ctx, _castSkill, _castTarget, _castLayer);
                 break;
+            // a refusal we have no rule for: held like the others, not re-sent every tick
             case InboundKind.CastFail:
                 CastsRefused++;
-                _castUntil = 0;
+                _castUntil = ctx.Now + RefusedCastHoldMs;
                 break;
             case InboundKind.CastAborted:
                 _castUntil = 0;
