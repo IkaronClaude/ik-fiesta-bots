@@ -201,10 +201,42 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     public (string Map, double X, double Y, double R, int MobId) GrindSpot(int minLv, int maxLv)
     {
         // every spawn area of every map with a density count each: answers are kept per (here, band) for 30 s
-        if (_grindKey == (W.Map.MapId, minLv, maxLv, Ctx.RefusedMaps.Count) && Ctx.Now - _grindAt < 30_000) return _grind;
-        _grindKey = (W.Map.MapId, minLv, maxLv, Ctx.RefusedMaps.Count); _grindAt = Ctx.Now;
-        return _grind = GrindSpotScan(minLv, maxLv);
+        Grind(minLv, maxLv);
+        return _grind;
     }
+
+    /// <summary>The band's mob types by their best spot's score (density, danger, what a pull wakes, the walk), best first,
+    /// at most <see cref="GrindTypesMax"/>: the plan prices each by our own record of the type when the best spot's type
+    /// does not pay. One pick per band judged the whole band: L1Cleric's (lv 30) was the ArchMageBook it keeps fleeing
+    /// ('-272 exp a kill net in 100.8 s'), and it dropped two bands to lv-18 MaraSailors at 0.14 exp/s (20:58).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.Iterator)]
+    public LuaIter GrindTypes(int minLv, int maxLv)
+    {
+        Grind(minLv, maxLv);
+        var s = Ctx.Scratch(GrindTypesMax); var n = 0;
+        foreach (var (mob, _) in _grindTypes) if (n < s.Length) s[n++] = mob;
+        return ApiScope.Iter(s[..n]);
+    }
+    /// <summary>A type's best grind spot in the band (as <see cref="GrindTypes"/> ranks them): map, centre, radius, mob id
+    /// ("" when the type has no spot there).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.LuaString)]
+    public (string Map, double X, double Y, double R, int MobId) GrindSpotFor(int minLv, int maxLv, int mobId)
+    {
+        Grind(minLv, maxLv);
+        foreach (var (mob, spot) in _grindTypes) if (mob == mobId) return spot;
+        return ("", -1, -1, -1, -1);
+    }
+    /// <summary>How many of a band's types the plan may price (bot behaviour: each costs a walk and a kill estimate).</summary>
+    public const int GrindTypesMax = 4;
+
+    // the band's scan, kept per (here, band, maps avoided) for 30 s
+    private void Grind(int minLv, int maxLv)
+    {
+        if (_grindKey == (W.Map.MapId, minLv, maxLv, Ctx.RefusedMaps.Count) && Ctx.Now - _grindAt < 30_000) return;
+        _grindKey = (W.Map.MapId, minLv, maxLv, Ctx.RefusedMaps.Count); _grindAt = Ctx.Now;
+        _grind = GrindSpotScan(minLv, maxLv);
+    }
+    private readonly List<(int Mob, (string Map, double X, double Y, double R, int MobId) Spot)> _grindTypes = new();
     private (int, int, int, int) _grindKey = (-1, -1, -1, -1);   // (here, band, maps avoided)
     private long _grindAt = long.MinValue / 2;
     private (string Map, double X, double Y, double R, int MobId) _grind;
@@ -212,6 +244,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     private (string Map, double X, double Y, double R, int MobId) GrindSpotScan(int minLv, int maxLv)
     {
         SpawnArea? best = null; var bestScore = double.NegativeInfinity;
+        var byType = new Dictionary<int, (SpawnArea A, double Score)>();
         var hood = HoodOf(Ctx.Atlas, Ctx.Data);
         foreach (var (a, n, i) in Candidates(minLv, maxLv))
         {
@@ -229,7 +262,11 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             // an hour) while L1Archer of the same band ground RouVal02's open field at 20-30k exp/h (06:30-07:35)
             var score = n / (1 + danger) / (1 + Joiners(hood, i)) - walk / 4000.0;
             if (score > bestScore) { bestScore = score; best = a; }
+            if (!byType.TryGetValue(a.MobId, out var t) || score > t.Score) byType[a.MobId] = (a, score);
         }
+        _grindTypes.Clear();
+        foreach (var (mob, t) in byType.OrderByDescending(kv => kv.Value.Score).Take(GrindTypesMax))
+            _grindTypes.Add((mob, (MapName(t.A.MapId), t.A.X, t.A.Y, Math.Max(150, Math.Min(t.A.HalfW, t.A.HalfH)), t.A.MobId)));
         return best is { } b ? (MapName(b.MapId), b.X, b.Y, Math.Max(150, Math.Min(b.HalfW, b.HalfH)), b.MobId) : ("", -1, -1, -1, -1);
     }
 
