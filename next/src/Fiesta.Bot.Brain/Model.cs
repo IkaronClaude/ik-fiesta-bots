@@ -243,6 +243,7 @@ public sealed record LintResult(LintSeverity Severity, string Code, string Messa
 /// <summary>Validates a brain and its modules (API_SPEC 5.4, 6).</summary>
 public static class BrainLinter
 {
+    [ThreadStatic] private static Dictionary<string, HashSet<string>>? _fns;
     /// <summary>Lint a definition and module sources against the API manifest. Lua syntax is checked by compiling each
     /// module in a scratch VM.</summary>
     public static IReadOnlyList<LintResult> Lint(BrainDefinition brain, IReadOnlyDictionary<string, string> modules, IReadOnlySet<string>? sensors = null)
@@ -254,6 +255,18 @@ public static class BrainLinter
                 o.Add(new(LintSeverity.Error, "MODULE", $"module '{m}' is not in the version's module set", m, 0, null, null));
         var api = ApiManifest.Names();
         var moduleNames = new HashSet<string>(modules.Keys.Concat(BuiltinLibraries.Sources.Keys).Select(ShortName));
+        // the functions each module defines on its table M (function M.x( / M.x =): a state hook naming one its module does
+        // not define fails the load on every bot - a published brain kept 'enter: sell.expand' after the function was set
+        // aside, the host refused nothing, and five bots ran brainless 90 s (three died, 2026-12-01 09:01-09:03)
+        var fns = new Dictionary<string, HashSet<string>>();
+        foreach (var (path, src) in modules)
+        {
+            var set = new HashSet<string>();
+            foreach (System.Text.RegularExpressions.Match mt in System.Text.RegularExpressions.Regex.Matches(src, @"(?:function\s+M\.(\w+)\s*\(|\bM\.(\w+)\s*=[^=])"))
+                set.Add(mt.Groups[1].Success ? mt.Groups[1].Value : mt.Groups[2].Value);
+            if (set.Count > 0) fns[ShortName(path)] = set;
+        }
+        _fns = fns;
         foreach (var (path, src) in modules)
         {
             // a module is reachable by its last path segment: one named like an API module would hide that module
@@ -356,6 +369,9 @@ public static class BrainLinter
             foreach (var fn in new[] { s.Enter, s.Tick, s.Exit })
                 if (fn is not null && IsRef(fn) && fn.Contains('.') && !moduleNames.Contains(fn[..fn.LastIndexOf('.')]) && !ApiManifest.Names().Contains(fn))
                     o.Add(new(LintSeverity.Error, "FN_REF", $"'{fn}' refers to module '{fn[..fn.LastIndexOf('.')]}' which the brain does not load", null, 0, layer, name));
+                else if (fn is not null && IsRef(fn) && fn.Contains('.') && !ApiManifest.Names().Contains(fn)
+                         && _fns is { } fs && fs.TryGetValue(fn[..fn.LastIndexOf('.')], out var defined) && !defined.Contains(fn[(fn.LastIndexOf('.') + 1)..]))
+                    o.Add(new(LintSeverity.Error, "FN_MISSING", $"'{fn}': module '{fn[..fn.LastIndexOf('.')]}' defines no function '{fn[(fn.LastIndexOf('.') + 1)..]}'", null, 0, layer, name));
             if (s.Machine is { } inline)
             {
                 var into = m.States.Values.SelectMany(x => x.Transitions).Select(t => t.To)

@@ -1184,6 +1184,11 @@ layers:
         Assert.Contains(unknownApi, l => l.Code == "API_NAME");
         var shadow = BrainLinter.Lint(BrainLoader.Parse(Two), new Dictionary<string, string> { ["brain/t/social"] = "local M = {} return M" });
         Assert.Contains(shadow, l => l.Code == "MODULE_SHADOWS_API");
+        // a state hook naming a function its module does not define fails at publish, not on the bots (09:01 incident)
+        var gone = Two.Replace("tick: m.low", "tick: m.gone");
+        Assert.NotEqual(Two, gone);
+        Assert.Contains(BrainLinter.Lint(BrainLoader.Parse(gone), Mods), l => l.Code == "FN_MISSING");
+        Assert.DoesNotContain(BrainLinter.Lint(BrainLoader.Parse(Two), Mods), l => l.Code == "FN_MISSING");
     }
 
     [Fact]
