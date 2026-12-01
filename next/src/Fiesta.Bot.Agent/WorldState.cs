@@ -1040,7 +1040,7 @@ public sealed class WorldState
                 var mob = Entities.Mob[s];
                 if (e.Handle2 == me || Entities.DamageByUs[s] > 0)
                 {
-                    Economy.Killed(mob, Entities.FirstHitByUsAt[s], now);
+                    Economy.Killed(mob, Entities.FirstHitByUsAt[s], now, Self.Level);
                     Self.Kills++;
                     ev.Raise(EventKind.Kill, e.Handle, mob);
                 }
@@ -1113,7 +1113,7 @@ public sealed class WorldState
                     Self.ExpGained += e.A; Economy.Exp(e.A, now);
                     // EXPGAIN names the mob that paid it; exp with no mob in view came from a quest
                     var xs = e.Handle >= 0 ? Entities.SlotOf(e.Handle) : -1;
-                    if (xs >= 0 && Entities.Mob[xs] >= 0) Economy.KillExp(Entities.Mob[xs], e.A, now); else Economy.OtherExp(e.A, now);
+                    if (xs >= 0 && Entities.Mob[xs] >= 0) Economy.KillExp(Entities.Mob[xs], e.A, now, Self.Level); else Economy.OtherExp(e.A, now);
                 }
                 Bump(WorldComponent.Self);
                 break;
