@@ -582,7 +582,8 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
         // the game just refused swing starts on h from where we stood (its position of h differs from ours while h
         // moves): count it in reach only well inside, so the caller closes in instead of restarting from the edge
         if (!keep && Ctx.Combat.RefusedTarget == h && Ctx.Now - Ctx.Combat.RefusedAt < 5000) reach *= 0.6;
-        return MoveController.Dist(x, y, W.Self.Pos.X, W.Self.Pos.Y) <= reach;
+        // a ranged swing across an attack block is not in reach: the caller closes in until the line clears
+        return MoveController.Dist(x, y, W.Self.Pos.X, W.Self.Pos.Y) <= reach && GameRules.SwingLineClear(Ctx, s);
     }
     /// <summary>The reach to start a swing on h (body + weapon reach).</summary>
     [LuaFn] public double BashStartReach(int h) { var s = W.Entities.SlotOf(h); return s < 0 ? -1 : GameRules.Attackable(Ctx, s) + GameRules.SwingStartSlack; }
