@@ -153,7 +153,11 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             var route = a.MapId == W.Map.MapId ? 0 : Ctx.Atlas.MapDistance(W.Map.MapId, a.MapId);
             if (route < 0) continue;
             var walk = a.MapId == W.Map.MapId ? MoveController.Dist(W.Self.Pos.X, W.Self.Pos.Y, a.X, a.Y) : route;
-            var score = n - walk / 4000.0;
+            // the danger learned there (deaths / big HP losses to mobs above our level, weighed for us now - as a quest's spot
+            // is priced): each expected death halves the spot's worth. Density alone sent L1Cleric to grind in ValDn01's
+            // dungeon, where it died at once (03:18:55 -> 03:20:21) and before (02:45)
+            var danger = MapName(a.MapId) is { Length: > 0 } mn ? Danger(mn, a.X, a.Y, Math.Max(150, Math.Min(a.HalfW, a.HalfH))) : 0;
+            var score = n / (1 + danger) - walk / 4000.0;
             if (score > bestScore) { bestScore = score; best = a; }
         }
         return best is { } b ? (MapName(b.MapId), b.X, b.Y, Math.Max(150, Math.Min(b.HalfW, b.HalfH)), b.MobId) : ("", -1, -1, -1, -1);
