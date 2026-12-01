@@ -394,6 +394,7 @@ public sealed class AgentContext
     public long OneOnOneTick = long.MinValue;
     /// <summary>Our seconds per HP point at <see cref="OneOnOneTick"/>.</summary>
     public double OneOnOneSph = -1;
+    public long SphTick = -1;
 
     // the learned mob facts, read from the store once per tick: the fight math asks the same types' sight, reach, attack
     // interval and hits for every candidate it sizes up - each a dictionary lookup, a lock and an allocation in the store.
