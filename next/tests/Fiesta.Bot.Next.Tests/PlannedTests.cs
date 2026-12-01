@@ -664,6 +664,30 @@ public class ActionTests
         Assert.Equal(ActionState.Cancelled, t.Ctx.Actions.Get(mount).State);
     }
 
+    /// <summary>nav.atGate: a gate hop past its walk in (clicking, answering the menu) is at the gate - the fight rides on
+    /// through it instead of reading the stop as 'not riding' (NextA fought four CemWolves at Linkfield01's gate).</summary>
+    [Fact]
+    public void A_gate_hop_at_its_gate_reads_at_gate_and_a_walk_to_it_does_not()
+    {
+        using var t = new TestBot();
+        t.Tick(30);
+        var nav = new Fiesta.Bot.Api.NavModule(t.Ctx);
+        t.Ev(InboundKind.EntityAppeared, h: 3001, a: (long)(EntityKind.Gate | EntityKind.Npc), b: 1, x: 8000, y: 5000, text: "Far");
+        t.Tick();
+        t.Ctx.Procedures.Start(new GateHopProcedure(3001, "Far"), ActionKind.Gate, 1, t.Ctx, 60000);
+        t.Tick();
+        Assert.True(nav.Traveling());
+        Assert.False(nav.AtGate(), "walking to a gate 3000 u off is not being at it");
+        foreach (var p in t.Ctx.Procedures.Active) if (p is GateHopProcedure g) g.Cancel();
+        t.Tick();
+        t.Ev(InboundKind.EntityAppeared, h: 3000, a: (long)(EntityKind.Gate | EntityKind.Npc), b: 1, x: 5050, y: 5000, text: "Other");
+        t.Tick();
+        t.Ctx.Procedures.Start(new GateHopProcedure(3000, "Other"), ActionKind.Gate, 1, t.Ctx, 30000);
+        t.Tick();
+        Assert.Contains(IntentEncoder.OpNpcClick, t.Sent);
+        Assert.True(nav.AtGate(), "clicked the gate, waiting for its menu: at the gate");
+    }
+
     [Fact]
     public void A_lower_layers_gate_hop_does_not_cancel_a_pending_mount()
     {
@@ -1350,6 +1374,9 @@ public class LoggingTests
         var n = log.Ring.Read(LogLevel.Trace, null, 0, long.MaxValue, buf);
         Assert.Equal(3, n);
         Assert.Equal(9, buf[1].Repeat);
+        // the flushed line is the last repeat, not a copy of the first (a second death read as a phantom of the first)
+        Assert.Equal("walk 9 unreachable", buf[1].Text);
+        Assert.Contains("this is the last, at", LogRenderer.Render(buf[1]));
     }
 }
 

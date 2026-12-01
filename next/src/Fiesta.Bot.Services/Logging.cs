@@ -32,6 +32,8 @@ public struct LogEntry
     public string? Text;
     /// <summary>Collapsed repeats represented by this entry (0 = a normal line).</summary>
     public int Repeat;
+    /// <summary>When the last collapsed repeat (whose text this entry carries) happened; 0 for a normal line.</summary>
+    public long RepeatLastAt;
     /// <summary>Sequence number in the ring.</summary>
     public long Seq;
 }
@@ -238,7 +240,9 @@ public sealed class LogRing
 /// <summary>Collapses repeats of the same (category, event or text shape) within a window into one line with a count.</summary>
 public sealed class RepeatCollapser
 {
-    private struct Win { public long Key; public long Start; public int Count; public LogEntry First; }
+    // the flushed line carries the LAST repeat's text and time: it carried the first's, so a second death 200 ms after the
+    // first (its own spot, its own exp) printed as a copy of the first and read as a phantom (L1Mage, ValDn01 08:02:07)
+    private struct Win { public long Key; public long Start; public int Count; public LogEntry Last; }
     private readonly Win[] _w = new Win[32];
     /// <summary>Window length.</summary>
     public TimeSpan Window { get; init; } = TimeSpan.FromSeconds(10);
@@ -263,8 +267,8 @@ public sealed class RepeatCollapser
         var k = KeyOf(entry);
         var i = (int)((ulong)k % (ulong)_w.Length);
         ref var w = ref _w[i];
-        if (w.Count > 0 && w.Key == k && nowMs - w.Start < Window.TotalMilliseconds) { w.Count++; return false; }
-        w = new Win { Key = k, Start = nowMs, Count = 1, First = entry };
+        if (w.Count > 0 && w.Key == k && nowMs - w.Start < Window.TotalMilliseconds) { w.Count++; w.Last = entry; return false; }
+        w = new Win { Key = k, Start = nowMs, Count = 1, Last = entry };
         return true;
     }
 
@@ -277,7 +281,7 @@ public sealed class RepeatCollapser
             ref var w = ref _w[i];
             if (w.Count > 1 && nowMs - w.Start >= Window.TotalMilliseconds)
             {
-                var e = w.First; e.Repeat = w.Count - 1; e.At = nowMs;
+                var e = w.Last; e.Repeat = w.Count - 1; e.RepeatLastAt = e.At; e.At = nowMs;
                 dest[n++] = e;
                 w.Count = 0;
             }
@@ -443,7 +447,12 @@ public static class LogRenderer
         sb.Append(SystemClock.ToUtc(e.At).ToString("yyyy-MM-dd HH:mm:ss.fff")).Append(' ')
           .Append(Lv[(int)e.Level]).Append(' ').Append(e.Category.ToString().ToLowerInvariant()).Append(": ");
         Body(sb, e);
-        if (e.Repeat > 0) sb.Append(" ... (x ").Append(e.Repeat).Append(" more in 10 s)");
+        if (e.Repeat > 0)
+        {
+            sb.Append(" ... (x ").Append(e.Repeat).Append(" more in 10 s");
+            if (e.RepeatLastAt > 0) sb.Append("; this is the last, at ").Append(SystemClock.ToUtc(e.RepeatLastAt).ToString("HH:mm:ss.fff"));
+            sb.Append(')');
+        }
     }
 
     /// <summary>The message text alone.</summary>

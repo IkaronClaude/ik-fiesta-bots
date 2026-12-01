@@ -1537,6 +1537,17 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>A travel or gate procedure is running.</summary>
     [LuaFn] public bool Traveling() => Ctx.Actions.Pending(ActionKind.Gate).Value > 0 || Ctx.Actions.Pending(ActionKind.Travel).Value > 0;
+    /// <summary>A gate hop (alone or a travel's) is at its gate - getting off the mount, clicking, answering the menu: the
+    /// map change that leaves every chaser behind is moments away. The trip stands still there, and the fight read that
+    /// as 'not riding': NextA stopped at Linkfield01's gate with four CemWolves behind it, committed to one, cancelled the
+    /// trip and fought them to 38 % HP for 22 s (07:57:17-39).</summary>
+    [LuaFn]
+    public bool AtGate()
+    {
+        foreach (var p in Ctx.Procedures.Active)
+            if (p is GateHopProcedure { AtGate: true } or TravelProcedure { AtGate: true }) return true;
+        return false;
+    }
     /// <summary>Next point keeping gap from h, away from it, on walkable ground.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
     public (double X, double Y) KiteStep(int h, double gap)

@@ -81,6 +81,8 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
 
     /// <summary>Target map name.</summary>
     public string TargetMap { get; } = targetMap;
+    /// <summary>Its gate hop is at the gate (see <see cref="GateHopProcedure.AtGate"/>).</summary>
+    public bool AtGate => Status == ProcedureStatus.Running && _hop is GateHopProcedure { AtGate: true };
     /// <inheritdoc/>
     public override ProcedureKind Kind => ProcedureKind.Travel;
     private ActionId _move = ActionId.None;
