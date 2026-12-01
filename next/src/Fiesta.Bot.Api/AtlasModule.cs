@@ -437,6 +437,9 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
 
     /// <summary>A mob's level from MobInfo (-1 unknown).</summary>
     [LuaFn] public int MobLevel(int mobId) => Ctx.Data.Mob(mobId)?.Level ?? -1;
+    /// <summary>A mob type's max HP from MobInfo (-1 unknown): the planner prices a type it never killed by it (a flat
+    /// average kill time priced NextA's Werewolf Robo, 17,297 HP, like its usual 1-2k HP kills - EldCem02 08:19-08:23).</summary>
+    [LuaFn] public double MobMaxHp(int mobId) => Ctx.Data.Mob(mobId)?.MaxHp ?? -1;
 
     /// <summary>Gate hops from here to a map (-1 no known route, 0 on it).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)]
