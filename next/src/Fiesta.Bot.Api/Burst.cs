@@ -202,10 +202,25 @@ public static class Burst
                 var bFirst = pSlot[ib] == slot ? 2 : pDps[ib] / pHp[ib];
                 if (pSlot[ib] == slot || (pSlot[ia] != slot && bFirst > aFirst)) { order[a] = ib; order[b2] = ia; }
             }
-        double Damage(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count)
+        // the stuns the plan lands: two windows per attacker (a 14-20 s cooldown fits two in any fight it plans), during which
+        // it deals nothing. Devastate's (8 s on up to 10 round its target) was in NextA's plan and still every joiner's dps
+        // counted through it: 'BACK OFF (the rest of the pack kills us): ttk 3.5 s vs ttd 11.5 s' on Goblin Camp's packs
+        // (EldGbl01 16:14:34; operator: those quests are easily doable for it)
+        // (sw: per attacker i, [4i] [4i+1] the latest window's from / to, [4i+2] [4i+3] the one before)
+        Span<double> sw = stackalloc double[4 * MaxPack];
+        sw.Fill(-1);
+        double Damage(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win)
         {
             double sum = restDps * at, v = restVar * at;
-            for (var i = 0; i < count; i++) { var tt = Math.Max(0, Math.Min(at, dead[i]) - start[i]); sum += dps[i] * tt; v += var[i] * tt; }
+            for (var i = 0; i < count; i++)
+            {
+                var from = start[i]; var to = Math.Min(at, dead[i]);
+                var tt = Math.Max(0, to - from);
+                if (tt > 0 && win[4 * i + 1] > win[4 * i]) tt -= Math.Max(0, Math.Min(to, win[4 * i + 1]) - Math.Max(from, win[4 * i]));
+                if (tt > 0 && win[4 * i + 3] > win[4 * i + 2]) tt -= Math.Max(0, Math.Min(to, win[4 * i + 3]) - Math.Max(from, win[4 * i + 2]));
+                tt = Math.Max(0, tt);
+                sum += dps[i] * tt; v += var[i] * tt;
+            }
             return sum + ConfidenceSd * Math.Sqrt(Math.Max(0, v));
         }
 
@@ -244,6 +259,21 @@ public static class Burst
                         if (j != best && d.Skill(ids[j]) is { } sj && sj.DelayGroup == sk.DelayGroup)
                             ready[j] = Math.Max(ready[j], bestAt + cdMs / 1000.0);
                 castFree = bestAt + Math.Max(hit, spacing);
+                // a certain stun (client data: its state a no-act one, 100 % to land) silences its target and, with an Area,
+                // the pack already on us round it, up to its TargetNumber, for its keep time and the empowered extra
+                if (sk.StunKeepMs > 0 && sk.StunChance >= 1)
+                {
+                    var keep = sk.StunMs(w.Skills.Empower(ids[best]).Dur) / 1000.0;
+                    var cap = Math.Max(1, sk.TargetNumber); var hitN = 0;
+                    for (var o = 0; o < on && hitN < cap; o++)
+                    {
+                        var i = order[o];
+                        if (pDead[i] <= t || (pSlot[i] != slot && (sk.Area <= 0 || pStart[i] > t))) continue;
+                        if (sw[4 * i + 1] <= t) { sw[4 * i + 2] = sw[4 * i]; sw[4 * i + 3] = sw[4 * i + 1]; sw[4 * i] = t; sw[4 * i + 1] = t + keep; }
+                        else sw[4 * i + 1] = Math.Max(sw[4 * i + 1], t + keep);
+                        hitN++;
+                    }
+                }
                 if (first < 0) first = ids[best];
                 sequence?.Append(' ').Append(sk.Name).Append('@').Append(t.ToString("0.0"));
             }
@@ -255,21 +285,21 @@ public static class Burst
                 if (cur >= on) { allDeadAt = t; break; }
                 left = pHp[order[cur]];   // the next of the pack (they stand on us: no walk)
             }
-            if (Damage(t, pDps, pVar, pDead, pStart, pn) >= hpEff) break;   // dead by now: the answer is already no
+            if (Damage(t, pDps, pVar, pDead, pStart, pn, sw) >= hpEff) break;   // dead by now: the answer is already no
         }
         if (on == 0 && left <= 0) allDeadAt = killedAt;
-        var commit = !double.IsPositiveInfinity(allDeadAt) && Damage(allDeadAt, pDps, pVar, pDead, pStart, pn) < hpEff;
+        var commit = !double.IsPositiveInfinity(allDeadAt) && Damage(allDeadAt, pDps, pVar, pDead, pStart, pn, sw) < hpEff;
         var why = commit ? "we kill first"
             : k == 0 && swingDmg <= 0 ? "no damage source"
             : !double.IsPositiveInfinity(killedAt) && on > 1 ? "the rest of the pack kills us"
-            : left > 0 && Damage(t, pDps, pVar, pDead, pStart, pn) < hpEff ? "runs out of SP / actions"
+            : left > 0 && Damage(t, pDps, pVar, pDead, pStart, pn, sw) < hpEff ? "runs out of SP / actions"
             : "it kills us first";
         // the time to die the decision used (the damage with each attacker's run-in and its death), not the all-at-once
         // rate: a 'COMMIT: ttk 10.2 s vs ttd 7.0 s' line read as a contradiction (L1Mage 23:27:57). Damage only grows with
         // time: bisected.
         double lo = 0, hi = EffectiveTtdMaxS;
-        if (Damage(hi, pDps, pVar, pDead, pStart, pn) < hpEff) lo = hi = double.PositiveInfinity;
-        else for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid, pDps, pVar, pDead, pStart, pn) >= hpEff) hi = mid; else lo = mid; }
+        if (Damage(hi, pDps, pVar, pDead, pStart, pn, sw) < hpEff) lo = hi = double.PositiveInfinity;
+        else for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid, pDps, pVar, pDead, pStart, pn, sw) >= hpEff) hi = mid; else lo = mid; }
         return new(commit, killedAt, hi, first, steps, why, unknown);
     }
 
