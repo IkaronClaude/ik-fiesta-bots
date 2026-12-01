@@ -1238,6 +1238,29 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     }
     private Dictionary<string, int>? _skillByInx;
 
+    /// <summary>A shop's remembered list (the shop lists seen, host-wide and across restarts) judged as a skill master for
+    /// us now: -1 its list was never seen; 0 seen, and no book in it teaches a skill our class may learn that we lack at a
+    /// level we have; else the cheapest such book's price. L1Joker (lv 29) went back to the RouVal01 master that sells
+    /// ranks 1-2 ('the visit changed nothing') while Lacerate [03] and Razor Claws [03] stood in the EldGbl02 master's
+    /// known list - four skills behind for a level (19:07-19:50).</summary>
+    [LuaFn]
+    public int ShopBookPrice(int npcId)
+    {
+        if (Ctx.Knowledge is not KnowledgeStore ks) return -1;
+        var seen = false; var best = int.MaxValue;
+        var lv = Ctx.World.Self.Level;
+        foreach (var o in ks.ShopOffers())
+        {
+            if (o.NpcId != npcId) continue;
+            seen = true;
+            var s = TeachesSkill(o.ItemId);
+            if (s < 0 || Ctx.World.Skills.Has(s) || LevelReq(o.ItemId) > lv || !ClassOk(o.ItemId) || !SkillForUs(s)) continue;
+            var p = BuyPrice(o.ItemId);
+            if (p >= 0 && p < best) best = p;
+        }
+        return !seen ? -1 : best == int.MaxValue ? 0 : Math.Max(1, best);
+    }
+
     /// <summary>Can our class learn the skill a book teaches (the ActiveSkill row's UseClass)? False for no skill.</summary>
     [LuaFn]
     public bool SkillForUs(int skillId) => Ctx.Data.Skill(skillId) is { } sk
