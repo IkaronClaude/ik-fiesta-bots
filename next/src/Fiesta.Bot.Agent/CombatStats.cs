@@ -12,6 +12,11 @@ public struct RunningStat
     public void Add(double x) { N++; var d = x - Mean; Mean += d / N; _m2 += d * (x - Mean); }
     /// <summary>Standard deviation (0 below two samples).</summary>
     public readonly double Sd => N > 1 ? Math.Sqrt(_m2 / (N - 1)) : 0;
+    /// <summary>The state as (samples, mean, sum of squared deviations), to keep across restarts.</summary>
+    public readonly double[] Export() => [N, Mean, _m2];
+    /// <summary>A stat restored from <see cref="Export"/> (empty on a malformed row).</summary>
+    public static RunningStat Import(double[]? a) =>
+        a is { Length: 3 } && a[0] >= 0 ? new RunningStat { N = (int)a[0], Mean = a[1], _m2 = a[2] } : default;
 }
 
 /// <summary>What our own fighting measures on the wire (per character): damage per skill, swing damage and interval,
@@ -42,6 +47,22 @@ public sealed class CombatStats
     public (double Mean, double Sd, int N) Skill(int skill) => _skill.TryGetValue(skill, out var s) ? (s.Mean, s.Sd, s.N) : (0, 0, 0);
     /// <summary>Measured skills (for the prior scale).</summary>
     public IEnumerable<int> MeasuredSkills => _skill.Keys;
+
+    /// <summary>The measurements as kept across host restarts: a restart forgot every one, and the burst fought on priors -
+    /// L1Mage's spells read at the skill's own few points refused every pull for 30 min after the restarts (06:52-07:22).</summary>
+    public sealed record Saved(Dictionary<int, double[]> Skills, double[] Swing, double[] SwingInterval, double[] StoneHeal, double CastSpacing);
+    /// <summary>The measurements to save.</summary>
+    public Saved Export() => new(_skill.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), Swing.Export(), SwingInterval.Export(), StoneHeal.Export(), CastSpacing);
+    /// <summary>Restore saved measurements (what this session measured already is kept; a saved stat fills only an empty one).</summary>
+    public void Import(Saved s)
+    {
+        foreach (var (id, a) in s.Skills ?? new())
+            if (!_skill.ContainsKey(id) && RunningStat.Import(a) is { N: > 0 } st) _skill[id] = st;
+        if (Swing.N == 0) Swing = RunningStat.Import(s.Swing);
+        if (SwingInterval.N == 0) SwingInterval = RunningStat.Import(s.SwingInterval);
+        if (StoneHeal.N == 0) StoneHeal = RunningStat.Import(s.StoneHeal);
+        if (CastSpacing < 0 && s.CastSpacing > 0) CastSpacing = s.CastSpacing;
+    }
 
     internal void CastStarted(int skill, int index, long now)
     {
