@@ -423,3 +423,33 @@ public class SpotHeldTests
         t.Dispose();
     }
 }
+
+/// <summary>A skill that carries its caster (special index 25: Blink, Light Jump, Advent) says how far; the stun for a fight
+/// going badly never takes one - Advent dashed L1Sentinel 279 u through a lv-63 Q_QueenSpider into two more (05:42:45).</summary>
+public class MovesUsTests
+{
+    private sealed class DashData : IClientData
+    {
+        private readonly BurstData _b = new();
+        public MobInfoRow? Mob(int id) => _b.Mob(id);
+        public ActiveSkillRow? Skill(int id) => id == 1 ? BurstData.S1 with { SpecialIndexA = 25, SpecialValueA = 300 } : _b.Skill(id);
+        public ItemInfoRow? Item(int id) => _b.Item(id);
+        public MapInfoRow? Map(int id) => _b.Map(id);
+        public MapInfoRow? Map(string mapName) => _b.Map(mapName);
+        public QuestDef? Quest(int id) => _b.Quest(id);
+        public string? Dialog(int id) => null;
+        public int ClassFamily(int classId) => 1;
+        public string ClassName(int classId) => "";
+        public IReadOnlyCollection<QuestDef> Quests => [];
+        public string Dir => "";
+    }
+
+    [Fact]
+    public void A_skill_with_special_index_25_carries_its_caster_that_far()
+    {
+        using var dash = new TestBot(new DashData());
+        Assert.Equal(300, new SkillsModule(dash.Ctx).MovesUs(1));
+        using var plain = new TestBot(new BurstData());
+        Assert.Equal(0, new SkillsModule(plain.Ctx).MovesUs(1));
+    }
+}
