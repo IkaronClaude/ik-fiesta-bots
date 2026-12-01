@@ -983,6 +983,10 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>Item id and lot at a slot (-1, 0 empty).</summary>
     [LuaFn] public (int ItemId, int Lot) At(int slot) => B.At(slot);
+    /// <summary>A bag expansion item (IClientData.IsBagExpansion): the one premium item the bots use.</summary>
+    [LuaFn] public bool BagExpansion(int itemId) => Ctx.Data.IsBagExpansion(itemId);
+    /// <summary>Bag pages now (the base ones plus the active expansions).</summary>
+    [LuaFn] public int BagPages() => B.Pages;
     /// <summary>Bag slots the auto-arrange would free by stacking: per item id, the slots it fills less the slots its total
     /// needs at its MaxLot (ItemInfo). The sort fired only when the bag got fuller than at the last one, never at 0 free:
     /// L1Archer's last sort was at 00:06 with the bag full, and at 08:19 it held Return Scrolls in five slots and HP Potions

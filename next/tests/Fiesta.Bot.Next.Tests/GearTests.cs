@@ -29,6 +29,21 @@ public class GearTests
 
     private static void Wear(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 8, b: slot, c: item);
 
+    /// <summary>A bag expansion is known by its ChargedEffect family: the permanent Iron Case (AddInventory02_4) sits beside
+    /// the table's AddInventory02_1..3 inventory rows; other premium items (an exp card) are not.</summary>
+    [Fact]
+    public void A_bag_expansion_is_known_by_its_charged_effect_family()
+    {
+        var d = new TestData();
+        d.Items[30101] = new ItemInfoRow(30101, "AddInventory02_4", "Iron Case (Permanent)", 1, 0, 0, 1, 0, 0, 1, 1, 1, "UseSkill");
+        d.Items[30102] = new ItemInfoRow(30102, "ExpCard100_1", "EXP Booster", 1, 0, 0, 1, 0, 0, 1, 1, 1, "UseSkill");
+        d.Charged.Add(("AddInventory02_1", IClientData.ChargedEffectInventory, 2));
+        d.Charged.Add(("ExpCard100_2", 7, 100));
+        Assert.True(((IClientData)d).IsBagExpansion(30101));
+        Assert.False(((IClientData)d).IsBagExpansion(30102));
+        Assert.False(((IClientData)d).IsBagExpansion(99999));
+    }
+
     /// <summary>atlas.mobMaxHp reads the type's MobInfo HP (-1 for an unknown type).</summary>
     [Fact]
     public void Mob_max_hp_comes_from_the_mob_data()
