@@ -11,6 +11,9 @@ public enum WorldComponent : byte { Self, Entities, Bag, Skills, Quests, Party, 
 public enum EntityKind : int
 {
     None = 0, Mob = 1, Huntable = 2, Npc = 4, Player = 8, Gate = 16, Drop = 32, Aggro = 64, Party = 128, Alive = 256,
+    /// <summary>A mob busy with another player (not us, not our party): it swings or casts at them, or they at it, within
+    /// the aggro window. Not huntable while it lasts.</summary>
+    Engaged = 512,
     All = Mob | Npc | Player | Gate | Drop,
 }
 
@@ -220,6 +223,9 @@ public sealed class EntityTable
     /// <summary>Where the entity was when its chase of us began (its first run leg at us, or its first hit), -1 none.</summary>
     internal readonly double[] ChaseFromX = new double[Cap], ChaseFromY = new double[Cap];
     internal readonly bool[] Dead = new bool[Cap];
+    /// <summary>The other player a mob is fighting (a swing or a cast between them, either way) and when, -1 none.</summary>
+    internal readonly int[] EngagedH = new int[Cap];
+    internal readonly long[] EngagedAt = new long[Cap];
     internal readonly long[] DamageByUs = new long[Cap];
     internal readonly long[] FirstHitByUsAt = new long[Cap];
     internal readonly long[] LastHitByUsAt = new long[Cap];
@@ -343,7 +349,7 @@ public sealed class EntityTable
             _livePos[s] = LiveN; Live[LiveN++] = s;
             Handle[s] = handle; HpV[s] = -1; MaxHpV[s] = -1; Lvl[s] = -1; TargetH[s] = -1; TargetAt[s] = -1; HitUsAt[s] = -1; DamagedAt[s] = -1;
             HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; LastHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
-            LastSwingAt[s] = -1; SwingStartAt[s] = -1; SkillStartAt[s] = -1; HitDist[s] = -1; AbN[s] = 0;
+            LastSwingAt[s] = -1; SwingStartAt[s] = -1; SkillStartAt[s] = -1; HitDist[s] = -1; AbN[s] = 0; EngagedH[s] = -1; EngagedAt[s] = -1;
         }
         Kinds[s] = kind; Mob[s] = mob; X[s] = x; Y[s] = y; ToX[s] = x; ToY[s] = y; Spd[s] = 0; MoveAt[s] = now; Ran[s] = false;
         return s;
@@ -933,6 +939,22 @@ public sealed class WorldState
     private void Bump(WorldComponent c) => _versions[(int)c]++;
 
     /// <summary>The slot's kind with the dynamic bits folded in (Alive, Aggro, Huntable).</summary>
+    // a swing or a cast between a mob and another player (either way round): the mob is that player's fight. Not one of
+    // ours: our party's fights are ours to join.
+    private void Engage(int attacker, int defender, int me, long now)
+    {
+        if (attacker < 0 || defender < 0 || attacker == me || defender == me) return;
+        var a = Entities.SlotOf(attacker); var d = Entities.SlotOf(defender);
+        if (a < 0 || d < 0) return;
+        var ka = Entities.Kinds[a]; var kd = Entities.Kinds[d];
+        int mob, player;
+        if ((ka & EntityKind.Mob) != 0 && (kd & EntityKind.Player) != 0) { mob = a; player = d; }
+        else if ((ka & EntityKind.Player) != 0 && (kd & EntityKind.Mob) != 0) { mob = d; player = a; }
+        else return;
+        if ((Entities.Kinds[player] & EntityKind.Party) != 0) return;
+        Entities.EngagedH[mob] = Entities.Handle[player]; Entities.EngagedAt[mob] = now;
+    }
+
     public EntityKind KindOf(int slot, long now)
     {
         var k = Entities.Kinds[slot];
@@ -945,8 +967,14 @@ public sealed class WorldState
         if (!Entities.Dead[slot]
             && ((hit >= 0 && now - hit < EntityTable.AggroWindowMs)
                 || (Entities.TargetH[slot] == Self.Handle && Self.Handle >= 0 && tat >= 0 && now - tat < EntityTable.AggroWindowMs))) k |= EntityKind.Aggro;
-        // huntable: a live mob that has hit points and is not on the player side (gathering nodes have MaxHP 0)
-        if ((k & EntityKind.Mob) != 0 && !Entities.Dead[slot] && Data?.Mob(Entities.Mob[slot]) is not { IsPlayerSide: true } && Data?.Mob(Entities.Mob[slot]) is not { MaxHp: 0 }) k |= EntityKind.Huntable;
+        // busy with another player and not with us: it runs at them, away from us. L1Cleric chased SkelArchers and a
+        // SkelWarrior that were fighting L1Joker - 'not closing' (529 -> 625 u while we ran 618 u), out of its zone, back,
+        // 41 go <-> work rounds in 10 min (RouTemDn01 16:04-16:08)
+        var engaged = !Entities.Dead[slot] && (k & EntityKind.Aggro) == 0 && Entities.EngagedAt[slot] >= 0 && now - Entities.EngagedAt[slot] < EntityTable.AggroWindowMs;
+        if (engaged) k |= EntityKind.Engaged;
+        // huntable: a live mob that has hit points and is not on the player side (gathering nodes have MaxHP 0), and not
+        // another player's fight
+        if (!engaged && (k & EntityKind.Mob) != 0 && !Entities.Dead[slot] && Data?.Mob(Entities.Mob[slot]) is not { IsPlayerSide: true } && Data?.Mob(Entities.Mob[slot]) is not { MaxHp: 0 }) k |= EntityKind.Huntable;
         return k;
     }
 
@@ -1316,6 +1344,7 @@ public sealed class WorldState
                     if (s >= 0) { Entities.TargetH[s] = me; Entities.TargetAt[s] = now; Entities.SwingStartAt[s] = now; }
                     if (e.A > 0) Self.SwingDueAt = Math.Max(Self.SwingDueAt, now + e.A);
                 }
+                else Engage(e.Handle, e.Handle2, me, now);
                 break;
             case InboundKind.OtherSkillStart:
                 // a mob casting at us has us as its target, from wherever it stands
@@ -1324,6 +1353,7 @@ public sealed class WorldState
                     var s = Entities.SlotOf(e.Handle);
                     if (s >= 0) { Entities.TargetH[s] = me; Entities.TargetAt[s] = now; Entities.SkillStartAt[s] = now; }
                 }
+                else Engage(e.Handle, e.Handle2, me, now);
                 break;
             case InboundKind.MoveFail:
                 Self.ServerPos = (e.X, e.Y);
