@@ -1271,6 +1271,12 @@ public sealed class KnowledgeStore : IKnowledgeStore
             foreach (var i in items) yield return (kv.Key, kv.Value.Map, kv.Value.X, kv.Value.Y, i);
         }
     }
+    /// <summary>One shop's list as last read (empty when never read): ShopOffers copies every shop's list on each call.</summary>
+    public int[] ShopItemsOf(int npcId)
+    {
+        if (!_shops.TryGetValue(npcId, out var s)) return [];
+        lock (s.Items) return s.Items.ToArray();
+    }
     /// <summary>Serialise the shop catalogue (JSON).</summary>
     public string ExportShops() => System.Text.Json.JsonSerializer.Serialize(_shops.Select(k => { lock (k.Value.Items) return new { npc = k.Key, map = k.Value.Map, x = k.Value.X, y = k.Value.Y, items = k.Value.Items.ToArray(), coins = _coinPriced.Keys.Where(c => c.Npc == k.Key).Select(c => c.Item).ToArray() }; }));
     /// <summary>Load the shop catalogue (JSON from <see cref="ExportShops"/>).</summary>
