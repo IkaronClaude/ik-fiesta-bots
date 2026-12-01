@@ -122,6 +122,21 @@ public class WatchedEmptyTests
         Assert.False(sv.WatchedEmpty("M", 18, X, Y, 150));
     }
 
+    /// <summary>A type never seen on a map (no sighting, no spawn kept) is known as such; the grind treats all its areas
+    /// there as empty once the map was swept or one of them was watched empty (L1Archer walked seven empty MarloneArcher
+    /// areas of EldGbl02 one by one, 06:27-06:37).</summary>
+    [Fact]
+    public void A_type_seen_on_a_map_is_known_and_a_sweep_is_known()
+    {
+        var sv = Store();
+        Assert.True(sv.EverSeen("M", 18));            // its death and respawn were seen
+        Assert.False(sv.EverSeen("M", 77));
+        Assert.False(sv.EverSeen("Other", 18));
+        Assert.False(sv.Swept("M"));
+        sv.Of("M").CompletedUnixMs = 3_000_000;
+        Assert.True(sv.Swept("M"));
+    }
+
     [Fact]
     public void An_area_nobody_watched_is_not_empty()
     {
