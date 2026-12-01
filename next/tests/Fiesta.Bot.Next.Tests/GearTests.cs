@@ -30,6 +30,25 @@ public class GearTests
     private static void Wear(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 8, b: slot, c: item);
     private static void Bag(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 9, b: slot, c: item, x: 1);
 
+    /// <summary>The service-spot answer stands until what it depends on changes, not a 10 s timer (each expiry re-priced
+    /// routes inside a 2 ms condition: L1Joker's upkeep layer restarted twice, 02:55-02:59) - an NPC learned since is found
+    /// at once.</summary>
+    [Fact]
+    public void A_service_spot_answer_is_renewed_when_an_npc_is_learned()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        if (t.Ctx.Knowledge is not KnowledgeStore ks) return;
+        var atlas = new Fiesta.Bot.Api.AtlasModule(t.Ctx);
+        const int role = 1 << 20;
+        Assert.Equal(-1, atlas.ServiceSpot(role).NpcId);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        ks.LearnNpcRole(4242, role, t.Ctx.World.Map.MapId, (uint)(px + 100), (uint)py);
+        t.Tick();
+        Assert.Equal(4242, atlas.ServiceSpot(role).NpcId);
+    }
+
     /// <summary>An item's use delay is the cooldown of the skill it is used through (every potion goes through one skill and
     /// shares its delay: drinks 1.2 s apart were refused, L1Archer 02:18-02:21).</summary>
     [Fact]

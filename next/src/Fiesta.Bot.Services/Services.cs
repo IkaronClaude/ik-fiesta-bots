@@ -1042,7 +1042,15 @@ public sealed class KnowledgeStore : IKnowledgeStore
     public bool NpcProbed(int npcId) => _npc.ContainsKey(npcId);
     /// <inheritdoc/>
     public void LearnNpcRole(int npcId, int roleMask, int mapId, uint x, uint y)
-        => _npc.AddOrUpdate(npcId, (roleMask, mapId, x, y), (_, o) => (o.Mask | roleMask, mapId, x, y));
+    {
+        // the version moves only when what we know changes (a new NPC, a new role, another map): an NPC seen again is no
+        // news, and the service-spot answers keyed on it stay valid
+        if (!_npc.TryGetValue(npcId, out var o) || (o.Mask | roleMask) != o.Mask || o.Map != mapId) Interlocked.Increment(ref _npcVersion);
+        _npc.AddOrUpdate(npcId, (roleMask, mapId, x, y), (_, o2) => (o2.Mask | roleMask, mapId, x, y));
+    }
+    private int _npcVersion;
+    /// <summary>Changes whenever the known NPCs (their roles or maps) change.</summary>
+    public int NpcVersion => Volatile.Read(ref _npcVersion);
     /// <summary>Every NPC with a learned role (any map).</summary>
     public IEnumerable<(int NpcId, int Mask, int Map, uint X, uint Y)> KnownNpcs() => _npc.Select(kv => (kv.Key, kv.Value.Mask, kv.Value.Map, kv.Value.X, kv.Value.Y));
     /// <inheritdoc/>
