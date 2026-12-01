@@ -22,6 +22,7 @@ public class EmpowerTests
         t.Ev(InboundKind.EmpowerAck, a: 200, b: GameRules.EmpowAllocOk);
         t.Tick();
         Assert.Equal((1, 0, 1, 5), t.Ctx.World.Skills.Empower(200));
+        Assert.Equal(18, t.Ctx.World.Skills.FreeEmpower);   // 21 - the 3 placed
         // a refused one adds nothing
         t.Ctx.World.Skills.PendingEmpower[200] = 0x0001;
         t.Ev(InboundKind.EmpowerAck, a: 200, b: 7);
