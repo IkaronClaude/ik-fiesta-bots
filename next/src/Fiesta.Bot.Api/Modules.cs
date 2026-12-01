@@ -1245,25 +1245,30 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     /// the RouVal01 master that sells ranks 1-2 ('the visit changed nothing') while Lacerate [03] and Razor Claws [03] stood
     /// in the EldGbl02 master's known list - four skills behind for a level (19:07-19:50); counting every book NextA rode to
     /// the Eld master for its production recipes, which a leveller never buys ('changed nothing', 20:07).</summary>
+    /// (Kept per NPC until the shop lists, our skills, level, class or fame change - see ShopUpgradePrice.)
     [LuaFn]
     public int ShopBookPrice(int npcId)
     {
         if (Ctx.Knowledge is not KnowledgeStore ks) return -1;
-        var seen = false; var best = int.MaxValue;
         var lv = Ctx.World.Self.Level;
-        foreach (var o in ks.ShopOffers())
+        var key = (ks.ShopVersion, Ctx.World.Skills.Version, lv, Ctx.World.Self.ClassId, Ctx.World.Self.Fame);
+        if (_bookMemo.TryGetValue(npcId, out var m) && m.Key == key) return m.Price;
+        if (!ks.ShopRead(npcId)) { _bookMemo[npcId] = (key, -1); return -1; }
+        var best = int.MaxValue;
+        foreach (var item in ks.ShopItemsOf(npcId))
         {
-            if (o.NpcId != npcId) continue;
-            seen = true;
-            var s = TeachesSkill(o.ItemId);
-            if (s < 0 || Ctx.World.Skills.Has(s) || LevelReq(o.ItemId) > lv || !ClassOk(o.ItemId) || !SkillForUs(s)) continue;
+            var s = TeachesSkill(item);
+            if (s < 0 || Ctx.World.Skills.Has(s) || LevelReq(item) > lv || !ClassOk(item) || !SkillForUs(s)) continue;
             if (Ctx.Data is ClientData cd && (cd.Produce(s) is not null || (SkillTags.Of(cd, s) & SkillsModule.PowerTags) == 0)) continue;
-            if (Ctx.Data.Item(o.ItemId) is { } it && Ctx.World.Self.Fame >= 0 && it.BuyFame > Ctx.World.Self.Fame) continue;   // (fame not known yet: no limit, as Behind)
-            var p = BuyPrice(o.ItemId);
+            if (Ctx.Data.Item(item) is { } it && Ctx.World.Self.Fame >= 0 && it.BuyFame > Ctx.World.Self.Fame) continue;   // (fame not known yet: no limit, as Behind)
+            var p = BuyPrice(item);
             if (p > 0 && p < best) best = p;
         }
-        return !seen ? -1 : best == int.MaxValue ? 0 : Math.Max(1, best);
+        var r = best == int.MaxValue ? 0 : Math.Max(1, best);
+        _bookMemo[npcId] = (key, r);
+        return r;
     }
+    private readonly Dictionary<int, ((int, int, int, int, long) Key, int Price)> _bookMemo = new();
 
     /// <summary>Can our class learn the skill a book teaches (the ActiveSkill row's UseClass)? False for no skill.</summary>
     [LuaFn]
@@ -1362,21 +1367,27 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     /// not hold; else the cheapest such piece's price. A smith visit to a list already known to hold nothing for us is a
     /// trip for nothing: NextA left its hunt on arrival in EldGbl01 for the Eld smith, 4.5 min each way, and 'the visit
     /// changed nothing' (19:16-19:20).</summary>
+    /// (Kept per NPC until the shop lists, the bag or our level change: asked for every smith inside the upkeep's 2 ms
+    /// conditions, a scan of every shop's list per call halted L1Archer's upkeep layer, 21:07-21:10.)
     [LuaFn]
     public int ShopUpgradePrice(int npcId)
     {
         if (Ctx.Knowledge is not KnowledgeStore ks) return -1;
-        var seen = false; var best = int.MaxValue;
-        foreach (var o in ks.ShopOffers())
+        var key = (ks.ShopVersion, Ctx.World.Version(WorldComponent.Bag), Ctx.World.Self.Level, Ctx.World.Self.ClassId);
+        if (_upgradeMemo.TryGetValue(npcId, out var m) && m.Key == key) return m.Price;
+        if (!ks.ShopRead(npcId)) { _upgradeMemo[npcId] = (key, -1); return -1; }
+        var best = int.MaxValue;
+        foreach (var it in ks.ShopItemsOf(npcId))
         {
-            if (o.NpcId != npcId) continue;
-            seen = true;
-            if (EquipSlot(o.ItemId) <= 0 || Count(o.ItemId) > 0 || !IsUpgrade(o.ItemId)) continue;
-            var p = BuyPrice(o.ItemId);
+            if (EquipSlot(it) <= 0 || Count(it) > 0 || !IsUpgrade(it)) continue;
+            var p = BuyPrice(it);
             if (p > 0 && p < best) best = p;
         }
-        return !seen ? -1 : best == int.MaxValue ? 0 : best;
+        var r = best == int.MaxValue ? 0 : best;
+        _upgradeMemo[npcId] = (key, r);
+        return r;
     }
+    private readonly Dictionary<int, ((int, int, int, int) Key, int Price)> _upgradeMemo = new();
 
     /// <summary>What wearing the item gains in <see cref="GearScore"/> over what it takes off; negative infinity when we
     /// may not wear it. Hands count as one: a two-hander takes off everything in both hands, and a shield or one-hander
