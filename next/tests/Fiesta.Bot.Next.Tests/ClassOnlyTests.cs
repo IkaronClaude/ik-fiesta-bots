@@ -1,0 +1,21 @@
+using Fiesta.Bot.Services;
+using Xunit;
+
+namespace Fiesta.Bot.Next.Tests;
+
+/// <summary>A class's own book leaves other classes out (client data is BYO: skipped without it).</summary>
+public class ClassOnlyTests
+{
+    private const string Res = "Z:/Client2026_Rebalanced/ressystem";
+
+    [Fact]
+    public void Devastate_book_is_for_a_class_and_not_for_every_class()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        var book = d.Item(4900)!;                   // Devastate [01] (GreatSwing01)
+        Assert.True(d.ClassRestricted(book.UseClass));
+        var potion = d.Item(3500)!;                 // HP Potion (Tier 1): every class
+        Assert.False(d.ClassRestricted(potion.UseClass));
+    }
+}

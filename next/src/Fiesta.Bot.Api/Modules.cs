@@ -1201,6 +1201,12 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>May our class use this item (ItemInfo UseClass against UseClassTypeInfo)?</summary>
     [LuaFn]
     public bool ClassOk(int itemId) => Ctx.Data.Item(itemId) is not { } it || (Ctx.Data as Fiesta.Bot.Services.ClientData)?.ClassAllowed(it.UseClass, Ctx.World.Self.ClassId) != false;
+    /// <summary>Is the item for our class and not for every class (its UseClass leaves some class out)? A shop selling such
+    /// a book is our class's master; one selling only books every class reads is not (NextA took the mage master Wishis
+    /// for its own and never asked the warrior master Marty again after level 34).</summary>
+    [LuaFn]
+    public bool ClassOnly(int itemId) => Ctx.Data.Item(itemId) is { } it && ClassOk(itemId)
+        && (Ctx.Data as Fiesta.Bot.Services.ClientData)?.ClassRestricted(it.UseClass) == true;
 
     /// <summary>Buy price.</summary>
     [LuaFn] public int BuyPrice(int itemId) => Ctx.Data.Item(itemId)?.BuyPrice ?? -1;
