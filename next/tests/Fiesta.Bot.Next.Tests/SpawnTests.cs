@@ -112,6 +112,32 @@ public class WatchedEmptyTests
         Assert.False(sv.WatchedEmpty("M", 18, X, Y, 150));
     }
 
+    /// <summary>An area ruled out stays ruled out across visits until the mob is seen there: counted per watch, it read 'not
+    /// watched' on the next visit and was picked again (L1Archer, EldGbl02 (4552,10475), 05:38 and 06:40).</summary>
+    [Fact]
+    public void An_area_watched_empty_stays_empty_after_leaving_and_coming_back()
+    {
+        var sv = Store();
+        const double X = 9000, Y = 9000;
+        long t = 2_000_000;
+        sv.Look("M", X, Y, t, ReadOnlySpan<(int, double, double)>.Empty);
+        for (var i = 0; i < 40; i++) { t += 5000; sv.Look("M", X, Y, t, ReadOnlySpan<(int, double, double)>.Empty); }
+        Assert.True(sv.WatchedEmpty("M", 18, X, Y, 150));
+        t += 600_000;                                                       // gone 10 min, then one look on coming back
+        sv.Look("M", X, Y, t, ReadOnlySpan<(int, double, double)>.Empty);
+        Assert.True(sv.WatchedEmpty("M", 18, X, Y, 150));
+        // two short visits add up: 100 s + 100 s empty, apart
+        var sv2 = Store();
+        long u = 2_000_000;
+        for (var v = 0; v < 2; v++)
+        {
+            sv2.Look("M", X, Y, u, ReadOnlySpan<(int, double, double)>.Empty);
+            for (var i = 0; i < 20; i++) { u += 5000; sv2.Look("M", X, Y, u, ReadOnlySpan<(int, double, double)>.Empty); }
+            Assert.Equal(v == 1, sv2.WatchedEmpty("M", 18, X, Y, 150));
+            u += 300_000;
+        }
+    }
+
     [Fact]
     public void Looks_far_apart_are_separate_watches()
     {
