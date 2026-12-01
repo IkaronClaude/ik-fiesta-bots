@@ -21,8 +21,10 @@ public readonly record struct TownPortalSpot(int Index, int MinLevel, int MapId,
 /// kept before they were recorded) - the spot's price asks whether any of them beats us one on one.</summary>
 public readonly record struct DangerMark(int MapId, double X, double Y, int MobLevel, int Attackers, double HpLost, bool Died, int OurLevel, double OurMaxHp, long AtUnixMs, double OurSpeed = 0, int[]? Mobs = null);
 
-/// <summary>A route between maps: the hops in order and the walking cost (world units, straight segments).</summary>
-public sealed record WorldRoute(IReadOnlyList<RouteHop> Hops, double Cost);
+/// <summary>A route between maps: the hops in order and the walking cost (world units, straight segments).
+/// <see cref="Deaths"/>: what the danger marks its walks pass (within <see cref="WorldAtlas.MarkRadius"/>) weigh, each
+/// once, as the caller weighs them (0 when not asked).</summary>
+public sealed record WorldRoute(IReadOnlyList<RouteHop> Hops, double Cost, double Deaths = 0);
 
 /// <summary>What the client itself knows about the world's layout, from its own tables: where NPCs stand and mobs
 /// spawn (MobCoordinate), the gate exits of each map (MapWayPoint rows marked as gates) and the waypoint graph its
@@ -341,9 +343,28 @@ public sealed class WorldAtlas
     /// longer clean walk beat a short walk through them (NextA took the portal to Sand Hill and walked past lv 34-39
     /// wolves and HobBs to Moonlight Tomb instead of Eld > Moonlight Tomb, 4 deaths in an hour).</param>
     public WorldRoute? Route(int fromMap, double fx, double fy, int toMap, double tx = double.NaN, double ty = double.NaN, Func<int, bool>? avoid = null,
-        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null, Func<DangerMark, double>? markWeight = null)
+        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null, Func<DangerMark, double>? markWeight = null,
+        Func<DangerMark, double>? markDeaths = null)
     {
-        lock (_gate) return RouteLocked(fromMap, fx, fy, toMap, tx, ty, avoid, dangerous, level, hazard, markWeight);
+        lock (_gate) return RouteLocked(fromMap, fx, fy, toMap, tx, ty, avoid, dangerous, level, hazard, markWeight, markDeaths);
+    }
+
+    // the marks within MarkRadius of a straight walk, added to seen (each counts once on a route)
+    private void MarksNear(int mapId, double ax, double ay, double bx, double by, HashSet<DangerMark> seen)
+    {
+        if (!_marks.TryGetValue(mapId, out var l) || l.Count == 0) return;
+        double dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        foreach (var m in l)
+        {
+            var t = l2 <= 0 ? 0 : Math.Clamp(((m.X - ax) * dx + (m.Y - ay) * dy) / l2, 0, 1);
+            if (Dist(m.X, m.Y, ax + t * dx, ay + t * dy) <= MarkRadius) seen.Add(m);
+        }
+    }
+    private static double Deaths(HashSet<DangerMark> seen, Func<DangerMark, double> markDeaths)
+    {
+        double d = 0;
+        foreach (var m in seen) d += Math.Max(0, markDeaths(m));
+        return d;
     }
 
     private readonly Dictionary<int, List<DangerMark>> _marks = new();
@@ -449,9 +470,15 @@ public sealed class WorldAtlas
     private readonly Dictionary<int, int> _easiest = new();
 
     private WorldRoute? RouteLocked(int fromMap, double fx, double fy, int toMap, double tx, double ty, Func<int, bool>? avoid = null,
-        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null, Func<DangerMark, double>? markWeight = null)
+        Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null, Func<DangerMark, double>? markWeight = null,
+        Func<DangerMark, double>? markDeaths = null)
     {
-        if (fromMap == toMap) return new WorldRoute([], double.IsNaN(tx) ? 0 : Dist(fx, fy, tx, ty));
+        if (fromMap == toMap)
+        {
+            var here = new HashSet<DangerMark>();
+            if (markDeaths is not null && !double.IsNaN(tx)) MarksNear(fromMap, fx, fy, tx, ty, here);
+            return new WorldRoute([], double.IsNaN(tx) ? 0 : Dist(fx, fy, tx, ty), markDeaths is null ? 0 : Deaths(here, markDeaths));
+        }
         if (!_nodesByMap.TryGetValue(fromMap, out var starts) || !_nodesByMap.ContainsKey(toMap)) return null;
         var n = _nodes.Count;
         var dist = new double[n]; var prev = new int[n];
@@ -495,7 +522,23 @@ public sealed class WorldAtlas
                 hops.Add(new RouteHop(_nodes[u].Map, _nodes[u].X, _nodes[u].Y, _nodes[v].Map, _portalLinks.TryGetValue((u, v), out var pl) ? pl.Index : -1));
         }
         hops.Reverse();
-        return new WorldRoute(hops, bestCost);
+        // the marks the walks pass: from us to the first node, each walk inside a map along the path, the last node to the spot
+        var passed = 0.0;
+        if (markDeaths is not null)
+        {
+            var seen = new HashSet<DangerMark>();
+            var first = best;
+            for (var v = best; prev[v] >= 0; v = prev[v])
+            {
+                var u = prev[v];
+                if (_nodes[u].Map == _nodes[v].Map) MarksNear(_nodes[u].Map, _nodes[u].X, _nodes[u].Y, _nodes[v].X, _nodes[v].Y, seen);
+                first = u;
+            }
+            MarksNear(fromMap, fx, fy, _nodes[first].X, _nodes[first].Y, seen);
+            if (!double.IsNaN(tx)) MarksNear(toMap, _nodes[best].X, _nodes[best].Y, tx, ty, seen);
+            passed = Deaths(seen, markDeaths);
+        }
+        return new WorldRoute(hops, bestCost, passed);
     }
 
     /// <summary>The route cost from a spot to EVERY reachable map in one search (one Dijkstra instead of one per target;

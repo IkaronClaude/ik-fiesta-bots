@@ -483,6 +483,26 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         => Ctx.Procedures.Start(new TravelProcedure(map, x < 0 ? double.NaN : x, x < 0 ? double.NaN : y, within, maxMobLevel < 0 ? int.MaxValue : maxMobLevel),
             ActionKind.Travel, CallingLayer, Ctx, 900000).Value;
 
+    /// <summary>The deaths the route from here to a spot is worth by the danger marks it passes (TravelProcedure.RouteDeaths);
+    /// a large number when no route is known. Kept per destination cell and our map for RouteDangerCacheMs: the planner
+    /// asks for every candidate.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)]
+    public double RouteDanger(string map, double x, double y)
+    {
+        if (Ctx.Data.Map(map ?? "") is not { } mi) return RouteNone;
+        var key = (W.Map.MapId, mi.Id, (int)(x / 200), (int)(y / 200));
+        if (_routeDanger.TryGetValue(key, out var hit) && Ctx.Now - hit.At <= RouteDangerCacheMs) return hit.D;
+        var d = TravelProcedure.RouteDeaths(Ctx, mi.Id, x, y);
+        if (double.IsInfinity(d)) d = RouteNone;
+        _routeDanger[key] = (d, Ctx.Now);
+        return d;
+    }
+    private readonly Dictionary<(int, int, int, int), (double D, long At)> _routeDanger = new();
+    /// <summary>How long a route's danger stands (bot behaviour).</summary>
+    public const long RouteDangerCacheMs = 30000;
+    /// <summary>What RouteDanger answers for no known route.</summary>
+    public const double RouteNone = 1e9;
+
     /// <summary>The level of the easiest hostile mob spawning on a map (-1 none / unknown map).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)]
     public int EasiestLevel(string map) => Ctx.Data.Map(map) is { } m ? Ctx.Atlas.EasiestMobLevel(m.Id, Hostile) : -1;

@@ -66,6 +66,21 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         return route?.Cost ?? double.PositiveInfinity;
     }
 
+    /// <summary>The deaths a trip from here to a spot is worth by the danger marks its route passes (each once, weighed as the
+    /// trip weighs it, in deaths: a death 1 x the root of the mobs on us, a survived fight its HP share / 2, fading with
+    /// levels, max HP and speed gained); infinity when no route is known. Deaths on the way count to the route (operator
+    /// 2026-12-01): L1Sentinel died on its way through EldPri01 to EldPriDn01 and L1Cleric through RouTemDn01 / ValDn01
+    /// (13:08-13:22) while the planner priced the trip in seconds only.</summary>
+    public static double RouteDeaths(AgentContext ctx, int toMap, double x, double y)
+    {
+        var w = ctx.World;
+        var (px, py) = w.Self.Pos;
+        if (ctx.Refused(toMap)) return double.PositiveInfinity;
+        var (avoid, hazard, marks) = Pricing(ctx);
+        var route = ctx.Atlas.Route(w.Map.MapId, px, py, toMap, x, y, avoid, null, w.Self.Level, hazard, marks, m => marks(m) / MarkCost / 2);
+        return route?.Deaths ?? double.PositiveInfinity;
+    }
+
     // how a route is priced for this bot now (shared by the trip and the cost of a trip)
     private static (Func<int, bool> Avoid, Func<SpawnArea, double> Hazard, Func<DangerMark, double> Marks) Pricing(AgentContext ctx)
     {
