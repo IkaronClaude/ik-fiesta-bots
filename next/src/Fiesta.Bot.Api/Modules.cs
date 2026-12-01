@@ -255,7 +255,7 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         for (var i = 0; i < n; i++)
         {
             var mob = W.Entities.MobId(s[i]);
-            var hit = Ctx.Knowledge.Mob(mob, MobFact.HitAvg); var iv = Ctx.Knowledge.Mob(mob, MobFact.AttackInterval);
+            var hit = Ctx.Hits.Of(Ctx, mob); var iv = Ctx.Knowledge.Mob(mob, MobFact.AttackInterval);
             sum += hit.Samples > 0 ? hit.Value / Math.Max(0.5, (iv.Samples > 0 ? iv.Value : 2000) / 1000.0) : 0;
         }
         return sum;
@@ -268,7 +268,7 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         var s = W.Entities.SlotOf(h);
         if (s < 0) return -1;
         var mob = W.Entities.MobId(s);
-        var hit = Ctx.Knowledge.Mob(mob, MobFact.HitAvg); var iv = Ctx.Knowledge.Mob(mob, MobFact.AttackInterval);
+        var hit = Ctx.Hits.Of(Ctx, mob); var iv = Ctx.Knowledge.Mob(mob, MobFact.AttackInterval);
         if (hit.Samples > 0) return hit.Value / Math.Max(0.5, (iv.Samples > 0 ? iv.Value : 2000) / 1000.0);
         var lv = W.Entities.Level(s); if (lv <= 0) lv = Ctx.Data.Mob(mob)?.Level ?? -1;
         var (pd, _) = Fiesta.Bot.Api.Burst.LevelPrior(Ctx, lv, Ctx.Data.Mob(mob)?.GradeType ?? -1);
@@ -339,7 +339,7 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     public double BurstIfEngaged(int h)
     {
         var sl = W.Entities.SlotOf(h); if (sl < 0) return 0;
-        var hit = Ctx.Knowledge.Mob(W.Entities.MobId(sl), MobFact.HitAvg);
+        var hit = Ctx.Hits.Of(Ctx, W.Entities.MobId(sl));
         return (hit.Samples > 0 ? hit.Value : 0) * (1 + PackAround(h, 300));
     }
     /// <summary>Is (x,y) inside h's aggro shape (detect circle offset 0.4 r along its facing; an unmeasured type sees like the pooled estimate)?</summary>
@@ -1792,7 +1792,7 @@ public sealed partial class KnowModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Family assist radius.</summary>
     [LuaFn] public (double V, double Lo, double Hi, int N) Assist(int familyId) { var e = Ctx.Knowledge.Assist(familyId); return (e.Value, e.Low, e.High, e.Samples); }
     /// <summary>Hits on us: average, max, samples.</summary>
-    [LuaFn] public (double Avg, double Max, int N) Hit(int mobId) { var e = Ctx.Knowledge.Mob(mobId, MobFact.HitAvg); return (e.Value, e.High, e.Samples); }
+    [LuaFn] public (double Avg, double Max, int N) Hit(int mobId) { var e = Ctx.Hits.Of(Ctx, mobId); return (e.Value, e.High, e.Samples); }
     /// <summary>Armour estimate (not fitted yet).</summary>
     [LuaFn] public (double Ac, double Mr, double Conf) Armour(int mobId) => (-1, -1, 0);
     /// <summary>Dungeon ratio (not learned yet).</summary>
