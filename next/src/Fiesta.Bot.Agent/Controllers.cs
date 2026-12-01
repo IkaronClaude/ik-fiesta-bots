@@ -60,7 +60,6 @@ public sealed class MoveController
     public long Replans;
     /// <summary>A re-plan of the walk under way is out.</summary>
     public bool Replanning => _replanning;
-    private (uint X, uint Y) _lastSentFrom;
     /// <summary>How long a refused leg's tiles stay blocked in an instance (bot behaviour: scripted doors there open
     /// within a room's fight).</summary>
     public const int InstanceBlockMs = 30_000;
@@ -354,7 +353,6 @@ public sealed class MoveController
         }
         if (Dist(fx, fy, tx, ty) < 1) { _leg++; StartLeg(ctx); return; }
         _legFx = fx; _legFy = fy; _legTx = tx; _legTy = ty; _legStart = ctx.Now;
-        _lastSentFrom = ((uint)fx, (uint)fy);
         ctx.Actions.Send(IntentEncoder.MoveRun((uint)fx, (uint)fy, (uint)tx, (uint)ty, _action.Value));
         var dd = Dist(fx, fy, tx, ty);
         if (dd > 1e-6) self.Facing = ((tx - fx) / dd, (ty - fy) / dd);
@@ -407,12 +405,26 @@ public sealed class MoveController
             case InboundKind.MoveFail:
             {
                 MoveFails++; LastMoveFailAt = ctx.Now;
-                var kind = Classify(_lastSentFrom, (evt.X, evt.Y));
+                // measured against the last position we told the game - a STOP's spot too, not only a leg's start: the
+                // STOP before a mount summon cuts a leg anywhere along it, and the game's answer read 239-673 u off the
+                // leg's start as five 'desyncs' an hour on NextA, each re-planned, though it lay 28 u from our STOP (03:58)
+                var stopAnswer = ctx.Actions.LastToldStop;
+                var kind = Classify(ctx.Actions.LastToldPos, (evt.X, evt.Y));
+                var believed = ctx.World.Self.Pos;
                 ctx.World.Self.Pos = (evt.X, evt.Y);
                 if (kind == MoveFailKind.Desync) Desyncs++;
-                ctx.Events.Raise(EventKind.MoveFailed, (long)kind);
                 if (ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Info))
-                    ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"MOVEFAIL {kind}: game has us at ({evt.X},{evt.Y}), our leg was ({_legFx:0},{_legFy:0})->({_legTx:0},{_legTy:0})");
+                    ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"MOVEFAIL {kind}{(stopAnswer ? " (to our STOP)" : "")}: game has us at ({evt.X},{evt.Y}), we told it ({ctx.Actions.LastToldPos.X},{ctx.Actions.LastToldPos.Y}), our leg was ({_legFx:0},{_legFy:0})->({_legTx:0},{_legTy:0})");
+                if (stopAnswer)
+                {
+                    // the game's word on where our STOP left us: its position is the truth (taken above). No leg was refused
+                    // - nothing is learned blocked and no refusal counts; an order still running re-plans from here
+                    if (kind == MoveFailKind.Desync)
+                        ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"move: position corrected to the game's ({evt.X},{evt.Y}), {Dist(believed.X, believed.Y, evt.X, evt.Y):0} from where we believed (after our STOP)");
+                    if (Moving || _order is not null) { _leg = -1; _path.Clear(); Plan(ctx); }
+                    break;
+                }
+                ctx.Events.Raise(EventKind.MoveFailed, (long)kind);
                 // a desync: the game's position is the truth (taken above); the re-plan below starts from it
                 if (kind == MoveFailKind.Desync && Rooted(ctx))
                 {
@@ -422,7 +434,7 @@ public sealed class MoveController
                 }
                 if (kind == MoveFailKind.Desync)
                 {
-                    ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"move: position corrected to the game's ({evt.X},{evt.Y}), {Dist(_legFx, _legFy, evt.X, evt.Y):0} from where we believed; re-planning from there");
+                    ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"move: position corrected to the game's ({evt.X},{evt.Y}), {Dist(believed.X, believed.Y, evt.X, evt.Y):0} from where we believed; re-planning from there");
                 }
                 if (!Moving && _order is null) break;
                 if (kind == MoveFailKind.Blocked && Moving)
