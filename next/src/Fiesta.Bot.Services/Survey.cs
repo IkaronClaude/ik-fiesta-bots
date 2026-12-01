@@ -341,6 +341,22 @@ public sealed class SurveyStore
 
     /// <summary>Maps with a catalogue.</summary>
     public IEnumerable<string> Maps => _maps.Keys;
+
+    /// <summary>Load every saved map catalogue and build its look mirrors (call off the tick at host start): loaded on first
+    /// use inside a brain tick, they took atlas.mobSpot to 15-33 ms a call for the first plan after each restart (NextA,
+    /// eight budget overruns in 3 s, 02:34:38-41).</summary>
+    public void Preload()
+    {
+        if (_dir is null || !Directory.Exists(_dir)) return;
+        foreach (var f in Directory.EnumerateFiles(_dir, "*.json"))
+        {
+            var map = Path.GetFileNameWithoutExtension(f);
+            var s = Of(map);
+            int[] mobs;
+            lock (_lock) { Mirror(s); mobs = s.Mobs.Keys.ToArray(); }
+            foreach (var m in mobs) CachedRespawnMs(map, m);
+        }
+    }
 }
 
 /// <summary>A coverage sweep of a map's walkable area: cells of side sight x sqrt 2 (a cell is wholly seen from its
