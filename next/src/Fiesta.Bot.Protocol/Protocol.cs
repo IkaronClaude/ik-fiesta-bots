@@ -485,9 +485,10 @@ public sealed class CombatDecoder : IPacketDecoder
                 if (p.Length < 3) return;
                 e.Kind = InboundKind.Souls; e.Handle = Rd.U16(p, 0) == 0xFFFF ? -1 : Rd.U16(p, 0); e.A = p[2];
                 break;
-            case 0x2447:   // SWING_START {attacker, defender, ...}
+            case 0x2447:   // SWING_START {attacker, defender, actioncode u8, attackspeed u16, damageindex, attacksequence}
                 if (p.Length < 4) return;
                 e.Kind = InboundKind.SwingStart; e.Handle = Rd.U16(p, 0); e.Handle2 = Rd.U16(p, 2);
+                e.A = p.Length >= 7 ? Rd.U16(p, 5) : 0;   // the swing's attack speed (ms): its hit lands within it
                 break;
             case 0x2009:   // SOMEONECHANGEMODE {handle, mode}
                 if (p.Length < 3) return;

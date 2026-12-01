@@ -71,6 +71,15 @@ public sealed class SelfState
     public int MountHunger { get; internal set; } = -1;
     /// <summary>Dead.</summary>
     public bool Dead { get; internal set; }
+    /// <summary>When the last swing started on us has landed at the latest (its start + its attack speed, SWING_START), -1
+    /// none. A swing started before our death still lands after an instant revive - wherever the revive put us.</summary>
+    public long SwingDueAt { get; internal set; } = -1;
+    /// <summary>When we last revived, -1 never.</summary>
+    public long RevivedAt { get; internal set; } = -1;
+    /// <summary>The abnormal state the game put on us with the last revive (its stasis: we are not attacked while it holds),
+    /// -1 none seen. Learned from the wire: the first timed state on us within <see cref="WorldState.ReviveGuardWindowMs"/>
+    /// of the revive (NextA: abstate 291 for 5000 ms, 54 ms after the revive, GblDn01 14:59:51).</summary>
+    public int ReviveGuardState { get; internal set; } = -1;
     /// <summary>Battle mode asserted this zone session.</summary>
     public bool BattleMode { get; internal set; }
     /// <summary>Soul stone reserves.</summary>
@@ -838,6 +847,9 @@ public sealed class NpcState
 public sealed class WorldState
 {
     /// <summary>A hit within this long keeps us in combat (bot behaviour).</summary>
+    /// <summary>How soon after a revive the state the game puts on us counts as the revive's stasis (the map login that
+    /// follows the revive; bot behaviour, wider than the 54 ms seen).</summary>
+    public const long ReviveGuardWindowMs = 2000;
     public const int CombatWindowMs = 8000;
     private readonly int[] _versions = new int[8];
     /// <summary>Self.</summary>
@@ -1182,6 +1194,8 @@ public sealed class WorldState
                 if (e.Handle < 0 || e.Handle == me || me < 0)
                 {
                     Self.SetAbstate((int)e.A, e.B == 1, e.C > 0 ? now + e.C : long.MaxValue, now);
+                    if (e.B == 1 && e.C > 0 && Self.ReviveGuardState < 0 && Self.RevivedAt >= 0 && now - Self.RevivedAt <= ReviveGuardWindowMs)
+                        Self.ReviveGuardState = (int)e.A;
                     if (e.B == 1 && e.C > 0 && Data is ClientData hcd && hcd.IsHotState((int)e.A)) Fight.HotStarted(e.C);
                     // a no-act abstate (fear, stun) on us: its time counts against every type on us now (the wire does not
                     // name the caster; fights without it dilute the share of a type that never casts it)
@@ -1296,6 +1310,7 @@ public sealed class WorldState
                 {
                     var s = Entities.SlotOf(e.Handle);
                     if (s >= 0) { Entities.TargetH[s] = me; Entities.TargetAt[s] = now; Entities.SwingStartAt[s] = now; }
+                    if (e.A > 0) Self.SwingDueAt = Math.Max(Self.SwingDueAt, now + e.A);
                 }
                 break;
             case InboundKind.OtherSkillStart:
@@ -1481,6 +1496,7 @@ public sealed class WorldState
                     Entities.Clear(); Grid.Clear(); _hadUsN = 0; SetMap((int)e.A, Data?.Map((int)e.A)?.MapName ?? "");
                 }
                 Self.ServerPos = (e.X, e.Y); Self.Pos = (e.X, e.Y); Self.SpawnedAt = now;
+                Self.RevivedAt = now; Self.ReviveGuardState = -1;
                 // again at the revive: hits and chases that landed between the death menu and here re-marked their mobs as
                 // on us (judged against the old spawn), and the fight picked the Zombie that killed us and walked 7.9k u back
                 // into the pack from the revive point (NextA, EldCem01 10:13:37). We now stand elsewhere: a mob that still

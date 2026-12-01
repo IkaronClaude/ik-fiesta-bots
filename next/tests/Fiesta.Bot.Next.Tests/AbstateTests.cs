@@ -156,6 +156,43 @@ public class AbstateTests
         Assert.False(t.Ctx.World.Self.Dead, "no revive answer and HP 31: still read dead");
     }
 
+    /// <summary>A swing started on us before our death lands after an instant revive (NextA, GblDn01 14:59:51): the revive
+    /// waits until every started swing is due.</summary>
+    [Fact]
+    public void The_revive_waits_for_the_swings_started_on_us()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var me = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        t.Ev(InboundKind.EntityAppeared, h: Mob, a: (long)EntityKind.Mob, b: 1, x: 5050, y: 5000);
+        t.Ev(InboundKind.SwingStart, h: Mob, h2: me, a: 1500);
+        t.Tick();
+        t.Ev(InboundKind.DeadMenu, a: 180);
+        t.Tick();
+        t.Ctx.Procedures.Start(new ReviveProcedure(), ActionKind.Revive, 0, t.Ctx, 30000);
+        t.Tick(10, 50);   // 0.5 s in: the swing is still due
+        Assert.DoesNotContain(IntentEncoder.OpRevive, t.Sent);
+        t.Tick(30, 50);   // 2 s in: it has landed
+        Assert.Contains(IntentEncoder.OpRevive, t.Sent);
+    }
+
+    /// <summary>The state the game puts on us with a revive is its stasis (NextA: 291 for 5000 ms, 54 ms after it).</summary>
+    [Fact]
+    public void The_revive_stasis_is_the_state_put_on_us_with_the_revive()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        t.Ev(InboundKind.SelfAbstate, a: 77, b: 1, c: 9000);   // before the revive: not it
+        t.Ev(InboundKind.DeadMenu, a: 180);
+        t.Tick();
+        t.Ev(InboundKind.Revive, a: t.Ctx.World.Map.MapId, b: 1, x: 100, y: 100);
+        t.Tick();
+        t.Ev(InboundKind.SelfAbstate, a: 291, b: 1, c: 5000);
+        t.Tick();
+        Assert.Equal(291, t.Ctx.World.Self.ReviveGuardState);
+        Assert.True(t.Ctx.World.Self.AbstateLeftMs(291, t.Clock.NowMs) > 4000);
+    }
+
     [Fact]
     public void A_mob_that_stopped_attacking_is_no_longer_on_us()
     {
