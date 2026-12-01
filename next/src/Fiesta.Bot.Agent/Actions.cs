@@ -454,7 +454,7 @@ public static class ErrorCodes
         0x0FC1 => "cast refused: right after our map entry",
         0x0FC9 => "cast refused: not enough SP",
         0x0FCB => "cast refused: cannot find the target",
-        0x0FCD => "cast refused: the target spawned moments ago (\"Skill has not been finished normally.\")",
+        0x0FCD => "cast refused: the game will not start it now - a target that spawned moments ago, or a stun still on (\"Skill has not been finished normally.\")",
         0x0FD5 => "cast refused: not enough SP",
         0x0FDC => "cast refused: not enough HP",
         0x0700 => "item used",

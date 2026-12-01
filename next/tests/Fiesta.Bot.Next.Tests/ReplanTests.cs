@@ -174,6 +174,9 @@ public class ReplanTests
         t.Ev(InboundKind.EntityAppeared, h: 2002, a: spawning, b: 1, x: 5080, y: 5020);
         t.Tick();
         Assert.Equal(0, GameRules.SpawnGuardLeftMs(t.Ctx, t.Ctx.World.Entities.SlotOf(2002)));
+        // held like any other refusal (re-sent every tick it drew 17 refusals in 0.8 s, NextA 03:40), then free
+        Assert.Equal(CanUseReason.Casting, GameRules.CanUse(t.Ctx, 0, 2002));
+        t.Clock.NowMs += CombatController.RefusedCastHoldMs; t.Tick();
         Assert.Equal(CanUseReason.Ok, GameRules.CanUse(t.Ctx, 0, 2002));
     }
 }
