@@ -35,15 +35,23 @@ public static class Burst
     /// <summary>Deaths to a type at our level, with no kill there, that make it one that beats us (bot behaviour).</summary>
     public const int StrongerDeaths = 2;
 
-    public static (bool Stronger, double TtkS, double TtdS) OneOnOne(AgentContext ctx, int mobId)
+    /// <summary>Our seconds per HP point over every kill (Economy.SecondsPerHp), worked out once a tick: it walks every
+    /// type's record, and the pull's burst asks it for each mob it weighs.</summary>
+    internal static double Sph(AgentContext ctx)
     {
-        if (ctx.OneOnOneTick != ctx.Now)
+        if (ctx.SphTick != ctx.Now)
         {
-            ctx.OneOnOneTick = ctx.Now; ctx.OneOnOneMemo.Clear();
+            ctx.SphTick = ctx.Now;
             ctx.OneOnOneSph = ctx.World.Economy.SecondsPerHp(id => ctx.Data.Mob(id)?.MaxHp ?? 0);
         }
+        return ctx.OneOnOneSph;
+    }
+
+    public static (bool Stronger, double TtkS, double TtdS) OneOnOne(AgentContext ctx, int mobId)
+    {
+        if (ctx.OneOnOneTick != ctx.Now) { ctx.OneOnOneTick = ctx.Now; ctx.OneOnOneMemo.Clear(); }
         if (ctx.OneOnOneMemo.TryGetValue(mobId, out var r)) return r;
-        r = OneOnOneNow(ctx, mobId, ctx.OneOnOneSph);
+        r = OneOnOneNow(ctx, mobId, Sph(ctx));
         ctx.OneOnOneMemo[mobId] = r;
         return r;
     }
@@ -388,7 +396,7 @@ public static class Burst
         var horizon = 0.0;
         if (!double.IsPositiveInfinity(fightX) && !double.IsNaN(fightX) && targetSlot >= 0)
         {
-            var sphH = w.Economy.SecondsPerHp(id => ctx.Data.Mob(id)?.MaxHp ?? 0);
+            var sphH = Sph(ctx);
             var thp = w.Entities.Hp(targetSlot) > 0 ? w.Entities.Hp(targetSlot) : ctx.Data.Mob(w.Entities.MobId(targetSlot))?.MaxHp ?? 0;
             if (sphH > 0 && thp > 0) horizon = sphH * thp;
         }
