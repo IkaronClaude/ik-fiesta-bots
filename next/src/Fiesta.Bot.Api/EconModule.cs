@@ -26,6 +26,12 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     /// Once per death; false when it was counted already.</summary>
     [LuaFn] public bool DiedHunting(int mobId) => Ctx.World.Economy.CreditDeath(mobId, Ctx.World.Self.Level);
 
+    /// <summary>The share of our fights with a mob type that we spent unable to act under the states it put on us (a fear,
+    /// a stun), 0 none measured: a type above 0 disables us.</summary>
+    [LuaFn] public double DisabledShare(int mobId) => Ctx.World.Economy.Mob(mobId).DisabledShare;
+    /// <summary>Ms we spent feared (walked about at random) while this mob type was on us, 0 none: a type above 0 fears us.</summary>
+    [LuaFn] public double FearMs(int mobId) => Ctx.World.Economy.Mob(mobId).FearMs;
+
     /// <summary>Our death rate per fight outcome over every mob type (deaths / (kills + deaths)), -1 none yet.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)] public double DeathRate() => Ctx.World.Economy.DeathRate();
 

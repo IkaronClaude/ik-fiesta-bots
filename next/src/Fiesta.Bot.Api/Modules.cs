@@ -83,6 +83,8 @@ public sealed partial class SelfModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public double SpPct() => S.SpPct;
     /// <summary>Believed position.</summary>
     [LuaFn] public (double X, double Y) Pos() => S.Pos;
+    /// <summary>Is a state on us that stops us acting (a stun, a fear: its no-act action in the client data)?</summary>
+    [LuaFn] public bool Disabled() => GameRules.Stunned(Ctx);
     /// <summary>Map short name.</summary>
     [LuaFn(Alloc = Alloc.LuaString)] public string Map() => Ctx.World.Map.MapName;
     /// <summary>Map id.</summary>
@@ -478,6 +480,81 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
             }
         return (-1, -1);
     }
+    /// <summary>Where to fight <paramref name="target"/> (a mob that disables us: its fear walks us at random, often into
+    /// other mobs): a walkable spot within r, reached without a detour or waking a mob on the way, as far as it can be from
+    /// every other mob's sight, and among those the one walls close in most (a corner keeps the fear's walk short). The
+    /// target follows us there (operator 2026-12-01: fight Robo pushed into a corner as far from other mobs as possible;
+    /// after a fear drag it right back). Our own spot is a candidate; (-1, -1) when none is walkable.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public (double X, double Y) AnchorSpot(int target, double r)
+    {
+        var mesh = Ctx.Nav.Mesh(W.Map.MapName);
+        if (mesh is null) return (-1, -1);
+        var (px, py) = W.Self.Pos;
+        var (ptx, pty) = BlockLayer.ToTile(px, py);
+        var ours = mesh.RegionAt(ptx, pty);
+        if (ours < 0) return (-1, -1);
+        var comp = mesh.Component[ours];
+        var s = Ctx.Scratch(1024);
+        var n = W.Grid.Query(px, py, r + 1500, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
+        double bx = px, by = py, best = AnchorScore(mesh, s, n, target, px, py);
+        var searches = 0;
+        Span<(double X, double Y, double S)> cand = stackalloc (double, double, double)[64];
+        var cn = 0;
+        for (var ring = 1; ring <= 4; ring++)
+            for (var k = 0; k < 16; k++)
+            {
+                var a = k * Math.PI / 8; var d = r * ring / 4;
+                double x = px + Math.Cos(a) * d, y = py + Math.Sin(a) * d;
+                var (tx, ty) = BlockLayer.ToTile(x, y);
+                var reg = mesh.RegionAt(tx, ty);
+                if (reg < 0 || mesh.Component[reg] != comp) continue;
+                var sc = AnchorScore(mesh, s, n, target, x, y);
+                if (sc > best && cn < cand.Length) cand[cn++] = (x, y, sc);
+            }
+        // the best first, each checked walkable without a detour or a fresh mob woken on the way
+        for (var pass = 0; pass < cn && searches < SafeSpotSearches; pass++)
+        {
+            var bi = -1;
+            for (var i = 0; i < cn; i++) if (cand[i].S > best && (bi < 0 || cand[i].S > cand[bi].S)) bi = i;
+            if (bi < 0) break;
+            var (x, y, sc) = cand[bi]; cand[bi].S = double.NegativeInfinity;
+            searches++;
+            var path = PathSearch.Find(mesh, px, py, x, y);
+            if (path.Status != PathStatus.Ready || path.Partial || path.Length > SafeDetour * MoveController.Dist(px, py, x, y)) continue;
+            if (PathWakesMobs(path, px, py, s, n)) continue;
+            bx = x; by = y; best = sc;
+            break;
+        }
+        return (bx, by);
+    }
+    // a spot's worth for the anchor: its clearance from the nearest other mob's sight (capped at AnchorClearEnough, past
+    // which more distance buys nothing) plus AnchorClearEnough / 8 for each of 8 directions walled within AnchorWallProbe
+    // (a full ring of walls is worth being clear of every sight)
+    private double AnchorScore(Fiesta.Bot.Services.NavMesh mesh, Span<int> mobs, int n, int target, double x, double y)
+    {
+        var g = AnchorClearEnough;
+        for (var i = 0; i < n; i++)
+        {
+            if (W.Entities.HandleOf(mobs[i]) == target || GameRules.IsGather(Ctx, mobs[i])) continue;
+            var (cx, cy, rad) = DetectCircle(mobs[i]);
+            g = Math.Min(g, MoveController.Dist(cx, cy, x, y) - rad);
+        }
+        var w = 0;
+        for (var k = 0; k < 8; k++)
+        {
+            var a = k * Math.PI / 4;
+            var (tx, ty) = BlockLayer.ToTile(x + Math.Cos(a) * AnchorWallProbe, y + Math.Sin(a) * AnchorWallProbe);
+            if (mesh.RegionAt(tx, ty) < 0) w++;
+        }
+        return g + w * AnchorClearEnough / 8.0;
+    }
+    /// <summary>Clearance from every other mob's sight past which a fight spot is clear enough (bot behaviour).</summary>
+    public const double AnchorClearEnough = 600;
+    /// <summary>How far a wall may be to close a direction in for the anchor's corner (bot behaviour: about a fear's few
+    /// steps).</summary>
+    public const double AnchorWallProbe = 150;
+
     // does the walk pass inside the detect radius of a mob that is not on us yet? (the ones on us are what we run from;
     // running past a fresh one drags it along too - operator: the escape must not run through other enemies)
     private bool PathWakesMobs(PathResult path, double px, double py, Span<int> mobs, int n)
