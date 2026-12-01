@@ -101,6 +101,15 @@ public sealed class Economy
         public int Abandons;
         /// <summary>On trips: ms we spent fighting this type, and the distance walked inside its spawn areas.</summary>
         public long TripFightMs; public long TripStretch;
+        /// <summary>Kills and their exp at our level <see cref="ExpLevel"/> (the latest level we killed the type at): what a
+        /// kill pays falls as we outlevel the type, and the all-time average kept paying for kills long worthless - NextA's
+        /// 187 SilverySlime kills read 34 exp each while at level 41 its kills paid nothing for 20 min (RouTemDn01 08:17-08:37).</summary>
+        public int ExpLevel; public int LvKills; public long LvExp;
+        /// <summary>Exp per kill at <paramref name="level"/>: measured there, else at the latest level measured (what the
+        /// type paid most recently), else the all-time average; -1 no kill.</summary>
+        public readonly double ExpPerKillAt(int level) =>
+            LvKills > 0 && ExpLevel > 0 && ExpLevel <= level ? (double)LvExp / LvKills : Kills > 0 ? (double)Exp / Kills : -1;
+        internal void AtLevel(int level) { if (level > 0 && ExpLevel != level) { ExpLevel = level; LvKills = 0; LvExp = 0; } }
     }
     /// <summary>A trip walked <paramref name="units"/> inside a spawn area of this type.</summary>
     internal void TripWalked(int mobId, double units) { if (mobId < 0 || units <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripStretch += (long)units; _mobs[mobId] = c; }
@@ -148,11 +157,12 @@ public sealed class Economy
 
     /// <summary>Our first hit on a mob starts a fight against its type (the next stones are charged to it).</summary>
     internal void FightStart(int mobId, long now) { if (_fightMob != mobId || _fightStart < 0) { _fightMob = mobId; _fightStart = now; } }
-    internal void Killed(int mobId, long firstHitAt, long now)
+    internal void Killed(int mobId, long firstHitAt, long now, int level = 0)
     {
         if (mobId < 0) return;
         var c = _mobs.GetValueOrDefault(mobId);
         c.Kills++; if (firstHitAt >= 0) c.FightMs += now - firstHitAt;
+        if (level > 0) { c.AtLevel(level); c.LvKills++; }
         _mobs[mobId] = c;
         if (_fightMob == mobId) { _fightMob = -1; _fightStart = -1; }
     }
@@ -166,7 +176,16 @@ public sealed class Economy
         if (_fightMob == mobId) { _fightMob = -1; _fightStart = -1; }
     }
     internal void StoneUsed() { if (_fightMob >= 0) { var c = _mobs.GetValueOrDefault(_fightMob); c.Stones++; _mobs[_fightMob] = c; } }
-    internal void KillExp(int mobId, long exp, long now = -1) { if (mobId >= 0) { var c = _mobs.GetValueOrDefault(mobId); c.Exp += exp; _mobs[mobId] = c; } if (now >= 0 && exp > 0) Recovered(now); }
+    internal void KillExp(int mobId, long exp, long now = -1, int level = 0)
+    {
+        if (mobId >= 0)
+        {
+            var c = _mobs.GetValueOrDefault(mobId); c.Exp += exp;
+            if (level > 0) { c.AtLevel(level); c.LvExp += exp; }
+            _mobs[mobId] = c;
+        }
+        if (now >= 0 && exp > 0) Recovered(now);
+    }
     internal void OtherExp(long exp, long now = -1) { _questExp += exp; if (now >= 0 && exp > 0) Recovered(now); }
     internal void DiedTo(int mobId) { if (mobId >= 0 && _deathTypes.Add(mobId)) { var c = _mobs.GetValueOrDefault(mobId); c.Deaths++; _mobs[mobId] = c; } }
     // the mob types the current death was counted against (each once)
@@ -237,7 +256,7 @@ public sealed class Economy
         for (var i = 0; i < Minutes; i++)
             if (_exp[i] != 0 || _earn[i] != 0 || _spend[i] != 0 || _stones[i] != 0 || _deaths[i] != 0)
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i]]);
-        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons });
+        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen);
     }
@@ -257,7 +276,8 @@ public sealed class Economy
         }
         foreach (var (id, v) in s.Mobs)
             if (v.Length >= 5) _mobs[id] = new MobCost { Kills = (int)v[0], FightMs = v[1], Stones = (int)v[2], Exp = v[3], Deaths = (int)v[4],
-                TripFightMs = v.Length >= 7 ? v[5] : 0, TripStretch = v.Length >= 7 ? v[6] : 0, Abandons = v.Length >= 8 ? (int)v[7] : 0 };
+                TripFightMs = v.Length >= 7 ? v[5] : 0, TripStretch = v.Length >= 7 ? v[6] : 0, Abandons = v.Length >= 8 ? (int)v[7] : 0,
+                ExpLevel = v.Length >= 11 ? (int)v[8] : 0, LvKills = v.Length >= 11 ? (int)v[9] : 0, LvExp = v.Length >= 11 ? v[10] : 0 };
         _questExp = s.QuestExp;
         DonatedCen = Math.Max(DonatedCen, s.DonatedCen);
         if (s.DeathRecoveries is { } dr) { _recoveries.Clear(); foreach (var ms in dr.TakeLast(RecoveriesKept)) if (ms > 0) _recoveries.Add(ms); }

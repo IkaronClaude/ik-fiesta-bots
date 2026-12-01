@@ -18,7 +18,7 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     public (int Kills, double KillMs, double StonesPerKill, double ExpPerKill, int Deaths) Mob(int mobId)
     {
         var c = Ctx.World.Economy.Mob(mobId);
-        return c.Kills == 0 ? (0, -1, -1, -1, c.Deaths) : (c.Kills, (double)c.FightMs / c.Kills, (double)c.Stones / c.Kills, (double)c.Exp / c.Kills, c.Deaths);
+        return c.Kills == 0 ? (0, -1, -1, -1, c.Deaths) : (c.Kills, (double)c.FightMs / c.Kills, (double)c.Stones / c.Kills, c.ExpPerKillAt(Ctx.World.Self.Level), c.Deaths);
     }
 
     /// <summary>Count the death just suffered against a mob type that did not hit us - the target we died hunting - so its

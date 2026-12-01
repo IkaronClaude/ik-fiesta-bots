@@ -284,4 +284,25 @@ public class DeathRateTests
         }), 0, 0);
         Assert.Equal(0.25, e.DeathRate(), 9);
     }
+
+    /// <summary>What a kill pays is measured at our level (else the latest level measured), not over all time: NextA's 187
+    /// SilverySlime kills read 34 exp each while at level 41 they paid nothing for 20 min (RouTemDn01 08:17-08:37).</summary>
+    [Fact]
+    public void Exp_per_kill_is_the_level_we_kill_at()
+    {
+        using var t = new TestBot();
+        var e = t.Ctx.World.Economy;
+        e.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]>
+        {
+            [347] = [187, 180005, 37, 6285, 1, 0, 0, 0, 41, 5, 0],   // five kills at level 41, nothing paid
+            [348] = [10, 10000, 0, 500, 0, 0, 0, 0, 30, 4, 240],     // last killed at level 30: 60 a kill there
+            [349] = [10, 10000, 0, 500, 0, 0, 0, 0],                 // a ledger from before levels were kept
+        }), 0, 0);
+        Assert.Equal(0, e.Mob(347).ExpPerKillAt(41));
+        Assert.Equal(60, e.Mob(348).ExpPerKillAt(41));               // the latest level's rate, not the all-time 50
+        Assert.Equal(50, e.Mob(349).ExpPerKillAt(41));
+        // and the levels survive a save
+        var again = e.Export(0, 0).Mobs[347];
+        Assert.Equal(new long[] { 41, 5, 0 }, again[8..]);
+    }
 }
