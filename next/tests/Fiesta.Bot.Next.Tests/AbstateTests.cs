@@ -193,6 +193,36 @@ public class AbstateTests
         Assert.True(t.Ctx.World.Self.AbstateLeftMs(291, t.Clock.NowMs) > 4000);
     }
 
+    /// <summary>A mob fighting another player is not ours to hunt until it is done with them (L1Cleric chased L1Joker's
+    /// skeletons, RouTemDn01 16:04); one that turns on us is ours again.</summary>
+    [Fact]
+    public void A_mob_fighting_another_player_is_not_huntable()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.EntityAppeared, h: Mob, a: (long)EntityKind.Mob, b: 1, x: 5300, y: 5000);
+        t.Ev(InboundKind.EntityAppeared, h: 4321, a: (long)EntityKind.Player, b: 0, x: 5600, y: 5000);
+        t.Tick(2);
+        var w = t.Ctx.World;
+        var slot = w.Entities.SlotOf(Mob);
+        Assert.True((w.KindOf(slot, t.Clock.NowMs) & EntityKind.Huntable) != 0);
+        t.Ev(InboundKind.SwingStart, h: Mob, h2: 4321, a: 1500);       // it swings at them
+        t.Tick();
+        var k = w.KindOf(slot, t.Clock.NowMs);
+        Assert.True((k & EntityKind.Engaged) != 0);
+        Assert.Equal(0, (int)(k & EntityKind.Huntable));
+        // the other way round counts too, and the engagement wears off
+        t.Tick(1, (int)EntityTable.AggroWindowMs + 50);
+        Assert.True((w.KindOf(slot, t.Clock.NowMs) & EntityKind.Huntable) != 0);
+        t.Ev(InboundKind.SwingStart, h: 4321, h2: Mob, a: 1500);
+        t.Tick();
+        Assert.Equal(0, (int)(w.KindOf(slot, t.Clock.NowMs) & EntityKind.Huntable));
+        // it turns on us: ours
+        var me = w.Self.Handle >= 0 ? w.Self.Handle : 1000;
+        t.Ev(InboundKind.SwingStart, h: Mob, h2: me, a: 1500);
+        t.Tick();
+        Assert.True((w.KindOf(slot, t.Clock.NowMs) & EntityKind.Huntable) != 0);
+    }
+
     [Fact]
     public void A_mob_that_stopped_attacking_is_no_longer_on_us()
     {
