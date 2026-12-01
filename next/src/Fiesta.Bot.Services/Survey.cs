@@ -40,15 +40,19 @@ public sealed class SurveyStore
         public Dictionary<string, long> Looked { get; set; } = new();
         /// <summary>When a mob type was last in a look cell ("cx,cy:mob"), in view or appearing (unix ms).</summary>
         public Dictionary<string, long> Present { get; set; } = new();
-        /// <summary>When the current watch of each look cell began (unix ms): looks closer together than
-        /// <see cref="LookGapMs"/> are one watch. With only the last look kept, a cell watched empty for minutes could not be
-        /// told from one glanced at once.</summary>
-        public Dictionary<string, long> LookedFrom { get; set; } = new();
-        // the same three keyed by numbers (built from the saved ones on first use, written alongside): the stale check runs
+        /// <summary>How long bots have watched each look cell in all (ms): looks closer together than <see cref="LookGapMs"/>
+        /// add their gap, the time between visits does not. With only the last look kept, a cell watched empty for minutes
+        /// could not be told from one glanced at once; with only the current watch counted, an area ruled out became
+        /// 'not watched' again on the next visit and was picked again (L1Archer, EldGbl02 (4552,10475), 05:38 and 06:40).</summary>
+        public Dictionary<string, long> WatchedMs { get; set; } = new();
+        /// <summary>A look cell's <see cref="WatchedMs"/> when a mob type was last there ("cx,cy:mob").</summary>
+        public Dictionary<string, long> WatchedAtPresent { get; set; } = new();
+        // the same four keyed by numbers (built from the saved ones on first use, written alongside): the stale check runs
         // per sighting inside atlas.mobSpot, and string keys there took it to 15-38 ms a call (brains suspended, 00:17-00:21)
         internal Dictionary<long, long>? LookedN;
         internal Dictionary<(long, int), long>? PresentN;
-        internal Dictionary<long, long>? LookedFromN;
+        internal Dictionary<long, long>? WatchedMsN;
+        internal Dictionary<(long, int), long>? WatchedAtPresentN;
     }
 
     /// <summary>The grid looks and presence are kept on (world units; bot behaviour: a few cells inside one sight radius).</summary>
@@ -65,11 +69,16 @@ public sealed class SurveyStore
     private static void Mirror(MapSurvey s)
     {
         if (s.LookedN is not null) return;
-        s.LookedN = new(); s.PresentN = new(); s.LookedFromN = new();
+        s.LookedN = new(); s.PresentN = new(); s.WatchedMsN = new(); s.WatchedAtPresentN = new();
         foreach (var (k, v) in s.Looked)
             if (ParseCell(k, out var c)) s.LookedN[c] = v;
-        foreach (var (k, v) in s.LookedFrom)
-            if (ParseCell(k, out var c)) s.LookedFromN[c] = v;
+        foreach (var (k, v) in s.WatchedMs)
+            if (ParseCell(k, out var c)) s.WatchedMsN[c] = v;
+        foreach (var (k, v) in s.WatchedAtPresent)
+        {
+            var i = k.IndexOf(':');
+            if (i > 0 && ParseCell(k[..i], out var c) && int.TryParse(k[(i + 1)..], out var m)) s.WatchedAtPresentN[(c, m)] = v;
+        }
         foreach (var (k, v) in s.Present)
         {
             var i = k.IndexOf(':');
@@ -172,13 +181,11 @@ public sealed class SurveyStore
                     double mx = (cx + 0.5) * LookCell, my = (cy + 0.5) * LookCell;
                     if (Math.Sqrt((mx - x) * (mx - x) + (my - y) * (my - y)) + half > r) continue;
                     var cell = ((long)cx << 32) | (uint)cy;
-                    // a watch continues while the looks come close together; a gap starts a new one
-                    var seenBefore = s.LookedN!.TryGetValue(cell, out var prev);
-                    var goesOn = seenBefore && unixMs - prev <= LookGapMs;
-                    if (!goesOn || !s.LookedFromN!.ContainsKey(cell))
+                    // looks close together add their gap to the cell's watched time; the time between visits does not
+                    if (s.LookedN!.TryGetValue(cell, out var prev) && unixMs - prev <= LookGapMs && unixMs > prev)
                     {
-                        var from = goesOn ? prev : unixMs;
-                        s.LookedFrom[$"{cx},{cy}"] = from; s.LookedFromN![cell] = from;
+                        var w = s.WatchedMsN!.GetValueOrDefault(cell) + (unixMs - prev);
+                        s.WatchedMs[$"{cx},{cy}"] = w; s.WatchedMsN[cell] = w;
                     }
                     s.Looked[$"{cx},{cy}"] = unixMs;
                     s.LookedN![cell] = unixMs;
@@ -199,8 +206,9 @@ public sealed class SurveyStore
         return looked - there > StaleRespawns * respawnMs;
     }
     /// <summary>Has an area (a client spawn area, a hunt zone) been watched without the mob long enough to say it holds none
-    /// now? Every look cell of the area that bots watched went <see cref="StaleRespawns"/> of the mob's respawn times in
-    /// one watch without it there, and the area's centre cell was among them; false while the respawn time is unknown.
+    /// now? Every look cell of the area that bots watched has been watched <see cref="StaleRespawns"/> of the mob's respawn
+    /// times in all (over any number of visits) since the mob was last there, and the area's centre cell was among them;
+    /// false while the respawn time is unknown.
     /// The client's spawn data names areas a type never fields: L1Archer stood 13 min at EldGbl02 (4552,10475) for a
     /// MarloneArcher no bot ever saw on that map, NextA at WindyCave (13240,5853) 864 u from where the Procks stood
     /// (05:01-05:32) - picked again and again, nothing there to fight.</summary>
@@ -222,10 +230,10 @@ public sealed class SurveyStore
                     double mx = (cx + 0.5) * LookCell, my = (cy + 0.5) * LookCell;
                     if (Math.Sqrt((mx - x) * (mx - x) + (my - y) * (my - y)) > r + half) continue;
                     var c = ((long)cx << 32) | (uint)cy;
-                    if (!s.LookedN.TryGetValue(c, out var looked)) continue;   // never watched: no word on it
-                    var from = s.LookedFromN!.TryGetValue(c, out var f) ? f : looked;
-                    var since = s.PresentN!.TryGetValue((c, mobId), out var p) ? Math.Max(from, p) : from;
-                    if (looked - since < StaleRespawns * respawn) return false;
+                    if (!s.LookedN.ContainsKey(c)) continue;   // never watched: no word on it
+                    var watched = s.WatchedMsN!.GetValueOrDefault(c);
+                    var atPresent = s.WatchedAtPresentN!.TryGetValue((c, mobId), out var a) ? a : 0;
+                    if (watched - atPresent < StaleRespawns * respawn) return false;
                 }
             return true;
         }
@@ -246,6 +254,8 @@ public sealed class SurveyStore
     {
         Mirror(s);
         var c = LookCellOf(x, y);
+        var w = s.WatchedMsN!.GetValueOrDefault(c);   // the empty watch since it was here starts from now
+        s.WatchedAtPresent[LookKey(x, y) + ":" + mobId] = w; s.WatchedAtPresentN![(c, mobId)] = w;
         s.Present[LookKey(x, y) + ":" + mobId] = unixMs;   // (written off the tick: a look every 5 s, a sighting)
         s.PresentN![(c, mobId)] = unixMs;
     }
