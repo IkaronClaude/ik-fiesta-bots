@@ -185,6 +185,21 @@ public interface IClientData
     (string Inx, int Effect, int Value)? ChargedEffect(int handle) => null;
     /// <summary>The ChargedEffect EffectEnum of the bag expansions (AddInventory01_* add 1 page, AddInventory02_* 2).</summary>
     const int ChargedEffectInventory = 2;
+    /// <summary>Every ChargedEffect row (InxName, EffectEnum, EffectValue).</summary>
+    IEnumerable<(string Inx, int Effect, int Value)> ChargedEffects() => [];
+    /// <summary>Is the item a bag expansion: its InxName belongs to the family (the InxName up to its last '_') of a
+    /// ChargedEffect inventory row - the table lists AddInventory02_1..3 (2 pages each), and the permanent Iron Case is
+    /// AddInventory02_4 in no table of its own. The game's charged-buff list confirms it after the use. The one premium item
+    /// bots use (operator, 2026-12-01).</summary>
+    bool IsBagExpansion(int itemId)
+    {
+        if (Item(itemId)?.InxName is not { Length: > 0 } inx) return false;
+        static string Family(string s) { var i = s.LastIndexOf('_'); return i > 0 ? s[..i] : s; }
+        var f = Family(inx);
+        foreach (var c in ChargedEffects())
+            if (c.Effect == ChargedEffectInventory && c.Value > 0 && Family(c.Inx) == f) return true;
+        return false;
+    }
     /// <summary>MobInfo by id, null if absent (0 is a valid id).</summary>
     MobInfoRow? Mob(int id);
     /// <summary>ActiveSkill by id.</summary>
@@ -249,6 +264,8 @@ public sealed class ClientData : IClientData
     }
 
     private Dictionary<int, (string Inx, int Effect, int Value)>? _charged;
+    /// <inheritdoc/>
+    public IEnumerable<(string Inx, int Effect, int Value)> ChargedEffects() { ChargedEffect(-1); return _charged!.Values; }
     /// <inheritdoc/>
     public (string Inx, int Effect, int Value)? ChargedEffect(int handle)
     {

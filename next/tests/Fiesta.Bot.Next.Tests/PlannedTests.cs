@@ -101,6 +101,8 @@ public sealed class TestData : IClientData
     public double ItemStatBonus(string inxName) => StatBonus.GetValueOrDefault(inxName);
     public readonly Dictionary<int, ItemInfoRow> Items = new();
     public ItemInfoRow? Item(int id) => Items.GetValueOrDefault(id);
+    public readonly List<(string Inx, int Effect, int Value)> Charged = new();
+    public IEnumerable<(string Inx, int Effect, int Value)> ChargedEffects() => Charged;
     public static readonly MapInfoRow MapRow = new(7, "TestMap", "Test Map", false, 5000, 5000);
     public static readonly MapInfoRow DnRow = new(8, "TestDn", "Test Dungeon", true, 1000, 1000);
     public MapInfoRow? Map(int id) => id == 7 ? MapRow : id == 8 ? DnRow : null;
