@@ -1131,6 +1131,9 @@ public sealed class GateHopProcedure(int gateHandle, string? destMap) : Procedur
     public const int MaxWalkIns = 3;
     /// <summary>Distance at which the gate answers a click.</summary>
     public const double ClickRange = 150;
+    /// <summary>At the gate: past the walk in (getting off the mount, clicking, answering its menu) - the map change is
+    /// moments away.</summary>
+    public bool AtGate => Status == ProcedureStatus.Running && Step is not ("start" or "walk");
     /// <summary>The action budget: the walk to the gate at run speed plus the click and link (callers pass it to Start).</summary>
     public static int TimeoutFor(AgentContext ctx, int gate)
     {
