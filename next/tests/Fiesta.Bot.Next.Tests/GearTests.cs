@@ -30,6 +30,20 @@ public class GearTests
     private static void Wear(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 8, b: slot, c: item);
     private static void Bag(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 9, b: slot, c: item, x: 1);
 
+    /// <summary>An item's use delay is the cooldown of the skill it is used through (every potion goes through one skill and
+    /// shares its delay: drinks 1.2 s apart were refused, L1Archer 02:18-02:21).</summary>
+    [Fact]
+    public void An_items_use_delay_is_its_use_skills_cooldown()
+    {
+        var d = new TestData();
+        d.Items[8] = new ItemInfoRow(8, "TestPotion", "TestPotion", 0, 0, 0, 1, 0, 1, 1, 1, 0, TestData.S.InxName);
+        d.Items[9] = new ItemInfoRow(9, "TestRock", "TestRock", 0, 0, 0, 1, 0, 1, 1, 1, 0, "-");
+        using var t = new TestBot(d);
+        var items = new Fiesta.Bot.Api.ItemsModule(t.Ctx);
+        Assert.Equal(TestData.S.DelayMs, items.UseDelayMs(8));
+        Assert.Equal(-1, items.UseDelayMs(9));
+    }
+
     /// <summary>An equip the game answers with a refusal code resolves refused with that code at once (it timed out and was
     /// asked again every 3 s: L1Archer's Steel Crossbow for minutes, 00:10-00:13).</summary>
     [Fact]
