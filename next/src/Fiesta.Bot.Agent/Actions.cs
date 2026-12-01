@@ -501,6 +501,13 @@ public static class ErrorCodes
         0x0717 => "the recipe's production field is not chosen (seen: read after choosing the field)",
         0x0B01 => "made / chosen",
         0x024A => "the item cannot go there",
+        // the mount refusals: the client's texts where it has one; 0x10C3 has none (refused silently)
+        0x10C2 => "mount: not yet (\"Cannot use the item yet.\")",
+        0x10C3 => "mount: not now - still in a fight (battle mode, our last swing not over) or not standing free; seen 0.4 s after a kill, taken 3 s later",
+        0x10C4 => "mount: not in this place or while casting (\"Only available within Estate.\")",
+        0x10C8 => "mount: not on this map (\"You cannot summon in this area.\")",
+        0x10C9 => "mount: its hunger is at the limit (\"Mover's Hunger Point has reached its limit.\")",
+        0x10CA => "mount: no riding skill (\"You must obtain Riding Skill in order to summon Mover(s).\")",
         _ => "",
     };
 }
