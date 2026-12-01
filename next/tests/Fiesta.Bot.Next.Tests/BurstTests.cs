@@ -673,8 +673,8 @@ public class MovesUsTests
             t.Tick(2);
             t.Ctx.World.Self.Seed("Knight", 1, 1, 42);
             t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
-            // our kills of type 1: 0.06 s per HP point -> 30 s to kill a 500-HP mob
-            t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 300000, 0, 500, 0] }), 0, 0);
+            // our kills of type 1: 0.2 s per HP point -> 100 s to kill a 500-HP mob (a long fight: the stones decide it)
+            t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 1000000, 0, 500, 0] }), 0, 0);
             for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000);
             for (var i = 0; i < 8; i++) t.Ctx.Knowledge.SampleHitOn(1, "Knight", 100);     // 100 a second
             // our stones heal 600 / 700 / 800 (mean 700 every 7 s: 100 HP/s, its dps exactly)

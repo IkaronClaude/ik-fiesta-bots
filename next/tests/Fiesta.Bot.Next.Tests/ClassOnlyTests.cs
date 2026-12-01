@@ -1,3 +1,4 @@
+using Fiesta.Bot.Protocol;
 using Fiesta.Bot.Services;
 using Xunit;
 
@@ -7,6 +8,32 @@ namespace Fiesta.Bot.Next.Tests;
 public class ClassOnlyTests
 {
     private const string Res = "Z:/Client2026_Rebalanced/ressystem";
+
+    /// <summary>A shop's known list judged as a skill master: the EldGbl02 master's Lacerate [03] (lv 29) is a book for a
+    /// lv-29 Joker that lacks it; the RouVal01 master's ranks 1-2 are nothing once learned; an unseen list is -1 (L1Joker
+    /// four skills behind while the book stood in a known list, 19:07-19:50).</summary>
+    [Fact]
+    public void A_known_master_list_says_whether_it_holds_a_book_for_us()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        using var t = new TestBot(d);
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Joker", 22, 21, 29);   // the promoted Joker (L1Joker live)
+        if (t.Ctx.Knowledge is not KnowledgeStore ks) return;
+        var items = new Fiesta.Bot.Api.ItemsModule(t.Ctx);
+        int lac1 = 19420, lac2 = 19421, lac3 = 19422;              // Lacerate [01] [02] [03] (NorthTear01-03)
+        Assert.Equal(-1, items.ShopBookPrice(157));
+        ks.ShopOpened(157, "RouVal01", 0, 0); ks.ShopSells(157, lac1); ks.ShopSells(157, lac2);
+        ks.ShopOpened(130, "EldGbl02", 0, 0); ks.ShopSells(130, lac3);
+        t.Ev(InboundKind.SkillLearned, a: items.TeachesSkill(lac1));
+        t.Ev(InboundKind.SkillLearned, a: items.TeachesSkill(lac2));
+        t.Tick();
+        Assert.Equal(0, items.ShopBookPrice(157));
+        Assert.Equal(d.Item(lac3)!.BuyPrice, items.ShopBookPrice(130));
+        t.Ctx.World.Self.Seed("Joker", 22, 21, 28);                // a level short of the book
+        Assert.Equal(0, items.ShopBookPrice(130));
+    }
 
     [Fact]
     public void Devastate_book_is_for_a_class_and_not_for_every_class()
