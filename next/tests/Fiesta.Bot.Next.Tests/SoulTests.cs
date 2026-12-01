@@ -97,6 +97,13 @@ public class NpcProbeTests
         t.Clock.NowMs += 8000; t.Tick(3);
         Assert.Equal(ActionState.Failed, t.Ctx.Actions.Get(b).State);
         Assert.False(t.Ctx.Knowledge.NpcProbed(78));
+        // ... a second silence from within reach (another try, any bot): the NPC has nothing behind it - known to all
+        var c = t.Ctx.Procedures.Start(new OpenShopProcedure(3001), ActionKind.OpenShop, 1, t.Ctx, 60000);
+        t.Tick();
+        t.Clock.NowMs += 8000; t.Tick(3);
+        Assert.Equal(ActionState.Failed, t.Ctx.Actions.Get(c).State);
+        Assert.True(t.Ctx.Knowledge.NpcProbed(78));
+        Assert.Equal(0, t.Ctx.Knowledge.NpcRole(78));
     }
 }
 

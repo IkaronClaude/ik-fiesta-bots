@@ -869,6 +869,8 @@ public interface IKnowledgeStore
     bool NpcProbed(int npcId) => NpcRole(npcId) != 0;
     /// <summary>Record an NPC role.</summary>
     void LearnNpcRole(int npcId, int roleMask, int mapId, uint x, uint y);
+    /// <summary>A click on this NPC from within reach went unanswered: how many such silences the host has seen of it.</summary>
+    int NpcSilent(int npcId) => 0;
     /// <summary>Known NPC of a role on a map: (npc mob id, x, y) or null.</summary>
     (int NpcId, uint X, uint Y)? KnownNpc(int roleMask, int mapId);
 }
@@ -1121,6 +1123,9 @@ public sealed class KnowledgeStore : IKnowledgeStore
     public void SampleAssist(int familyId, double d) { var a = _assist.GetOrAdd(familyId, _ => new Acc()); lock (a) { a.Sum += d; a.N++; } }
     /// <inheritdoc/>
     public int NpcRole(int npcId) => _npc.TryGetValue(npcId, out var r) ? r.Mask : 0;
+    private readonly ConcurrentDictionary<int, int> _npcSilent = new();
+    /// <inheritdoc/>
+    public int NpcSilent(int npcId) => _npcSilent.AddOrUpdate(npcId, 1, (_, n) => n + 1);
     /// <inheritdoc/>
     public bool NpcProbed(int npcId) => _npc.ContainsKey(npcId);
     /// <inheritdoc/>

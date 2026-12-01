@@ -666,6 +666,9 @@ public class OpenShopProcedure(int npcHandle, int menuReply = 1) : ProcedureBase
 
     /// <summary>NPC handle.</summary>
     public int NpcHandle { get; } = npcHandle;
+    /// <summary>Unanswered clicks from within reach (host-wide) after which an NPC is known to sell nothing (bot behaviour:
+    /// one silence can be a lost packet, two from separate tries are the NPC).</summary>
+    public const int SilentClicks = 2;
     /// <inheritdoc/>
     public override ProcedureKind Kind => ProcedureKind.OpenShop;
     private bool _started;
@@ -693,6 +696,15 @@ public class OpenShopProcedure(int npcHandle, int menuReply = 1) : ProcedureBase
             // clicked the same ~40 Eld NPCs for 10 min each, no fight between them (19:40-19:50). A click nothing answered
             // (a silent refusal) proves nothing and is not kept.
             if (Step == "awaitShop" && ctx.World.Entities.SlotOf(NpcHandle) >= 0) Learn(ctx, 0);
+            // ... but an NPC that stays silent to clicks from within reach, twice over (any bots: each bot asks a town NPC
+            // once), has nothing behind it either: guards, gates and flavour NPCs. Kept per bot only, every bot clicked them
+            // all for itself - L1Joker's two book tours, 'no shop list ... in step awaitMenuOrShop' (04:34, 05:58-06:02)
+            else if (Step == "awaitMenuOrShop" && ctx.World.Entities.SlotOf(NpcHandle) is var ss and >= 0
+                     && ctx.Knowledge.NpcSilent(ctx.World.Entities.MobId(ss)) >= SilentClicks)
+            {
+                Learn(ctx, 0);
+                ctx.Log.Log(LogCategory.Item, LogLevel.Info, $"shop: npc {ctx.World.Entities.MobId(ss)} answered no click from within reach {SilentClicks} times: known to sell nothing");
+            }
             Fail($"no shop list from npc {NpcHandle} in step {Step}");
         }
     }
