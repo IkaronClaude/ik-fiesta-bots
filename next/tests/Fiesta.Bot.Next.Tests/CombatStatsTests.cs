@@ -33,4 +33,20 @@ public class CombatStatsTests
         now.Import(saved.Export());
         Assert.Equal(90, now.Swing.Mean, 6);
     }
+    /// <summary>The heal over time's rate: HP gained while its states ran over their running time, a stone's or an item's
+    /// heal in the moment left out, nothing until HotMinMs of it was seen.</summary>
+    [Fact]
+    public void Heal_over_time_rate()
+    {
+        var f = new CombatStats();
+        f.HotStarted(4000);
+        f.HotGained(225, 1000);
+        Assert.Equal(0, f.HotRate);           // under HotMinMs
+        f.HotStarted(12000);
+        f.HotGained(225, 3000); f.HotGained(225, 5000); f.HotGained(225, 7000);
+        Assert.Equal(900 / 16.0, f.HotRate, 3);
+        f.LastItemAt = 20000;
+        f.HotGained(5000, 20500);             // a potion's
+        Assert.Equal(900 / 16.0, f.HotRate, 3);
+    }
 }

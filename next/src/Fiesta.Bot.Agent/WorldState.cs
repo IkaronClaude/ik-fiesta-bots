@@ -1066,6 +1066,13 @@ public sealed class WorldState
                 var old = Self.Hp;
                 Self.Hp = e.A;
                 Fight.HpChanged(Self.Hp, Self.MaxHp, now);
+                // a rise while a heal over time of ours runs: its measure (Fight.HotRate)
+                if (Self.Hp > old && old > 0 && !Self.Dead && Data is ClientData hcd)
+                    for (var i = 0; i < Self.AbstateCount; i++)
+                    {
+                        var (id, until) = Self.AbstateAt(i);
+                        if (until > now && hcd.IsHotState(id)) { Fight.HotGained(Self.Hp - old, now); break; }
+                    }
                 if (Self.Hp > Self.MaxHp && Self.MaxHp > 0) Self.MaxHp = Self.Hp;
                 // an HP above 0 revives us - but not while the death menu is up with no respawn since it opened: an HP update
                 // in flight at the death landed 44 ms after it, L1Mage read itself alive, never asked to revive and spent the
@@ -1075,6 +1082,10 @@ public sealed class WorldState
                 if (old != Self.Hp) { Bump(WorldComponent.Self); ev.Raise(EventKind.HpChanged, (long)Self.Hp, (long)Self.MaxHp); }
                 break;
             }
+            case InboundKind.ItemUseResult:
+                // an item taken (a potion's heal is not a heal over time's: Fight.HotGained)
+                if (e.A == 0x0700) Fight.LastItemAt = now;
+                break;
             case InboundKind.SelfSp:
                 if (Self.Sp != e.A) { Self.Sp = e.A; Bump(WorldComponent.Self); ev.Raise(EventKind.SpChanged, e.A, (long)Self.MaxSp); }
                 break;
@@ -1157,6 +1168,7 @@ public sealed class WorldState
                 if (e.Handle < 0 || e.Handle == me || me < 0)
                 {
                     Self.SetAbstate((int)e.A, e.B == 1, e.C > 0 ? now + e.C : long.MaxValue, now);
+                    if (e.B == 1 && e.C > 0 && Data is ClientData hcd && hcd.IsHotState((int)e.A)) Fight.HotStarted(e.C);
                     // a no-act abstate (fear, stun) on us: its time counts against every type on us now (the wire does not
                     // name the caster; fights without it dilute the share of a type that never casts it)
                     if (e.B == 1 && e.C > 0 && Data is ClientData cd && cd.IsNoActState((int)e.A))

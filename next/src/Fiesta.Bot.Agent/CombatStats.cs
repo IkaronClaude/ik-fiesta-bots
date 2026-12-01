@@ -81,6 +81,32 @@ public sealed class CombatStats
         if (_lastSwingTarget == target && _lastSwingAt >= 0) { var iv = now - _lastSwingAt; if (iv > 0) SwingInterval.Add(iv); }
         _lastSwingAt = now; _lastSwingTarget = target;
     }
+    /// <summary>HP restored while a heal over time of ours ran (no stone or item in the moment), and how long such states
+    /// ran (ms, their full lengths as they landed): HotRate is what the burst counts as healing against what hits us.
+    /// Measured, not read: the heal's size is not in the client's skill row. L1Sentinel's Lifeline heals ~110 HP/s and the
+    /// burst counted none of it - 'BACK OFF' from fights it won, flights through packed EldPri01 instead (12:58-13:08).</summary>
+    public double HotGain { get; private set; }
+    /// <summary>See <see cref="HotGain"/>.</summary>
+    public double HotMs { get; private set; }
+    /// <summary>HP per second our heals over time restore while they run, 0 until <see cref="HotMinMs"/> of them was seen.</summary>
+    public double HotRate => HotMs >= HotMinMs ? HotGain / (HotMs / 1000.0) : 0;
+    /// <summary>Heal-over-time running time before its rate is trusted (bot behaviour: half of one Lifeline).</summary>
+    public const double HotMinMs = 8000;
+    /// <summary>When an item was last used (a potion's heal is no heal over time), -1 never.</summary>
+    public long LastItemAt { get; set; } = -1;
+    /// <summary>A heal over time of ours landed for <paramref name="ms"/>.</summary>
+    public void HotStarted(long ms) { if (ms > 0) HotMs += ms; }
+    /// <summary>HP rose by <paramref name="hp"/> while one ran (not counted within HotQuietMs of a stone or an item).</summary>
+    public void HotGained(double hp, long now)
+    {
+        if (hp <= 0) return;
+        if (LastStoneAt >= 0 && now - LastStoneAt < HotQuietMs) return;
+        if (LastItemAt >= 0 && now - LastItemAt < HotQuietMs) return;
+        HotGain += hp;
+    }
+    /// <summary>A stone's or item's heal lands within this of its use (bot behaviour).</summary>
+    public const long HotQuietMs = 1500;
+
     internal void StoneAccepted(double hp, long now)
     {
         LastStoneAt = now; _stoneAt = now; _stoneHpBefore = hp;

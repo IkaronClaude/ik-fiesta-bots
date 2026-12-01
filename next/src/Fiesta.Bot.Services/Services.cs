@@ -391,6 +391,20 @@ public sealed class ClientData : IClientData
         }
         return _stateEffects.TryGetValue(abstateIndex, out var v) ? v : (false, false, false);
     }
+    private HashSet<int>? _hotStates;
+    /// <summary>Is the abnormal state (its wire index) one a heal skill lands (ActiveSkill EffectType 5 with a StaNameA): its
+    /// holder is healed while it lasts (Sentinel's Lifeline, a heal over time)?</summary>
+    public bool IsHotState(int abstateIndex)
+    {
+        if (_hotStates is null)
+        {
+            var set = new HashSet<int>();
+            foreach (var sk in Skills)
+                if (sk.EffectType == 5 && sk.StaNameA is { Length: > 0 } n && n != "-" && StateIndexByName(n) is >= 0 and var ix) set.Add(ix);
+            _hotStates = set;
+        }
+        return _hotStates.Contains(abstateIndex);
+    }
     /// <summary>Is the abnormal state (its wire index) a fear (its holder walked about at random)?</summary>
     public bool IsFearState(int abstateIndex) => StateEffect(abstateIndex).Fear;
     /// <summary>Does the abnormal state (its wire index) keep its holder from moving?</summary>

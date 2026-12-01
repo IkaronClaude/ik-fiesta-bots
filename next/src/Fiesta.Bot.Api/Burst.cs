@@ -69,6 +69,7 @@ public static class Burst
         // the abstates it puts on us (fear, stun): that share of the fight we deal nothing and use no stone, while it keeps
         // hitting (operator 2026-12-01). No kite or flight is credited either way: a boss often runs faster than we do
         var off = rec.DisabledShare;
+        heal += w.Fight.HotRate;   // a heal over time of ours (measured), on top of the stones
         heal *= 1 - off;
         var ttk = sph * mi.MaxHp / (1 - off);
         // no kill yet: we fought it this long per try without bringing it down, so it takes at least that
@@ -397,6 +398,8 @@ public static class Burst
         if (stoneReady) hp += Math.Max(0, f.StoneHeal.Mean - ConfidenceSd * f.StoneHeal.Sd);
         hp -= inFlight + ConfidenceSd * Math.Sqrt(inFlightVar);
         hpEff = hp;
+        // our heal over time heals against it while it runs (Fight.HotRate, measured; 0 for a class without one)
+        dps = Math.Max(0, dps - f.HotRate);
         return (DamageReaches(hp, dps, ConfidenceSd * Math.Sqrt(dvar)), unknown);
     }
 
