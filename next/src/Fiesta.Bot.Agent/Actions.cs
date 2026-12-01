@@ -234,7 +234,7 @@ public sealed class ActionSystem
         for (var i = 0; i < intents.Length; i++)
         {
             var it = intents[i]; it.ActionId = id.Value;
-            _out.TryEnqueue(it);
+            if (_out.TryEnqueue(it)) Told(it);
         }
         ref var r = ref Slot(id.Value);
         r.State = ActionState.Sent; r.SentAt = _now;
@@ -256,7 +256,26 @@ public sealed class ActionSystem
     }
 
     /// <summary>Enqueue an intent outside any action (controllers' housekeeping: STOP after a leg, re-arm a bash).</summary>
-    public bool Send(in Intent intent) => _out.LinkUp && _out.TryEnqueue(intent);
+    public bool Send(in Intent intent)
+    {
+        if (!_out.LinkUp || !_out.TryEnqueue(intent)) return false;
+        Told(intent);
+        return true;
+    }
+
+    /// <summary>The last position of ours a packet told the game: a move's from, a STOP's spot (MOVEFAIL is measured
+    /// against it).</summary>
+    public (uint X, uint Y) LastToldPos { get; private set; }
+    /// <summary>Was that packet a STOP? A MOVEFAIL then answers the stop, not a leg.</summary>
+    public bool LastToldStop { get; private set; }
+    private void Told(in Intent it)
+    {
+        if (it.Opcode is not (IntentEncoder.OpStop or IntentEncoder.OpMoveRun or IntentEncoder.OpMoveWalk)) return;
+        var p = it.Payload;
+        if (p.Length < 8) return;
+        LastToldPos = (System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(p), System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(p[4..]));
+        LastToldStop = it.Opcode == IntentEncoder.OpStop;
+    }
 
     private ActionId New(ActionKind kind, byte layer, long a0, long a1, int timeout)
     {

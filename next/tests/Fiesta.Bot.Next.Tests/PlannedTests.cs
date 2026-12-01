@@ -830,6 +830,38 @@ public class ActionTests
         Assert.DoesNotContain(((long)800 << 32) | 800u, blocked);
     }
 
+    /// <summary>A MOVEFAIL that answers our STOP (the one before a mount summon cuts a leg anywhere along it) is measured
+    /// against the STOP's spot, not the leg's start: NextA logged five 'desyncs' of 239-673 u an hour though the game's
+    /// position lay 28 u from its STOP (03:58). It refuses no leg: nothing is learned blocked.</summary>
+    [Fact]
+    public void A_movefail_answering_our_stop_is_measured_from_the_stop_and_blocks_nothing()
+    {
+        using var t = new TestBot();
+        t.Tick(30);
+        t.Ctx.Move.Order(new MoveOrder(5600, 5000, false, 1, ActionId.None), t.Ctx, 1);
+        t.TickUntil(() => t.Ctx.Move.Moving);
+        t.Tick(30);                                           // ~1.5 s along the leg
+        var (px, py) = t.Ctx.World.Self.Pos;
+        Assert.True(px > 5100, $"walked: {px:0}");
+        t.Ctx.Move.Stop(t.Ctx);                               // STOP where we believe we are
+        Assert.True(t.Ctx.Actions.LastToldStop);
+        t.Ev(InboundKind.MoveFail, x: (uint)(px - 20), y: (uint)py);   // the game's answer: 20 u short of it
+        t.Tick();
+        Assert.Equal(0, t.Ctx.Move.Desyncs);
+        Assert.Empty(t.Ctx.Overlay.SnapshotBlocked(t.Clock.NowMs));
+        Assert.Equal(px - 20, t.Ctx.World.Self.Pos.X, 0);   // its position taken
+        // far from the STOP it is a real desync - still nothing blocked
+        t.Ctx.Move.Order(new MoveOrder(5900, 5000, false, 1, ActionId.None), t.Ctx, 1);
+        t.TickUntil(() => t.Ctx.Move.Moving);
+        t.Tick(10);
+        t.Ctx.Move.Stop(t.Ctx);
+        var (sx, sy) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.MoveFail, x: (uint)(sx - 400), y: (uint)sy);
+        t.Tick();
+        Assert.Equal(1, t.Ctx.Move.Desyncs);
+        Assert.Empty(t.Ctx.Overlay.SnapshotBlocked(t.Clock.NowMs));
+    }
+
     [Fact]
     public void An_out_of_range_refusal_re_syncs_our_position_and_learns_no_range()
     {
