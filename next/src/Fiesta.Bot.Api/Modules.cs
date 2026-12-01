@@ -694,6 +694,8 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public int BashTarget() => Ctx.Combat.BashTarget;
     /// <summary>Ms since our last landed swing, -1 none.</summary>
     [LuaFn] public long LastSwingMs() => Ctx.Combat.LastSwingAt < 0 ? -1 : Ctx.Now - Ctx.Combat.LastSwingAt;
+    /// <summary>Ms until our running swing is over (the game refuses a mount while it runs, 0x10C3), 0 none.</summary>
+    [LuaFn] public long SwingLeftMs() => Ctx.Combat.SwingLeftMs(Ctx);
     /// <summary>Our damage/s over the current fight.</summary>
     [LuaFn] public double DpsOut() => Ctx.Combat.DpsOut(Ctx.Now);
     /// <summary>Casts the game started (its cast start for us) and casts it refused, since the bot started: a fight's

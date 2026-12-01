@@ -672,6 +672,19 @@ public sealed class CombatController
         }
         return _superseded.Contains(skillId);
     }
+    /// <summary>When we last stopped the bash (ms), -1 never.</summary>
+    public long BashStoppedAt { get; private set; } = -1;
+    /// <summary>Time (ms) until our running swing is over: the game refuses a mount (0x10C3) while it runs. One measured
+    /// swing interval after the last that landed, unless that one landed after we stopped the bash (the swing in flight at
+    /// the stop is then done); 0 when none runs or the interval is not measured.</summary>
+    public long SwingLeftMs(AgentContext ctx)
+    {
+        var iv = ctx.World.Fight.SwingInterval;
+        if (LastSwingAt < 0 || iv.N == 0) return 0;
+        if (!_bashWanted && BashStoppedAt >= 0 && LastSwingAt > BashStoppedAt) return 0;
+        if (!_bashWanted && BashStoppedAt >= 0 && ctx.Now - BashStoppedAt > iv.Mean) return 0;
+        return Math.Max(0, (long)(LastSwingAt + iv.Mean - ctx.Now));
+    }
     /// <summary>Last swing we landed (ms), -1 none.</summary>
     public long LastSwingAt { get; private set; } = -1;
     /// <summary>Damage out in the current fight and when it started.</summary>
@@ -840,6 +853,7 @@ public sealed class CombatController
     /// <summary>Stop auto-attack.</summary>
     public ActionId StopBash(byte layer, AgentContext ctx)
     {
+        BashStoppedAt = ctx.Now;
         _bashWanted = false; _bashTarget = -1; _rearm = false;
         Span<Intent> buf = [IntentEncoder.Bash(false, -1)];
         return ctx.Actions.Issue(ActionKind.StopBash, layer, 0, 0, buf);
