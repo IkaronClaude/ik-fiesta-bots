@@ -49,6 +49,31 @@ public class GearTests
         Assert.Equal(4242, atlas.ServiceSpot(role).NpcId);
     }
 
+    /// <summary>A ring's worth is the stats it grants (GradeItemOption), not its empty ItemInfo numbers: scored 0, no ring or
+    /// earring was ever an upgrade and L1Sentinel's slots stayed empty at level 61.</summary>
+    [Fact]
+    public void A_ring_with_stats_is_an_upgrade_for_an_empty_slot()
+    {
+        var d = new TestData();
+        d.Items[12] = new ItemInfoRow(12, "StrBronzeRing", "Bronze Ring of Bravery", 0, 0, 15, 1, 0, 1, 1, 1, 0, "-");
+        using var t = new TestBot(d);
+        t.Tick(2);
+        var items = new Fiesta.Bot.Api.ItemsModule(t.Ctx);
+        Assert.Equal(0, items.UpgradeGain(12));       // nothing in ItemInfo: score 0 - the buy wants a gain above 0
+        d.StatBonus["StrBronzeRing"] = 1;             // STR +1
+        Assert.Equal(1, items.UpgradeGain(12));
+        Assert.Equal(1, items.GearScore(12));
+    }
+
+    [Fact]
+    public void The_client_names_the_bronze_rings_stats()
+    {
+        const string Res = "Z:/Client2026_Rebalanced/ressystem";
+        if (!File.Exists(Path.Combine(Res, "GradeItemOption.shn"))) return;
+        var c = new ClientData(Res);
+        Assert.Equal(1, c.ItemStatBonus("StrBronzeRing"));
+    }
+
     /// <summary>An item's use delay is the cooldown of the skill it is used through (every potion goes through one skill and
     /// shares its delay: drinks 1.2 s apart were refused, L1Archer 02:18-02:21).</summary>
     [Fact]

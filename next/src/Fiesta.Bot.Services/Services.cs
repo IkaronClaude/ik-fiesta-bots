@@ -191,6 +191,9 @@ public interface IClientData
     ActiveSkillRow? Skill(int id);
     /// <summary>A skill by its InxName (an item's ItemUseSkill names one), null when absent.</summary>
     ActiveSkillRow? SkillByInx(string inxName) => null;
+    /// <summary>The stats an item grants beyond its ItemInfo numbers (the client's GradeItemOption by InxName: the five
+    /// stat points and the flat weapon / magic bonus) - where rings, necklaces and earrings keep theirs; 0 none.</summary>
+    double ItemStatBonus(string inxName) => 0;
     /// <summary>ItemInfo by id.</summary>
     ItemInfoRow? Item(int id);
     /// <summary>MapInfo by id.</summary>
@@ -239,6 +242,7 @@ public sealed class ClientData : IClientData
         _quests = new(LoadQuests);
         _classes = new(LoadClasses);
         _useClass = new(() => T("UseClassTypeInfo"));
+        _gradeOption = new(LoadGradeOptions);
         _mountItems = new(LoadMountItems);
         _mountRows = new(LoadMountRows);
         _produce = new(LoadProduce);
@@ -399,6 +403,27 @@ public sealed class ClientData : IClientData
     private ShnTable? T(string name)
     {
         return ClientFiles.LoadTable(Dir, name);
+    }
+
+    private readonly Lazy<Dictionary<string, double>> _gradeOption;
+    /// <inheritdoc/>
+    public double ItemStatBonus(string inxName) => _gradeOption.Value.GetValueOrDefault(inxName);
+    private Dictionary<string, double> LoadGradeOptions()
+    {
+        var d = new Dictionary<string, double>(StringComparer.Ordinal);
+        if (T("GradeItemOption") is not { } t) return d;
+        int inx = t.Col("ItemIndex");
+        var cols = new[] { "STR", "CON", "DEX", "INT", "MEN", "WCPlus", "MAPlus" }.Select(t.Col).Where(c => c >= 0).ToArray();
+        if (inx < 0) return d;
+        for (var r = 0; r < t.RowCount; r++)
+        {
+            var key = t.Str(r, inx);
+            if (string.IsNullOrEmpty(key)) continue;
+            double v = 0;
+            foreach (var c in cols) v += t.Num(r, c);
+            if (v != 0) d[key] = v;
+        }
+        return d;
     }
 
     private string Name(ShnTable t, int row, string col)
