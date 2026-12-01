@@ -18,5 +18,7 @@ public class ClassOnlyTests
         var potion = d.Item(3500)!;                 // HP Potion (Tier 1): every class
         Assert.False(d.ClassRestricted(potion.UseClass));
         Assert.Equal((5, 5, 5, 5), d.Skill(200)!.EmpowerMax);   // Devastate [01]: 5 in each category
+        Assert.Equal(14000, d.Skill(200)!.CooldownMs(5));        // 20 s less 6000 at 5 cool-time points
+        Assert.Equal(20000, d.Skill(200)!.CooldownMs(0));
     }
 }

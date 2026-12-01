@@ -75,6 +75,12 @@ public sealed record ActiveSkillRow(int Id, string InxName, string Name, int Ste
     /// <summary>The empower points each category takes at most (ActiveSkill nIMPT and the three columns after it, in the
     /// order of the wire's SKILL_EMPOWER bitfield: damage, SP, keep time, cool time; 0 = not empowerable there).</summary>
     public (int Dmg, int Sp, int Keep, int Cool) EmpowerMax { get; init; }
+    /// <summary>What 1-5 cool-time empower points take off the cooldown (ms; the five values of the cool-time group after
+    /// the four caps - nT3 and the four columns after it), empty when the file has none. The client takes the value at the
+    /// point count off DlyTime when it records a use (Skill::RecordSkillUse): Devastate 20000 - 6000 at 5 points.</summary>
+    public int[] EmpowerCool { get; init; } = [];
+    /// <summary>The skill's cooldown with this many cool-time empower points (DlyTime less the group value at that count).</summary>
+    public int CooldownMs(int coolPoints) => Math.Max(0, DelayMs - (coolPoints >= 1 && coolPoints <= EmpowerCool.Length ? EmpowerCool[coolPoints - 1] : 0));
 }
 
 /// <summary>Client ItemInfo row.</summary>
@@ -528,7 +534,10 @@ public sealed class ClientData : IClientData
               DemandSoul = t.Col("DemandSoul") >= 0 ? I("DemandSoul") : 0,
               // (the three after nIMPT carry no name in the file: read by position)
               EmpowerMax = t.Col("nIMPT") is var ei and >= 0 && ei + 3 < t.Columns.Length
-                  ? ((int)t.Num(r, ei), (int)t.Num(r, ei + 1), (int)t.Num(r, ei + 2), (int)t.Num(r, ei + 3)) : (0, 0, 0, 0) };
+                  ? ((int)t.Num(r, ei), (int)t.Num(r, ei + 1), (int)t.Num(r, ei + 2), (int)t.Num(r, ei + 3)) : (0, 0, 0, 0),
+              // after the four caps come four groups of five (damage, SP, keep time, cool time): the cool time's is the last
+              EmpowerCool = t.Col("nIMPT") is var ci and >= 0 && ci + 23 < t.Columns.Length
+                  ? [(int)t.Num(r, ci + 19), (int)t.Num(r, ci + 20), (int)t.Num(r, ci + 21), (int)t.Num(r, ci + 22), (int)t.Num(r, ci + 23)] : [] };
         }
         return d;
     }

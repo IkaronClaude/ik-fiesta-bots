@@ -236,12 +236,13 @@ public static class Burst
                 var hit = Math.Max(sk.CastTimeMs, ctx.Combat.HitDelayMs(ids[best])) / 1000.0;
                 t = bestAt + hit;
                 left -= dmg[best]; sp -= sk.Sp; steps++;
-                ready[best] = bestAt + Math.Max(sk.DelayMs, sk.DelayGroupMs) / 1000.0;
+                var cdMs = sk.CooldownMs(w.Skills.Empower(ids[best]).Cd);   // the empowered cooldown, as the use records it
+                ready[best] = bestAt + cdMs / 1000.0;
                 // the group's cooldown holds every skill of the group (the ranks of a skill share one)
                 if (sk.DelayGroup > 0)
                     for (var j = 0; j < k; j++)
                         if (j != best && d.Skill(ids[j]) is { } sj && sj.DelayGroup == sk.DelayGroup)
-                            ready[j] = Math.Max(ready[j], bestAt + sk.DelayGroupMs / 1000.0);
+                            ready[j] = Math.Max(ready[j], bestAt + cdMs / 1000.0);
                 castFree = bestAt + Math.Max(hit, spacing);
                 if (first < 0) first = ids[best];
                 sequence?.Append(' ').Append(sk.Name).Append('@').Append(t.ToString("0.0"));

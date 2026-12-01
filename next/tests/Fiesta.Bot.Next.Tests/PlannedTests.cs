@@ -962,7 +962,9 @@ public class ActionTests
     {
         var d = new TestData();
         var sk = d.Skill(0)!;
-        var data = new GroupData(sk with { Id = 0, DelayGroup = 10, DelayGroupMs = 5000 }, sk with { Id = 1, Step = 2, MinWc = sk.MinWc * 2, MaxWc = sk.MaxWc * 2, DelayGroup = 10, DelayGroupMs = 5000 });
+        // (a use holds its group mates for its own cooldown - the client's Skill::RecordSkillUse; the data's DlyTimeGroup
+        // equals DlyTime on the rows read)
+        var data = new GroupData(sk with { Id = 0, DelayMs = 5000, DelayGroup = 10, DelayGroupMs = 5000 }, sk with { Id = 1, Step = 2, MinWc = sk.MinWc * 2, MaxWc = sk.MaxWc * 2, DelayMs = 5000, DelayGroup = 10, DelayGroupMs = 5000 });
         using var t = new TestBot(data);
         t.Ev(InboundKind.SkillLearned, a: 0); t.Ev(InboundKind.SkillLearned, a: 1);
         t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5050, y: 5000);

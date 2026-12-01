@@ -1289,7 +1289,11 @@ public sealed class WorldState
             case InboundKind.SkillCastStart:
             {
                 var sk = Data?.Skill((int)e.A);
-                Skills.Started((int)e.A, now, sk?.DelayMs ?? 0, sk?.DelayGroup ?? 0, sk?.DelayGroupMs ?? 0);
+                // the cooldown less what our cool-time empower points take off it, and the group's the same when it has one
+                // (the client: Skill::RecordSkillUse gives the group's other skills the use's own reduced time). Devastate
+                // at 5 points was cast every 20 s on its 14 s cooldown (NextA 15:47-15:48)
+                var cd = sk is null ? 0 : sk.CooldownMs(Skills.Empower((int)e.A).Cd);
+                Skills.Started((int)e.A, now, cd, sk?.DelayGroup ?? 0, sk is { DelayGroupMs: > 0 } ? cd : 0);
                 Fight.CastStarted((int)e.A, (int)e.B, now);
                 Bump(WorldComponent.Skills);
                 break;
