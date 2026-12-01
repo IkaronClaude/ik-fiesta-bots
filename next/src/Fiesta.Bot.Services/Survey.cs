@@ -40,10 +40,15 @@ public sealed class SurveyStore
         public Dictionary<string, long> Looked { get; set; } = new();
         /// <summary>When a mob type was last in a look cell ("cx,cy:mob"), in view or appearing (unix ms).</summary>
         public Dictionary<string, long> Present { get; set; } = new();
-        // the same two keyed by numbers (built from the saved ones on first use, written alongside): the stale check runs
+        /// <summary>When the current watch of each look cell began (unix ms): looks closer together than
+        /// <see cref="LookGapMs"/> are one watch. With only the last look kept, a cell watched empty for minutes could not be
+        /// told from one glanced at once.</summary>
+        public Dictionary<string, long> LookedFrom { get; set; } = new();
+        // the same three keyed by numbers (built from the saved ones on first use, written alongside): the stale check runs
         // per sighting inside atlas.mobSpot, and string keys there took it to 15-38 ms a call (brains suspended, 00:17-00:21)
         internal Dictionary<long, long>? LookedN;
         internal Dictionary<(long, int), long>? PresentN;
+        internal Dictionary<long, long>? LookedFromN;
     }
 
     /// <summary>The grid looks and presence are kept on (world units; bot behaviour: a few cells inside one sight radius).</summary>
@@ -52,15 +57,19 @@ public sealed class SurveyStore
     /// since the mob was last there (bot behaviour). Sightings never expired: 200 Iyzel Hungry Wolves seen on RouVal01
     /// before 20:42 drew four bots there again and again for three hours that found none (L1Mage four times 23:55-00:01).</summary>
     public const int StaleRespawns = 3;
+    /// <summary>Looks at a cell further apart than this are separate watches (bot behaviour: several look periods).</summary>
+    public const long LookGapMs = 30_000;
     private static string LookKey(double x, double y) => $"{(int)Math.Floor(x / LookCell)},{(int)Math.Floor(y / LookCell)}";
     private static long LookCellOf(double x, double y) => ((long)(int)Math.Floor(x / LookCell) << 32) | (uint)(int)Math.Floor(y / LookCell);
     // the numeric mirrors of a map's looks and presence (caller holds _lock)
     private static void Mirror(MapSurvey s)
     {
         if (s.LookedN is not null) return;
-        s.LookedN = new(); s.PresentN = new();
+        s.LookedN = new(); s.PresentN = new(); s.LookedFromN = new();
         foreach (var (k, v) in s.Looked)
             if (ParseCell(k, out var c)) s.LookedN[c] = v;
+        foreach (var (k, v) in s.LookedFrom)
+            if (ParseCell(k, out var c)) s.LookedFromN[c] = v;
         foreach (var (k, v) in s.Present)
         {
             var i = k.IndexOf(':');
@@ -162,8 +171,17 @@ public sealed class SurveyStore
                 {
                     double mx = (cx + 0.5) * LookCell, my = (cy + 0.5) * LookCell;
                     if (Math.Sqrt((mx - x) * (mx - x) + (my - y) * (my - y)) + half > r) continue;
+                    var cell = ((long)cx << 32) | (uint)cy;
+                    // a watch continues while the looks come close together; a gap starts a new one
+                    var seenBefore = s.LookedN!.TryGetValue(cell, out var prev);
+                    var goesOn = seenBefore && unixMs - prev <= LookGapMs;
+                    if (!goesOn || !s.LookedFromN!.ContainsKey(cell))
+                    {
+                        var from = goesOn ? prev : unixMs;
+                        s.LookedFrom[$"{cx},{cy}"] = from; s.LookedFromN![cell] = from;
+                    }
                     s.Looked[$"{cx},{cy}"] = unixMs;
-                    s.LookedN![((long)cx << 32) | (uint)cy] = unixMs;
+                    s.LookedN![cell] = unixMs;
                 }
             foreach (var (m, px, py) in present) SetPresent(s, m, px, py, unixMs);
         }
@@ -180,6 +198,39 @@ public sealed class SurveyStore
         var there = s.PresentN!.TryGetValue((c, p.Id), out var pr) ? Math.Max(pr, p.UnixMs) : p.UnixMs;
         return looked - there > StaleRespawns * respawnMs;
     }
+    /// <summary>Has an area (a client spawn area, a hunt zone) been watched without the mob long enough to say it holds none
+    /// now? Every look cell of the area that bots watched went <see cref="StaleRespawns"/> of the mob's respawn times in
+    /// one watch without it there, and the area's centre cell was among them; false while the respawn time is unknown.
+    /// The client's spawn data names areas a type never fields: L1Archer stood 13 min at EldGbl02 (4552,10475) for a
+    /// MarloneArcher no bot ever saw on that map, NextA at WindyCave (13240,5853) 864 u from where the Procks stood
+    /// (05:01-05:32) - picked again and again, nothing there to fight.</summary>
+    public bool WatchedEmpty(string map, int mobId, double x, double y, double r)
+    {
+        var respawn = CachedRespawnMs(map, mobId);
+        if (respawn <= 0) return false;
+        var s = Of(map);
+        var half = LookCell * Math.Sqrt(2) / 2;
+        lock (_lock)
+        {
+            Mirror(s);
+            if (!s.LookedN!.ContainsKey(LookCellOf(x, y))) return false;
+            int x0 = (int)Math.Floor((x - r) / LookCell), x1 = (int)Math.Floor((x + r) / LookCell);
+            int y0 = (int)Math.Floor((y - r) / LookCell), y1 = (int)Math.Floor((y + r) / LookCell);
+            for (var cx = x0; cx <= x1; cx++)
+                for (var cy = y0; cy <= y1; cy++)
+                {
+                    double mx = (cx + 0.5) * LookCell, my = (cy + 0.5) * LookCell;
+                    if (Math.Sqrt((mx - x) * (mx - x) + (my - y) * (my - y)) > r + half) continue;
+                    var c = ((long)cx << 32) | (uint)cy;
+                    if (!s.LookedN.TryGetValue(c, out var looked)) continue;   // never watched: no word on it
+                    var from = s.LookedFromN!.TryGetValue(c, out var f) ? f : looked;
+                    var since = s.PresentN!.TryGetValue((c, mobId), out var p) ? Math.Max(from, p) : from;
+                    if (looked - since < StaleRespawns * respawn) return false;
+                }
+            return true;
+        }
+    }
+
     private static void SetPresent(MapSurvey s, int mobId, double x, double y, long unixMs)
     {
         Mirror(s);

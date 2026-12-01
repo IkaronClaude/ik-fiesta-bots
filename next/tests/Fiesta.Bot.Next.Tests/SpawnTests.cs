@@ -82,3 +82,50 @@ public class SpawnTests
         Assert.True(a.R > 100, $"r {a.R}");
     }
 }
+
+/// <summary>A spawn area (the client's, or a hunt zone) watched without its mob for three of its respawn times holds none
+/// now: L1Archer stood 13 min at an EldGbl02 spawn area for a MarloneArcher no bot ever saw on that map, NextA 864 u from
+/// where its Procks stood (05:01-05:32).</summary>
+public class WatchedEmptyTests
+{
+    private static SurveyStore Store()
+    {
+        var sv = new SurveyStore(null);
+        sv.Appeared(800);                                                   // a sight radius
+        sv.MobDied("M", 18, 5000, 5000, 1_000_000);                         // the type respawns in 60 s
+        sv.SawMob("M", 18, 23, 5010, 5000, 1_060_000, spawned: true);
+        return sv;
+    }
+
+    [Fact]
+    public void An_area_watched_empty_for_three_respawn_times_is_empty_until_the_mob_is_seen_there()
+    {
+        var sv = Store();
+        const double X = 9000, Y = 9000;
+        long t = 2_000_000;
+        sv.Look("M", X, Y, t, ReadOnlySpan<(int, double, double)>.Empty);
+        Assert.False(sv.WatchedEmpty("M", 18, X, Y, 150));                  // one look: no word yet
+        for (var i = 0; i < 40; i++) { t += 5000; sv.Look("M", X, Y, t, ReadOnlySpan<(int, double, double)>.Empty); }
+        Assert.True(sv.WatchedEmpty("M", 18, X, Y, 150));                   // 200 s empty > 3 x 60 s
+        Assert.True(sv.WatchedEmpty("M", 99, X, Y, 150));                   // a type never killed: by every type's respawn time
+        t += 5000; sv.Look("M", X, Y, t, new[] { (18, X + 20, Y) });        // seen there again
+        Assert.False(sv.WatchedEmpty("M", 18, X, Y, 150));
+    }
+
+    [Fact]
+    public void Looks_far_apart_are_separate_watches()
+    {
+        var sv = Store();
+        const double X = 9000, Y = 9000;
+        sv.Look("M", X, Y, 2_000_000, ReadOnlySpan<(int, double, double)>.Empty);
+        sv.Look("M", X, Y, 2_000_000 + 200_000, ReadOnlySpan<(int, double, double)>.Empty);   // a glance, then another
+        Assert.False(sv.WatchedEmpty("M", 18, X, Y, 150));
+    }
+
+    [Fact]
+    public void An_area_nobody_watched_is_not_empty()
+    {
+        var sv = Store();
+        Assert.False(sv.WatchedEmpty("M", 18, 20000, 20000, 150));
+    }
+}
