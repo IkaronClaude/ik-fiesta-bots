@@ -1386,6 +1386,10 @@ public sealed class WorldState
                 if (Skills.PendingEmpower.Remove((int)e.A, out var plus) && e.B == GameRules.EmpowAllocOk)
                 {
                     Skills.AddEmpower((int)e.A, plus & 0xF, (plus >> 4) & 0xF, (plus >> 8) & 0xF, (plus >> 12) & 0xF);
+                    // ... and the free points go down by what was placed: the server re-sends the count only now and then,
+                    // and the bots asked on with points they no longer had (answered 0x0883, 14:54)
+                    if (Skills.FreeEmpower > 0)
+                        Skills.FreeEmpower = Math.Max(0, Skills.FreeEmpower - ((plus & 0xF) + ((plus >> 4) & 0xF) + ((plus >> 8) & 0xF) + ((plus >> 12) & 0xF)));
                     Bump(WorldComponent.Skills);
                 }
                 break;
