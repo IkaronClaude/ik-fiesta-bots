@@ -873,6 +873,8 @@ public sealed partial class SkillsModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public int Range(int id) => D.Skill(id)?.Range ?? -1;
     /// <summary>Area (raw data value).</summary>
     [LuaFn] public int Area(int id) => D.Skill(id)?.Area ?? -1;
+    /// <summary>The most targets the skill lands on (ActiveSkill TargetNumber), -1 unknown.</summary>
+    [LuaFn] public int Targets(int id) => D.Skill(id)?.TargetNumber ?? -1;
     /// <summary>Castable while moving.</summary>
     [LuaFn] public bool IsMoving(int id) => D.Skill(id)?.IsMovingSkill ?? false;
     /// <summary>Has all tags of the mask.</summary>
