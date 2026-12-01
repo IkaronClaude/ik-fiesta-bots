@@ -53,7 +53,11 @@ public static class Burst
         if (sph <= 0 || hit.Samples <= 0 || hit.Value <= 0 || gap.Value <= 0) return (false, -1, -1);
         var dpsIn = hit.Value / (gap.Value / 1000.0);
         var heal = w.Fight.StoneHeal.N > 0 && w.Fight.StoneGap > 0 ? w.Fight.StoneHeal.Mean / (w.Fight.StoneGap / 1000.0) : 0;
-        var ttk = sph * mi.MaxHp;
+        // the abstates it puts on us (fear, stun): that share of the fight we deal nothing and use no stone, while it keeps
+        // hitting (operator 2026-12-01). No kite or flight is credited either way: a boss often runs faster than we do
+        var off = w.Economy.Mob(mobId).DisabledShare;
+        heal *= 1 - off;
+        var ttk = sph * mi.MaxHp / (1 - off);
         var ttd = dpsIn > heal ? w.Self.MaxHp / (dpsIn - heal) : double.PositiveInfinity;
         return (ttk > ttd, ttk, ttd);
     }

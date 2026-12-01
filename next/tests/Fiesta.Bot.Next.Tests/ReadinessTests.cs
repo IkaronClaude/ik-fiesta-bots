@@ -303,6 +303,6 @@ public class DeathRateTests
         Assert.Equal(50, e.Mob(349).ExpPerKillAt(41));
         // and the levels survive a save
         var again = e.Export(0, 0).Mobs[347];
-        Assert.Equal(new long[] { 41, 5, 0 }, again[8..]);
+        Assert.Equal(new long[] { 41, 5, 0 }, again[8..11]);
     }
 }
