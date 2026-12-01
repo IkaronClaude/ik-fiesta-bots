@@ -935,6 +935,18 @@ public sealed class WorldState
     }
 
     /// <summary>Apply one inbound event and raise the derived brain events.</summary>
+    /// <summary>Our revive request went unanswered while our HP is above 0: the game holds us alive (revived where we fell,
+    /// with no revive answer or map entry) - L1Joker had 31 HP on its death spot and every revive request unanswered for 5
+    /// min, the brain reading it dead while mobs ran at it (ValDn01 11:02:39-11:07). True when it cleared the dead flag.</summary>
+    public bool AliveAfterAll(BrainEventBus ev, long now)
+    {
+        if (!Self.Dead || Self.Hp <= 0) return false;
+        Self.Dead = false; Self.SpawnedAt = now;
+        Bump(WorldComponent.Self);
+        ev.Raise(EventKind.Revived, Map.MapId);
+        return true;
+    }
+
     public void Apply(in InboundEvent e, BrainEventBus ev, long now)
     {
         Applied++;

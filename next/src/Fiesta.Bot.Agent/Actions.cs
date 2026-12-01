@@ -1318,7 +1318,18 @@ public sealed class ReviveProcedure : ProcedureBase
             Go("awaitRevive", ctx, 25000);
             return;
         }
-        if (Expired(ctx)) Fail("no revive packet");
+        if (Expired(ctx))
+        {
+            // no answer, and HP above 0: the game holds us alive already (the death menu's HP rule waits for a respawn
+            // that this revive never sends)
+            if (ctx.World.AliveAfterAll(ctx.Events, ctx.Now))
+            {
+                ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"revive: no answer to the request and HP {ctx.World.Self.Hp:0} - the game holds us alive: up again where we stand");
+                Done();
+                return;
+            }
+            Fail("no revive packet");
+        }
     }
     /// <inheritdoc/>
     public override void Apply(in InboundEvent e, AgentContext ctx)
