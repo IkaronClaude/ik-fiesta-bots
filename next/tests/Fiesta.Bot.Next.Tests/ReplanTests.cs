@@ -105,6 +105,29 @@ public class ReplanTests
         Assert.True(x < px, $"the step ({x:0},{y:0}) leads toward the mob at ({px + 200:0},{py:0})");
     }
 
+    /// <summary>A 0x0FC8 ('Cannot use the skill yet.') for a skill we thought ready - a cooldown a relog forgot - holds it,
+    /// doubling per refusal up to its own cooldown (re-asked every tick it drew 12 refusals in 10 s: L1Joker 01:02).</summary>
+    [Fact]
+    public void A_cooldown_refusal_holds_the_skill_with_a_doubling_wait()
+    {
+        using var t = new TestBot();
+        t.Tick(5);
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5080, y: 5000);
+        t.Tick();
+        Assert.Equal(CanUseReason.Ok, GameRules.CanUse(t.Ctx, 0, 2000));
+        t.Ctx.Combat.Cast(0, 2000, 1, t.Ctx);
+        t.Ev(InboundKind.CastFail, a: 0x0FC8); t.Tick();
+        Assert.Equal(CanUseReason.Cooldown, GameRules.CanUse(t.Ctx, 0, 2000));       // held 600 ms
+        t.Clock.NowMs += 700; t.Tick();
+        Assert.Equal(CanUseReason.Ok, GameRules.CanUse(t.Ctx, 0, 2000));
+        t.Ctx.Combat.Cast(0, 2000, 1, t.Ctx);
+        t.Ev(InboundKind.CastFail, a: 0x0FC8); t.Tick();
+        t.Clock.NowMs += 700; t.Tick();
+        Assert.Equal(CanUseReason.Cooldown, GameRules.CanUse(t.Ctx, 0, 2000));       // doubled, capped at its 1000 ms
+        t.Clock.NowMs += 400; t.Tick();
+        Assert.Equal(CanUseReason.Ok, GameRules.CanUse(t.Ctx, 0, 2000));
+    }
+
     /// <summary>A revive that takes us to a town on another zone server comes as a map link and a fresh zone entry, never as
     /// REVIVE: entering the world alive after a death is the revive (L1Sentinel's 'dead' state waited 7 min for it, Eld
     /// 00:45-00:52, while its upkeep trip stood still).</summary>
