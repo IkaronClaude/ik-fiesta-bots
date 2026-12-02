@@ -132,6 +132,30 @@ public class ReplanTests
         Assert.True(pass > 75, $"the step ({x - px:0},{y - py:0}) runs through the mob on us 150 u east (passes at {pass:0} u)");
     }
 
+    /// <summary>The flee step gains ground out of the chase: a chaser beside us whose chase began 600 u west - the step
+    /// leads away from that start (it gives up at its chase distance from there), not merely away from where the chaser
+    /// stands this moment, which re-aimed every step as it followed (L1Mage in a 400 u box until it died, EldCem01 12:20).</summary>
+    [Fact]
+    public void A_flee_step_gains_ground_out_of_the_chase()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 3000, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)(px - 600), y: (uint)py);
+        t.Tick();
+        // it runs at us from 600 u west and ends beside us to the north
+        t.Ev(InboundKind.EntityMoved, h: 3000, h2: 1, a: (long)(px - 600), b: (long)py, x: (uint)px, y: (uint)(py - 20), c: 138);
+        t.Tick();
+        var sl = t.Ctx.World.Entities.SlotOf(3000);
+        Assert.True((t.Ctx.World.KindOf(sl, t.Ctx.Now) & EntityKind.Aggro) != 0, "the chaser is not on us");
+        var (x, y) = new Fiesta.Bot.Api.NavModule(t.Ctx).FleeStep(240);
+        Assert.True(x >= 0, "no flee step on open ground");
+        var gained = Math.Sqrt((x - px + 600) * (x - px + 600) + (y - py) * (y - py)) - 600;
+        Assert.True(gained > 120, $"the step ({x - px:0},{y - py:0}) gains {gained:0} u on the chase that began 600 u west");
+        Assert.True(Fiesta.Bot.Api.NavModule.PassDistance(px, py, x, y, px, py - 20) >= 20, "the step runs into the chaser");
+    }
+
     /// <summary>A 0x0FC8 ('Cannot use the skill yet.') for a skill we thought ready - a cooldown a relog forgot - holds it,
     /// doubling per refusal up to its own cooldown (re-asked every tick it drew 12 refusals in 10 s: L1Joker 01:02).</summary>
     [Fact]

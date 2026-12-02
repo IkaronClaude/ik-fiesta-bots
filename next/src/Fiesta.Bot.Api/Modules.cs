@@ -1907,7 +1907,13 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
     /// in ValDn01 re-aimed north and south every 1.5 s - (2434,4779), (2401,5752), (2713,4969), (2384,5763) - and died
     /// among its chasers with nothing landing on them (07:51:04-16). kiteStep (a point at a gap from ONE mob, 135 degrees of directions, the unwalkable straight
     /// line when none fit) fed the flee goals off the walkable ground eleven times running: NextA circled within 40 u by a
-    /// wall, mounted, until a SkelKnight caught it (RouTemDn02 19:35:25-36).</summary>
+    /// wall, mounted, until a SkelKnight caught it (RouTemDn02 19:35:25-36).
+    /// ... plus the ground each step gains out of the chase: a chaser gives up at its chase distance from where its chase
+    /// began, a point that does not move, so the distance the step's end adds from the nearest such point holds the flight
+    /// to one heading. Scored by the chasers' places alone, each 2 s step re-aimed at the gap of the moment as they
+    /// followed: L1Mage ran (7080,7319) -> (7172,7098) -> (7393,7189) -> (7223,7358) -> (7131,7136) -> (7039,7357) ... in a
+    /// 400 u box under a ZombieMaster, a ScareImp and two Zombies, 4 stones, and died (EldCem01 12:19:52-12:20:28);
+    /// L1Cleric the same for 45 s under EarthSpiders (EldCem02 11:42:38-11:43:24).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
     public (double X, double Y) FleeStep(double dist)
     {
@@ -1915,6 +1921,14 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
         var l = Ctx.Nav.Layer(W.Map.MapName);
         var s = Ctx.Scratch(1024);
         var n = W.Grid.Query(px, py, 1500, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
+        // where the chases of the mobs on us began (their first move at us or first hit), and how far we stand from each
+        Span<double> ax = stackalloc double[ThreatModule.MaxChasers], ay = stackalloc double[ThreatModule.MaxChasers], a0 = stackalloc double[ThreatModule.MaxChasers];
+        var na = 0;
+        for (var i = 0; i < n && na < ThreatModule.MaxChasers; i++)
+        {
+            if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) == 0 || W.Entities.ChaseFrom(s[i]) is not { } c0) continue;
+            ax[na] = c0.X; ay[na] = c0.Y; a0[na] = MoveController.Dist(c0.X, c0.Y, px, py); na++;
+        }
         for (var scale = 1.0; scale >= 0.25; scale /= 2)
         {
             double bx = -1, by = -1, best = double.NegativeInfinity;
@@ -1926,6 +1940,7 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
                 if (x < 0 || y < 0 || (l is not null && !GameRules.MoveSegmentAccepted(l, px, py, x, y))) continue;
                 // away from the nearest mob on us; with none on us yet, from the nearest that would notice us
                 double nearOn = double.MaxValue, nearAny = double.MaxValue, sight = 0;
+                var through = false;
                 for (var i = 0; i < n; i++)
                 {
                     var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
@@ -1934,6 +1949,7 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
                     {
                         // a run toward it passes closer than we stand now: that pass is what it is worth
                         var pass = PassDistance(px, py, x, y, mx, my);
+                        if (pass < MoveController.Dist(mx, my, px, py)) through = true;
                         nearOn = Math.Min(nearOn, pass < MoveController.Dist(mx, my, px, py) ? pass : md);
                         continue;
                     }
@@ -1942,6 +1958,14 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
                     if (MoveController.Dist(c.X, c.Y, x, y) < c.R) sight += c.R * c.Weight;
                 }
                 var score = (nearOn < double.MaxValue ? nearOn : nearAny < double.MaxValue ? nearAny : d) - sight;
+                // the ground gained out of the chase whose start we stand nearest to after the step (the last to let go) -
+                // not for a run that passes closer to a chaser than we stand: its ground is gained under that chaser's hits
+                if (na > 0 && !through)
+                {
+                    var gain = double.MaxValue;
+                    for (var j = 0; j < na; j++) gain = Math.Min(gain, MoveController.Dist(ax[j], ay[j], x, y) - a0[j]);
+                    score += gain;
+                }
                 if (score > best) { best = score; bx = x; by = y; }
             }
             if (bx >= 0) return (bx, by);
