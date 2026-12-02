@@ -35,6 +35,23 @@ public class DangerMarkTests
         Assert.Equal(0, TravelProcedure.MarkWeight(Death(), 32, 1000, 0, now));                     // AtUnixMs 0: faded
     }
 
+    /// <summary>Passes are counted per cell and fade like the marks; they survive a save and a load.</summary>
+    [Fact]
+    public void Passes_add_up_near_a_spot_fade_with_age_and_round_trip()
+    {
+        var a = WorldAtlas.CreateEmpty();
+        var now = 10_000_000_000L;
+        for (var i = 0; i < 3; i++) a.AddPass(75, 10000, 4000, now);
+        a.AddPass(75, 10100, 4100, now);                       // the same cell
+        a.AddPass(75, 20000, 4000, now);                       // far off
+        a.AddPass(9, 10000, 4000, now);                        // another map
+        Assert.Equal(4, a.PassesNear(75, 10000, 4000, WorldAtlas.MarkRadius, now), 6);
+        Assert.Equal(2, a.PassesNear(75, 10000, 4000, WorldAtlas.MarkRadius, now + WorldAtlas.DangerHalfLifeMs), 6);
+        var b = WorldAtlas.CreateEmpty();
+        Assert.Equal(3, b.ImportPasses(a.ExportPasses(now)));
+        Assert.Equal(4, b.PassesNear(75, 10000, 4000, WorldAtlas.MarkRadius, now), 3);
+    }
+
     [Fact]
     public void A_walk_through_a_mark_costs_its_stretch_inside_the_radius()
     {
@@ -78,6 +95,28 @@ public class SpotDangerTests
             t.Ctx.Atlas.AddMark(new DangerMark(map.Id, 5000 + i, 5000, lv + 3, 4, 1, true, lv, t.Ctx.World.Self.MaxHp, SystemClock.UnixMs(t.Ctx.Now)), quiet: true);
         Assert.Equal(Fiesta.Bot.Api.AtlasModule.MaxDangerPerPick, atlas.Danger(map.MapName, 5000, 5000, 300), 6);
         Assert.Equal(0, atlas.Danger(map.MapName, 20000, 20000, 300));   // far from them: none
+    }
+}
+
+/// <summary>A route's deaths are read per pass: a mark on a road bots went by ten times weighs a tenth of one on a road
+/// gone by once (summed as outcomes the charge saturated on every route out of Eld, 2026-12-01).</summary>
+public class RouteDeathsPerPassTests
+{
+    [Fact]
+    public void A_mark_weighs_its_share_of_the_passes_by_it()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var map = t.Ctx.Data.Map(TestData.MapRow.MapName)!;
+        var lv = t.Ctx.World.Self.Level;
+        var (px, py) = t.Ctx.World.Self.Pos;
+        var now = SystemClock.UnixMs(t.Ctx.Now);
+        t.Ctx.Atlas.AddMark(new DangerMark(map.Id, px + 2000, py, lv + 3, 1, 1, true, lv, t.Ctx.World.Self.MaxHp, now), quiet: true);
+        var once = TravelProcedure.RouteDeaths(t.Ctx, map.Id, px + 4000, py);
+        Assert.True(once > 0, $"the mark on the way counts: {once}");
+        for (var i = 0; i < 10; i++) t.Ctx.Atlas.AddPass(map.Id, px + 2000, py, now);
+        var ten = TravelProcedure.RouteDeaths(t.Ctx, map.Id, px + 4000, py);
+        Assert.Equal(once / 10, ten, 6);
     }
 }
 

@@ -1546,12 +1546,20 @@ public sealed class DangerLearner : ILearner
     private double _lost, _lowHp, _lowX, _lowY, _lastHp = -1;
     private int _attackers, _mobLevel = -1;
     private readonly List<int> _mobTypes = new();
+    private (int Map, int Cx, int Cy) _cell = (-1, 0, 0);
 
     /// <inheritdoc/>
     public void Observe(in InboundEvent e, AgentContext ctx)
     {
         var w = ctx.World; var self = w.Self;
-        if (e.Kind is InboundKind.MapLink or InboundKind.MapLoginAck) { _fight = false; _lastHp = -1; return; }
+        if (e.Kind is InboundKind.MapLink or InboundKind.MapLoginAck) { _fight = false; _lastHp = -1; _cell = (-1, 0, 0); return; }
+        // the passes the marks are read against (WorldAtlas.AddPass): one for each pass cell we come into, alive and in the world
+        if (self.InWorld && !self.Dead && w.Map.MapId >= 0)
+        {
+            var (px, py) = self.Pos;
+            var cell = (w.Map.MapId, (int)Math.Floor(px / WorldAtlas.PassCell), (int)Math.Floor(py / WorldAtlas.PassCell));
+            if (cell != _cell) { _cell = cell; ctx.Atlas.AddPass(cell.Item1, px, py, SystemClock.UnixMs(ctx.Now)); }
+        }
         if (e.Kind == InboundKind.DeadMenu)
         {
             if (_fight || _attackers > 0) Mark(ctx, true);
@@ -1602,6 +1610,8 @@ public sealed class DangerLearner : ILearner
         var m = new DangerMark(ctx.World.Map.MapId, x, y, _mobLevel, Math.Max(1, _attackers), share, died, self.Level, self.MaxHp, SystemClock.UnixMs(ctx.Now), self.RunSpeed,
             _mobTypes.Count > 0 ? _mobTypes.ToArray() : null);
         ctx.Atlas.AddMark(m);
+        var passes = ctx.Atlas.PassesNear(ctx.World.Map.MapId, x, y, WorldAtlas.MarkRadius, SystemClock.UnixMs(ctx.Now));
+        ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"DANGER MARK on {ctx.World.Map.MapName} at ({x:0},{y:0}): {passes:0.#} bot passes within {WorldAtlas.MarkRadius:0} u (faded)");
         ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"DANGER MARK on {ctx.World.Map.MapName} at ({x:0},{y:0}): {(died ? "died" : "survived")}, lost {share * 100:0} % of max HP to {Math.Max(1, _attackers)} mob(s), strongest lv {_mobLevel}, we lv {self.Level} at speed {self.RunSpeed:0}{(self.Mounted ? " (mounted)" : "")} - routes through it cost more until we outgrow it");
     }
 }
