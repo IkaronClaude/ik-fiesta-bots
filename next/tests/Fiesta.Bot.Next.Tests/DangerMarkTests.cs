@@ -52,6 +52,22 @@ public class DangerMarkTests
         Assert.Equal(4, b.PassesNear(75, 10000, 4000, WorldAtlas.MarkRadius, now), 3);
     }
 
+    /// <summary>A huge or infinite radius (a map-wide zone) reads the stored cells, at once: its square of cells never ended
+    /// and froze a tick worker (host b113, 2026-12-02 04:14).</summary>
+    [Fact]
+    public void A_map_wide_radius_reads_the_cells_at_once()
+    {
+        var a = WorldAtlas.CreateEmpty();
+        var now = 10_000_000_000L;
+        a.AddVisit(75, 10000, 4000, now); a.AddVisit(75, 90000, 4000, now); a.AddVisit(9, 10000, 4000, now);
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(2, a.VisitsNear(75, 0, 0, double.PositiveInfinity, now), 6);
+        Assert.Equal(2, a.VisitsNear(75, 0, 0, 1e9, now), 6);
+        Assert.Equal(0, a.VisitsNear(75, 0, 0, double.NaN, now));
+        Assert.Equal(1, a.VisitsNear(75, 10000, 4000, 600, now), 6);
+        Assert.True(sw.ElapsedMilliseconds < 500, $"took {sw.ElapsedMilliseconds} ms");
+    }
+
     [Fact]
     public void A_walk_through_a_mark_costs_its_stretch_inside_the_radius()
     {
