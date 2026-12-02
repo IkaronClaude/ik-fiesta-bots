@@ -103,7 +103,7 @@ public static class Burst
         var hot = fs.HotRate;
         double Damage(double at)
         {
-            var healed = hot * at;
+            var healed = hot * at + SkillHealed(ctx, at);
             if (stoneHeal > 0 && gapS > 0 && later > 0 && at >= gapS) healed += Math.Min(later, Math.Floor(at / gapS)) * stoneHeal;
             return dpsIn * at + ConfidenceSd * Math.Sqrt(dpsVar * at) - healed * (1 - off);
         }
@@ -287,7 +287,7 @@ public static class Burst
         var hotS = HotLeftS(ctx);
         double Healed(double at)
         {
-            var hh = fs.HotRate * Math.Min(at, hotS);
+            var hh = fs.HotRate * Math.Min(at, hotS) + SkillHealed(ctx, at);
             if (stoneHeal > 0 && gapS > 0 && laterStones > 0 && at >= nextStoneAt)
                 hh += Math.Min(laterStones, 1 + Math.Floor((at - nextStoneAt) / gapS)) * stoneHeal;
             return hh * healOff;
@@ -402,6 +402,27 @@ public static class Burst
                 for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid, pDps, pVar, pDead, pStart, pn, sw) >= hpEff) hi = mid; else lo = mid; }
         }
         return new(commit, killedAt, hi, first, steps, why, unknown);
+    }
+
+    /// <summary>What our heal skills restore by <paramref name="at"/> seconds: each measured one (CombatStats.Heal, its mean
+    /// less its spread over the casts) once when it is ready and again every cooldown after. L1Cleric's Heal [06] went
+    /// uncounted and it fled a lone ZombieKnight of its level it was healing through (EldCem01 04:04).</summary>
+    public static double SkillHealed(AgentContext ctx, double at)
+    {
+        var w = ctx.World; var f = w.Fight; double sum = 0;
+        foreach (var id in f.HealSkills)
+        {
+            var (mean, sd, n) = f.Heal(id);
+            if (n <= 0 || mean <= 0 || !w.Skills.Has(id) || ctx.Data.Skill(id) is not { } sk) continue;
+            var cd = sk.CooldownMs(w.Skills.Empower(id).Cd) / 1000.0;
+            if (cd <= 0) continue;
+            var ready = w.Skills.ReadyInMs(id, sk.DelayGroup, ctx.Now) / 1000.0;
+            if (at < ready) continue;
+            var casts = 1 + Math.Floor((at - ready) / cd);
+            var per = Math.Max(0, mean - ConfidenceSd * sd / Math.Sqrt(casts));
+            sum += casts * per;
+        }
+        return sum;
     }
 
     // the equipment slot weapons go in, from the client data of what we wear (the slot holding an item with weapon damage)

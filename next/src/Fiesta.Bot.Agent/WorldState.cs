@@ -1139,7 +1139,10 @@ public sealed class WorldState
             {
                 var old = Self.Hp;
                 Self.Hp = e.A;
-                Fight.HpChanged(Self.Hp, Self.MaxHp, now);
+                var hotOn = false;
+                if (Data is ClientData hcd0)
+                    for (var i = 0; i < Self.AbstateCount; i++) { var (id0, until0) = Self.AbstateAt(i); if (until0 > now && hcd0.IsHotState(id0)) { hotOn = true; break; } }
+                Fight.HpChanged(Self.Hp, Self.MaxHp, now, hotOn);
                 // a rise while a heal over time of ours runs: its measure (Fight.HotRate)
                 if (Self.Hp > old && old > 0 && !Self.Dead && Data is ClientData hcd)
                     for (var i = 0; i < Self.AbstateCount; i++)
@@ -1350,6 +1353,8 @@ public sealed class WorldState
                 var cd = sk is null ? 0 : sk.CooldownMs(Skills.Empower((int)e.A).Cd);
                 Skills.Started((int)e.A, now, cd, sk?.DelayGroup ?? 0, sk is { DelayGroupMs: > 0 } ? cd : 0);
                 Fight.CastStarted((int)e.A, (int)e.B, now);
+                // aimed at us (a heal, a buff): its heal is learned by the HP it brings (Fight.Heal)
+                if (e.Handle2 == Self.Handle && Self.Handle >= 0) Fight.SelfCastStarted((int)e.A, sk?.CastTimeMs ?? 0, Self.Hp, now);
                 Bump(WorldComponent.Skills);
                 break;
             }
