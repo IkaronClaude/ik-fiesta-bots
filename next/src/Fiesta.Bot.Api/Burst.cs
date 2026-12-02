@@ -208,7 +208,11 @@ public static class Burst
         {
             var root = Math.Sqrt(Math.Max(1, mobHp / Math.Max(1, f.Swing.Mean)));
             swingDmg = Math.Max(0, f.Swing.Mean - ConfidenceSd * f.Swing.Sd / root);
-            swingIv = (f.SwingInterval.Mean + ConfidenceSd * f.SwingInterval.Sd / root) / 1000.0;
+            // ... and the interval at its mean: the sample holds every pause (casts, walks, kiting) - its mean already pays
+            // for them, and its spread is the pauses' (L1Joker: 852 +- 1874 ms). A margin of that spread counted them twice:
+            // 1.16 s a swing against the ~0.8 s on the wire, and the plan's ttk ran 1.4-2.2x the fights won (median over the
+            // solo wins of NextA, L1Archer, L1Cleric, L1Joker since 16:00; L1Joker 'ttk 19.7 s', won in 13 s, 17:46:11)
+            swingIv = f.SwingInterval.Mean / 1000.0;
         }
         else if (swings && weaponDmg > 0 && weaponIv > 0) { swingDmg = weaponDmg; swingIv = weaponIv / 1000.0; }
         var nextSwing = swingDmg > 0
