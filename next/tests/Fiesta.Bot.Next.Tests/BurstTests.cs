@@ -237,6 +237,36 @@ public class BurstTests
         Assert.True(p.TtdS <= gap + 0.01, $"dead before the next stone lands ({gap} s): ttd {p.TtdS}");
     }
 
+    /// <summary>A heal skill of ours, measured by what it restored, heals through the fight as the stones do: L1Cleric fled
+    /// a lone ZombieKnight of its level it was healing through with Heal [06] (EldCem01 04:04).</summary>
+    [Fact]
+    public void A_measured_heal_skill_heals_through_the_fight()
+    {
+        using var t = Fight(mobHp: 500, attackers: [2000]);
+        foreach (var h in new[] { 2000 })
+            t.Ev(InboundKind.Damage, h: h, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+        t.Tick();
+        var none = Burst.Decide(t.Ctx, 2000, swings: false).TtdS;
+        // our skill 1 cast on ourselves, then HP up by 80: its heal measured
+        var me = t.Ctx.World.Self.Handle;
+        for (var i = 0; i < 3; i++)
+        {
+            var hp = (long)t.Ctx.World.Self.Hp;
+            t.Ev(InboundKind.SkillCastStart, h2: me, a: 1, b: 100 + i);
+            t.Tick();
+            t.Clock.NowMs += 300;
+            t.Ev(InboundKind.SelfHp, a: Math.Min(hp + 80, (long)t.Ctx.World.Self.MaxHp - 1));
+            t.Tick();
+            t.Clock.NowMs += 30_000;
+            t.Ev(InboundKind.SelfHp, a: hp);
+            t.Tick();
+        }
+        Assert.True(t.Ctx.World.Fight.Heal(1).N > 0, "the heal was measured");
+        var with = Burst.Decide(t.Ctx, 2000, swings: false).TtdS;
+        Assert.False(double.IsPositiveInfinity(none));
+        Assert.True(with > none, $"the heal skill holds us longer: ttd {none} -> {with}");
+    }
+
     /// <summary>A bag of soul stones heals through a long pack fight, one a cooldown, as the one-on-one judgement counts
     /// it: only the ready stone counted, NextA backed off a GoblinMage with one WereBear joining at 'ttd 28.6 s' with 200+
     /// stones (EldGbl01 16:36:36).</summary>

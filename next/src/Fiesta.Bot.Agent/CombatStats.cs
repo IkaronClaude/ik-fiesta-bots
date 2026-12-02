@@ -45,14 +45,25 @@ public sealed class CombatStats
 
     /// <summary>Damage of one skill: (mean, sd, samples).</summary>
     public (double Mean, double Sd, int N) Skill(int skill) => _skill.TryGetValue(skill, out var s) ? (s.Mean, s.Sd, s.N) : (0, 0, 0);
+    /// <summary>The HP one cast of a skill of ours aimed at us restores (mean, sd, samples) - learned by its effect: the
+    /// first rise in our HP after such a cast within its cast time plus <see cref="HotQuietMs"/>, no stone, item or heal over
+    /// time landing then. The burst counted stones and heals over time only: L1Cleric (lv 35) cast Heal [06] in its fights,
+    /// read 'BACK OFF ... ttd 13 s' against a lone ZombieKnight of its level, fled and was run down (EldCem01 04:04-04:05).</summary>
+    public (double Mean, double Sd, int N) Heal(int skill) => _heal.TryGetValue(skill, out var s) ? (s.Mean, s.Sd, s.N) : (0, 0, 0);
+    /// <summary>The skills whose heal is measured.</summary>
+    public IEnumerable<int> HealSkills => _heal.Keys;
+    private readonly Dictionary<int, RunningStat> _heal = new();
+    private int _healSkill = -1; private long _healUntil = -1; private double _healHpBefore;
     /// <summary>Measured skills (for the prior scale).</summary>
     public IEnumerable<int> MeasuredSkills => _skill.Keys;
 
     /// <summary>The measurements as kept across host restarts: a restart forgot every one, and the burst fought on priors -
     /// L1Mage's spells read at the skill's own few points refused every pull for 30 min after the restarts (06:52-07:22).</summary>
-    public sealed record Saved(Dictionary<int, double[]> Skills, double[] Swing, double[] SwingInterval, double[] StoneHeal, double CastSpacing);
+    public sealed record Saved(Dictionary<int, double[]> Skills, double[] Swing, double[] SwingInterval, double[] StoneHeal, double CastSpacing,
+        Dictionary<int, double[]>? Heals = null);
     /// <summary>The measurements to save.</summary>
-    public Saved Export() => new(_skill.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), Swing.Export(), SwingInterval.Export(), StoneHeal.Export(), CastSpacing);
+    public Saved Export() => new(_skill.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), Swing.Export(), SwingInterval.Export(), StoneHeal.Export(), CastSpacing,
+        _heal.ToDictionary(kv => kv.Key, kv => kv.Value.Export()));
     /// <summary>Restore saved measurements (what this session measured already is kept; a saved stat fills only an empty one).</summary>
     public void Import(Saved s)
     {
@@ -62,6 +73,14 @@ public sealed class CombatStats
         if (SwingInterval.N == 0) SwingInterval = RunningStat.Import(s.SwingInterval);
         if (StoneHeal.N == 0) StoneHeal = RunningStat.Import(s.StoneHeal);
         if (CastSpacing < 0 && s.CastSpacing > 0) CastSpacing = s.CastSpacing;
+        foreach (var (id, a) in s.Heals ?? new())
+            if (!_heal.ContainsKey(id) && RunningStat.Import(a) is { N: > 0 } st) _heal[id] = st;
+    }
+
+    /// <summary>A cast of ours aimed at us began: the next rise in our HP within its cast time plus HotQuietMs is its heal.</summary>
+    internal void SelfCastStarted(int skill, int castMs, double hp, long now)
+    {
+        _healSkill = skill; _healUntil = now + Math.Max(0, castMs) + HotQuietMs; _healHpBefore = hp;
     }
 
     internal void CastStarted(int skill, int index, long now)
@@ -115,8 +134,23 @@ public sealed class CombatStats
     /// The HP change follows the take by ~30 ms: NextA drank a potion in between, the stone filled HP 11 ms later and the
     /// potion was refused as having no effect (EldGbl01 18:38:03.185-.216).</summary>
     public bool StoneLanding(long now) => _stoneAt >= 0 && now - _stoneAt < HotQuietMs;
-    internal void HpChanged(double hp, double maxHp, long now)
+    internal void HpChanged(double hp, double maxHp, long now, bool hotRunning = false)
     {
+        // a self cast's heal: the first rise after it, not a stone's, an item's or a heal over time's
+        if (_healSkill >= 0)
+        {
+            if (now > _healUntil) _healSkill = -1;
+            else if (hp > _healHpBefore)
+            {
+                var quiet = (LastStoneAt < 0 || now - LastStoneAt >= HotQuietMs) && (LastItemAt < 0 || now - LastItemAt >= HotQuietMs) && !hotRunning;
+                if (quiet && hp < maxHp)
+                {
+                    var st = _heal.GetValueOrDefault(_healSkill); st.Add(hp - _healHpBefore); _heal[_healSkill] = st;
+                }
+                _healSkill = -1;
+            }
+            else _healHpBefore = Math.Min(_healHpBefore, hp);
+        }
         if (_stoneAt < 0) return;
         if (hp > _stoneHpBefore && hp < maxHp) StoneHeal.Add(hp - _stoneHpBefore);
         if (hp != _stoneHpBefore) _stoneAt = -1;   // the stone's change (or a hit) closes the sample
