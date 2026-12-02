@@ -881,6 +881,27 @@ public class ActionTests
     /// <summary>The distance covered along a leg is summed tick by tick at that tick's speed: a speed change mid-leg (a
     /// dismount, 335 -> 120 u/s) must not rewrite the leg at the new speed and snap our belief back toward its start - 291 u
     /// short of the game's position after L1Sentinel's dismount (EldPri01 04:52:59).</summary>
+    /// <summary>Off the mount mid-leg: a STOP where we stand, and the rest of the order walked on from there. L1Cleric believed
+    /// its leg ran on after the ride-off and stood 4.5 s 236 u short of the mobs it had committed to (EldGbl01 22:41:24).</summary>
+    [Fact]
+    public void A_dismount_mid_leg_stops_there_and_plans_the_rest_on_foot()
+    {
+        using var t = new TestBot();
+        t.Tick(30);
+        t.Ev(InboundKind.Mount, h: 9000, a: 1);
+        t.Ev(InboundKind.MountSpeed, h: 9000, a: 38, b: 355); t.Tick();
+        t.Ctx.Move.Order(new MoveOrder(6400, 5000, false, 1, ActionId.None), t.Ctx, 1);
+        t.TickUntil(() => t.Ctx.Move.Moving);
+        t.Tick(3);
+        t.Sent.Clear();
+        var at = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.Mount, h: 9000, a: 0);
+        t.Tick();
+        Assert.Contains(IntentEncoder.OpStop, t.Sent);
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun) || t.Sent.Contains(IntentEncoder.OpMoveWalk));
+        Assert.True(Math.Abs(t.Ctx.World.Self.ServerPos.X - at.X) < 60, $"stopped at {t.Ctx.World.Self.ServerPos.X}, was at {at.X:0}");
+    }
+
     [Fact]
     public void A_speed_change_mid_leg_keeps_the_distance_already_covered()
     {
