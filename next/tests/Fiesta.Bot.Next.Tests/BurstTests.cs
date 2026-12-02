@@ -498,6 +498,32 @@ public class BurstTests
         Assert.False(Held(strong: false));
     }
 
+    /// <summary>A pull judged from its pull point: a mob of another type beside the target joins a fight fought where we
+    /// stand next to them, not one fought from a spot clear of its sight (L1Joker's SubFoxes, 'Fox joins, MasicStaff joins',
+    /// none pulled though the edge of their sight lay clear, EldCem01 10:11-10:12).</summary>
+    [Fact]
+    public void A_pull_is_judged_from_the_spot_it_is_fought_at()
+    {
+        using var t = new TestBot(new TwoTypeData());
+        t.Ev(InboundKind.SkillLearned, a: 1);
+        t.Tick(2);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        for (var i = 0; i < 4; i++)
+            foreach (var id in new[] { 1, 2 }) { t.Ctx.Knowledge.Sample(id, MobFact.HitAvg, 20); t.Ctx.Knowledge.Sample(id, MobFact.AttackInterval, 1000); }
+        // the target 400 u ahead, a type-2 mob 150 u beside it (its sight covers the target's spot and the near side)
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 400), y: (uint)py);
+        t.Ev(InboundKind.EntityHp, h: 2000, a: 500, b: 500);
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 2, x: (uint)(px + 400), y: (uint)(py + 150));
+        t.Tick();
+        var here = new System.Text.StringBuilder();
+        Burst.Decide(t.Ctx, 2000, swings: false, attackers: here, atContact: true);
+        var r = (1 + MobSight.SightAhead) * MobSight.Detect(t.Ctx, 2);
+        var edge = new System.Text.StringBuilder();
+        Burst.Decide(t.Ctx, 2000, swings: false, attackers: edge, fightX: px + 400, fightY: py - r - 200);
+        Assert.Contains("joins", here.ToString());
+        Assert.DoesNotContain("joins", edge.ToString());
+    }
+
     /// <summary>Two mob types: 1 (the test mob) and 2 (the same row as a second type).</summary>
     private sealed class TwoTypeData : IClientData
     {

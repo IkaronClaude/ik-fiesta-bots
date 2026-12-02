@@ -126,7 +126,8 @@ public static class Burst
     /// <summary>Decide for target h. <paramref name="swings"/>: this character auto-attacks between casts (melee).
     /// <paramref name="atContact"/>: as if we stood within reach already (no walk in) - the fight itself, wherever the
     /// target stands now.</summary>
-    public static Plan Decide(AgentContext ctx, int h, bool swings, System.Text.StringBuilder? sequence = null, System.Text.StringBuilder? attackers = null, bool atContact = false, bool joiners = true)
+    public static Plan Decide(AgentContext ctx, int h, bool swings, System.Text.StringBuilder? sequence = null, System.Text.StringBuilder? attackers = null, bool atContact = false, bool joiners = true,
+        double fightX = double.NaN, double fightY = double.NaN)
     {
         var w = ctx.World; var d = ctx.Data; var f = w.Fight;
         var slot = w.Entities.SlotOf(h);
@@ -222,6 +223,11 @@ public static class Burst
         double fx = w.Self.Pos.X, fy = w.Self.Pos.Y;
         var realDist = MoveController.Dist(w.Self.Pos.X, w.Self.Pos.Y, tx, ty);   // (at contact too: where we would stand)
         if (realDist > engage && realDist > 0) { fx = tx + (w.Self.Pos.X - tx) * engage / realDist; fy = ty + (w.Self.Pos.Y - ty) * engage / realDist; }
+        // ... or a spot given (a pull point: the target comes to us there - threat.pullPoint): who joins and when each
+        // attacker arrives are judged from it. Judged where we stood, every SubFox of quest 263's spot read 'Fox joins,
+        // SubFox joins, MasicStaff joins' and none was pulled, though the edge of its sight lay clear of them (L1Joker,
+        // EldCem01 10:11-10:12)
+        if (!double.IsNaN(fightX) && !double.IsNaN(fightY)) { fx = fightX; fy = fightY; }
 
         // time to die first: it bounds the simulation
         Span<int> pSlot = stackalloc int[MaxPack]; Span<double> pDps = stackalloc double[MaxPack], pVar = stackalloc double[MaxPack], pDelay = stackalloc double[MaxPack];
