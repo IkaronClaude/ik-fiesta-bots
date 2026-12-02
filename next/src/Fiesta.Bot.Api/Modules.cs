@@ -782,6 +782,10 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public (bool Stronger, double Ttk, double Ttd) OneOnOne(int mobId) => Fiesta.Bot.Api.Burst.OneOnOne(Ctx, mobId);
     [LuaFn] public (bool Commit, double Ttk, double Ttd, int First) Burst(int h, bool swings = false)
     { var p = Decided(h, swings, false, true); return (p.Commit, p.TtkS, p.TtdS, p.FirstSkill); }
+    /// <summary>The burst decision for target h fought from (x,y) - a pull point (threat.pullPoint): who joins and when each
+    /// attacker arrives judged from there. Not memoised (asked once per target and pull point).</summary>
+    [LuaFn] public (bool Commit, double Ttk, double Ttd) BurstAt(int h, bool swings, double x, double y)
+    { var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, fightX: x, fightY: y); return (p.Commit, p.TtkS, p.TtdS); }
 
     // the burst decision once per (target, form) per tick: the world does not change within a tick, and the brain asks it
     // of the same mobs several times a tick (the aggro pick, the pull pick, the clear-win check). Each costs 0.2-0.34 ms
