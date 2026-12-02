@@ -187,7 +187,46 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         // every bot and summed, so a spot many bots used read as tens of deaths for a single visit - L1Mage's quests in
         // the Roumen fields at 15-39 'deaths priced in' each lost to a 0.31 exp/s grind (15:59; NextM alone left 90 death
         // marks on RouVal02)
-        return Math.Min(MaxDangerPerPick, sum / visits);
+        // ... and before (or beside) any mark, the spot's own mobs: the share of the hostile spawns within reach (client spawn
+        // data) whose type beats us one on one (Burst.OneOnOne - what that type did to us anywhere, its level band's prior
+        // when never met), worth one visit and faded by the visits made since. Priced by marks alone, L1Archer (lv 44) took
+        // quest 1144 at GblDn01 'spot 0.28' among D_Goblins (126 dps, kill it in 8 s) and a D_GoblinMage (198 dps) it had
+        // measured before, and died there (08:00:19-08:06:42; CLAUDE.md: estimate a certain death from what those mob types
+        // did to us elsewhere, before trying)
+        var (share, _) = StrongShare(mi.Id, x, y, reach);
+        var prior = share / (1 + Ctx.Atlas.VisitsNear(mi.Id, x, y, reach, SystemClock.UnixMs(Ctx.Now)));
+        return Math.Min(MaxDangerPerPick, Math.Max(sum / visits, prior));
+    }
+
+    /// <summary>Of the hostile spawn areas within r of (x,y) whose mobs would notice us, the share whose type beats us one
+    /// on one (Burst.OneOnOne), and the strongest such type (-1 none): the planner's danger prior for a spot (Danger) and
+    /// its log line (SpawnStrength).</summary>
+    private (double Share, int Mob) StrongShare(int mapId, double x, double y, double r)
+    {
+        var lv = W.Self.Level; double strong = 0, all = 0; int top = -1; double topRatio = 0;
+        foreach (var a in Ctx.Atlas.SpawnsOn(mapId))
+        {
+            if (MoveController.Dist(a.X, a.Y, x, y) - Math.Max(a.HalfW, a.HalfH) > r) continue;
+            if (Ctx.Data.Mob(a.MobId) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } am || GameRules.GatherTypes.Contains(am.Type)) continue;
+            if (am.Level + GameRules.MobIgnoresLevelGap < lv) continue;   // it would not notice us
+            all++;
+            var o = Fiesta.Bot.Api.Burst.OneOnOne(Ctx, a.MobId);
+            if (!o.Stronger) continue;
+            strong++;
+            var ratio = o.TtdS > 0 ? o.TtkS / o.TtdS : double.PositiveInfinity;
+            if (top < 0 || ratio > topRatio) { top = a.MobId; topRatio = ratio; }
+        }
+        return (all > 0 ? strong / all : 0, top);
+    }
+
+    /// <summary>The spot's danger prior for the log: the share of the hostile spawns within r that beat us one on one, and
+    /// the strongest of them (-1, "" none).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok, Alloc = Alloc.LuaString)]
+    public (double Share, int Mob, string Name) SpawnStrength(string map, double x, double y, double r)
+    {
+        if (Ctx.Data.Map(map ?? "") is not { } mi) return (0, -1, "");
+        var (sh, mob) = StrongShare(mi.Id, x, y, r + WorldAtlas.MarkRadius);
+        return (sh, mob, mob >= 0 ? Ctx.Data.Mob(mob)?.Name ?? "" : "");
     }
     /// <summary>Our work reached its spot (a hunt or grind pick, once per pick): counted for the spot's danger per visit.</summary>
     [LuaFn] public bool Visit(string map, double x, double y)

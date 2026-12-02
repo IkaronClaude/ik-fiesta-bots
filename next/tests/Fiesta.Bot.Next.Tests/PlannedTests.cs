@@ -24,13 +24,13 @@ public sealed class TestBot : IDisposable
     public readonly List<ushort> Sent = new();
     public BrainInstance? Brain;
 
-    public TestBot(IClientData? data = null)
+    public TestBot(IClientData? data = null, WorldAtlas? atlas = null)
     {
         data ??= new TestData();
         var log = new BotLogger("t", new LogRing(1024), null, Clock);
         Ctx = new AgentContext
         {
-            BotId = "t", Data = data, Nav = OpenNav(Jobs), Jobs = Jobs, Atlas = WorldAtlas.CreateEmpty(), Knowledge = new KnowledgeStore(), Log = log,
+            BotId = "t", Data = data, Nav = OpenNav(Jobs), Jobs = Jobs, Atlas = atlas ?? WorldAtlas.CreateEmpty(), Knowledge = new KnowledgeStore(), Log = log,
             Inbound = In, Actions = new ActionSystem(Out), World = new WorldState { Data = data },
         };
         Agent = new BotAgent(Ctx, In, Out, new ControlQueue(), null, Clock);

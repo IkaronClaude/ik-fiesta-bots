@@ -1,4 +1,5 @@
 using Fiesta.Bot.Agent;
+using Fiesta.Bot.Protocol;
 using Fiesta.Bot.Services;
 using Xunit;
 
@@ -8,6 +9,38 @@ namespace Fiesta.Bot.Next.Tests;
 public class RouteHazardTests
 {
     private const string Res = "Z:/Client2026_Rebalanced/ressystem";
+
+    /// <summary>A spot is priced by its own mobs before any death there: the share of the hostile spawns in reach whose type
+    /// beats us one on one by what it did to us (L1Archer, lv 44, died in GblDn01 to D_Goblins it had measured, on a pick
+    /// priced 'spot 0.28' from marks alone, 08:00-08:06). Types that do not beat us add nothing.</summary>
+    [Fact]
+    public void A_spot_whose_own_mobs_beat_us_is_priced_before_any_death()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        var a = new WorldAtlas(Res, n => d.Map(n)?.Id ?? -1, d.Maps.Select(m => (m.Id, (double)m.RegenX, (double)m.RegenY)));
+        var map = d.Map("GblDn01")!;
+        var types = a.SpawnsOn(map.Id).Select(s => s.MobId).Distinct()
+            .Where(id => d.Mob(id) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 }).ToList();
+        Assert.NotEmpty(types);
+        double Danger(int hit)
+        {
+            using var t = new TestBot(d, a);
+            t.Tick(2);
+            t.Ctx.World.Self.Seed("Knight", 1, 1, 44);
+            t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+            t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [types[0]] = [10, 100000, 0, 500, 0] }), 0, 0);
+            foreach (var id in types)
+            {
+                for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(id, MobFact.AttackInterval, 1000);
+                for (var i = 0; i < 40; i++) t.Ctx.Knowledge.SampleHitOn(id, "Knight", hit);
+            }
+            t.Tick();
+            return new Fiesta.Bot.Api.AtlasModule(t.Ctx).Danger("GblDn01", 0, 0, 1e9);
+        }
+        Assert.True(Danger(2000) >= 0.9, "every type there kills us in a hit: as good as certain");
+        Assert.Equal(0, Danger(1), 6);
+    }
 
     [Fact]
     public void A_level_32_goes_to_the_Graveyard_by_Eld_and_Moonlight_Tomb_not_through_Sand_Hill()
