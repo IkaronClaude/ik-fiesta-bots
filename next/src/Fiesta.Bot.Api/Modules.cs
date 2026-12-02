@@ -395,6 +395,53 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     private (double Cx, double Cy, double R) DetectCircle(int sl) => MobSight.Circle(Ctx, sl);
     /// <summary>Detect radius estimate, -1 unknown.</summary>
     [LuaFn] public double DetectRadius(int h) { var sl = W.Entities.SlotOf(h); return sl < 0 ? -1 : MobSight.Detect(Ctx, W.Entities.MobId(sl)); }
+
+    /// <summary>Where to stand to pull h out of its group alone (operator 2026-12-02: "walk in such a way you only aggro 1-2
+    /// enemies of the group, right at the edge of detect range"): a point <paramref name="reach"/> from h (the edge of its
+    /// sight for a melee pull, our range for a caster) on ground we can walk to, outside the sight - any facing - of every
+    /// other mob that would notice us and is not on us yet, whose straight way from where we stand crosses none of those
+    /// sights: the nearest such point; else the one waking the fewest. Walked straight at, a pull crossed the sights of the
+    /// pack around its target and the fight with all of them was lost or fled (MasicStaff pairs, Goblin Camp's packs, the
+    /// Foxes: L1Mage, NextA, L1Cleric, 2026-12-02). Returns the point and how many others it wakes; (-1, -1, -1) none.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public (double X, double Y, int Wakes) PullPoint(int h, double reach)
+    {
+        var sl = W.Entities.SlotOf(h);
+        if (sl < 0 || !(reach > 0) || double.IsInfinity(reach)) return (-1, -1, -1);
+        var (tx, ty) = W.Entities.Pos(sl, Ctx.Now); var (px, py) = W.Self.Pos;
+        var s = Ctx.Scratch(1024);
+        var n = W.Grid.Query(tx, ty, reach + PullScan, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
+        Span<(double X, double Y, double R)> c = stackalloc (double, double, double)[PullOthersMax];
+        var cn = 0;
+        for (var i = 0; i < n && cn < c.Length; i++)
+        {
+            var o = s[i];
+            if (o == sl || (W.KindOf(o, Ctx.Now) & EntityKind.Aggro) != 0 || !MobSight.Notices(Ctx, o) || GameRules.IsGather(Ctx, o)) continue;
+            c[cn++] = MobSight.Circle(Ctx, o, anyFacing: true);
+        }
+        var mesh = Ctx.Nav.Mesh(W.Map.MapName);
+        var (sx, sy) = BlockLayer.ToTile(px, py);
+        double bx = -1, by = -1, bd = double.MaxValue; var bw = int.MaxValue;
+        for (var k = 0; k < PullAngles; k++)
+        {
+            var a = 2 * Math.PI * k / PullAngles;
+            double x = tx + reach * Math.Cos(a), y = ty + reach * Math.Sin(a);
+            if (x < 0 || y < 0) continue;
+            if (mesh is not null) { var (gx, gy) = BlockLayer.ToTile(x, y); if (!PathSearch.Reachable(mesh, sx, sy, gx, gy)) continue; }
+            var wakes = 0;
+            for (var j = 0; j < cn; j++)
+                if (MoveController.Dist(c[j].X, c[j].Y, x, y) < c[j].R || SegDist(px, py, x, y, c[j].X, c[j].Y) < c[j].R) wakes++;
+            var d = MoveController.Dist(px, py, x, y);
+            if (wakes < bw || (wakes == bw && d < bd)) { bx = x; by = y; bw = wakes; bd = d; }
+        }
+        return bw == int.MaxValue ? (-1, -1, -1) : (bx, by, bw);
+    }
+    /// <summary>Directions round the target a pull point is looked for in (bot behaviour).</summary>
+    public const int PullAngles = 24;
+    /// <summary>How far past the pull ring other mobs are looked at (their sight reaches in from there; bot behaviour).</summary>
+    public const double PullScan = 1500;
+    /// <summary>At most this many other mobs are weighed for a pull point (the nearest the grid returns).</summary>
+    public const int PullOthersMax = 64;
     /// <summary>Distance until h gives up the chase, -1 unknown.</summary>
     [LuaFn]
     public double LeashLeft(int h)
