@@ -288,7 +288,14 @@ public sealed class Economy
     // ---- persistence across sessions and host restarts (times as Unix minutes / ms)
     /// <summary>The ledger as plain data: the last hour's buckets keyed by Unix minute, the per-mob numbers, quest exp.</summary>
     public sealed record Saved(long StartedUnixMs, long QuestExp, List<long[]> Buckets, Dictionary<int, long[]> Mobs, long ExpLostSum = 0, int ExpLostCount = 0,
-        int NoLossMaxLevel = -1, Dictionary<int, long[]>? LossByLevel = null, List<long>? DeathRecoveries = null, long DonatedCen = 0);
+        int NoLossMaxLevel = -1, Dictionary<int, long[]>? LossByLevel = null, List<long>? DeathRecoveries = null, long DonatedCen = 0,
+        int DisabledV = 0);
+
+    /// <summary>How a type's disabled time is charged: 1 (or absent) spread over every type on us when a stun landed; 2 to the
+    /// type whose hit brought it (StunLearner). Shares charged the old way are dropped on load: a type present when another
+    /// stunned us read up to 95 % 'disabled', and with the pack's worst share counted every pack holding one gave our heals
+    /// ~no weight (L1Cleric, L1Joker: 7 flights to 3 kills in 5 min after 03:15).</summary>
+    public const int DisabledModelV = 2;
 
     /// <summary>Export for saving (<paramref name="unixNow"/> is the wall clock matching <paramref name="now"/>).</summary>
     public Saved Export(long now, long unixNow)
@@ -300,12 +307,15 @@ public sealed class Economy
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i]]);
         var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
-            -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen);
+            -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen,
+            DisabledModelV);
     }
 
-    /// <summary>Restore a saved ledger (buckets older than an hour are dropped).</summary>
-    public void Import(Saved s, long now, long unixNow)
+    /// <summary>Restore a saved ledger (buckets older than an hour are dropped). Returns how many mob types had disabled time
+    /// charged by an older model (dropped, see <see cref="DisabledModelV"/>).</summary>
+    public int Import(Saved s, long now, long unixNow)
     {
+        var dropped = 0;
         var shift = unixNow / 60_000 - now / 60_000;
         var m = now / 60_000;
         foreach (var b in s.Buckets)
@@ -321,6 +331,13 @@ public sealed class Economy
                 TripFightMs = v.Length >= 7 ? v[5] : 0, TripStretch = v.Length >= 7 ? v[6] : 0, Abandons = v.Length >= 8 ? (int)v[7] : 0,
                 ExpLevel = v.Length >= 11 ? (int)v[8] : 0, LvKills = v.Length >= 11 ? (int)v[9] : 0, LvExp = v.Length >= 11 ? v[10] : 0,
                 DisabledMs = v.Length >= 12 ? v[11] : 0, LvDeaths = v.Length >= 13 ? (int)v[12] : 0, FearMs = v.Length >= 14 ? v[13] : 0 };
+        if (s.DisabledV < DisabledModelV)
+            foreach (var id in _mobs.Keys.ToList())
+            {
+                var c = _mobs[id];
+                if (c.DisabledMs <= 0 && c.FearMs <= 0) continue;
+                c.DisabledMs = 0; c.FearMs = 0; _mobs[id] = c; dropped++;
+            }
         _questExp = s.QuestExp;
         DonatedCen = Math.Max(DonatedCen, s.DonatedCen);
         if (s.DeathRecoveries is { } dr) { _recoveries.Clear(); foreach (var ms in dr.TakeLast(RecoveriesKept)) if (ms > 0) _recoveries.Add(ms); }
@@ -328,5 +345,6 @@ public sealed class Economy
         if (s.LossByLevel is { } lb)
             foreach (var (lv, v) in lb) if (v.Length >= 3) { _lossByLevel[lv] = (v[0], v[1], (int)v[2]); if (_lossMin < 0 || lv < _lossMin) _lossMin = lv; }
         if (s.StartedUnixMs >= 0) { _startedAt = Math.Max(now - 3_600_000, s.StartedUnixMs - (unixNow - now)); _begun = true; }
+        return dropped;
     }
 }
