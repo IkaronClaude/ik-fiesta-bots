@@ -335,12 +335,18 @@ public static class Burst
                 if (hit[i] > 0 && iv[i] > 0)
                 {
                     // its hits that land by 'at' and before it dies (not at the moment it dies), less those inside the stun
-                    // windows we land on it
+                    // windows we land on it (asked only when there is one: this runs hundreds of times a decision, and three
+                    // calls each made the burst 2.5x slower - 0.26 -> 0.64 ms on a six-mob pack - and NextA's combat layer
+                    // overran its 2 ms budget and halted among EldPri01's packs, 10:44:36)
                     var f0 = Math.Max(first[i], from);
                     var end = dead[i] <= at ? dead[i] - 1e-6 : at;
-                    var n = HitsIn(f0, iv[i], f0, end) - HitsIn(f0, iv[i], win[4 * i], Math.Min(end, win[4 * i + 1]))
-                        - HitsIn(f0, iv[i], win[4 * i + 2], Math.Min(end, win[4 * i + 3]));
-                    sum += hit[i] * Math.Max(0, n);
+                    if (end >= f0)
+                    {
+                        var n = (int)((end - f0) / iv[i] + 1e-9) + 1;
+                        if (win[4 * i + 1] > win[4 * i]) n -= HitsIn(f0, iv[i], win[4 * i], Math.Min(end, win[4 * i + 1]));
+                        if (win[4 * i + 3] > win[4 * i + 2]) n -= HitsIn(f0, iv[i], win[4 * i + 2], Math.Min(end, win[4 * i + 3]));
+                        if (n > 0) sum += hit[i] * n;
+                    }
                 }
                 else sum += dps[i] * tt;
             }
@@ -432,7 +438,11 @@ public static class Burst
             {
                 double probe;
                 if (landS <= grid) { probe = Math.Max(prev, landS - 1e-3); landS = --landsLeft > 0 ? landS + gapS : double.PositiveInfinity; }
-                else { probe = grid; grid += TtdGridS; }
+                // (the step grows with the time scanned, TtdGridGrowth of it: the first crossing matters to the second early on,
+                // and a pack that never kills us was probed 1,200 times out to EffectiveTtdMaxS - 875 damage lines a decision,
+                // 0.53 ms on six mobs, and NextA's combat layer overran its budget and halted, EldPri01 10:44:36. Between two
+                // stone landings the damage only rises, so a crossing inside a longer step is still found and bisected)
+                else { probe = grid; grid += Math.Max(TtdGridS, grid * TtdGridGrowth); }
                 probe = Math.Min(probe, EffectiveTtdMaxS);
                 if (Damage(probe, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpEff) { lo = prev; hi = probe; break; }
                 if (probe >= EffectiveTtdMaxS) break;
@@ -586,6 +596,9 @@ public static class Burst
     public const double EffectiveTtdMaxS = 600;
     /// <summary>The grid the pack's time to die is scanned on before its crossing is bisected (s; bot behaviour).</summary>
     public const double TtdGridS = 0.5;
+    /// <summary>The time-to-die scan's step grows to this share of the time scanned (bot behaviour: precision where it
+    /// decides, the first seconds).</summary>
+    public const double TtdGridGrowth = 0.1;
     /// <summary>Attackers one decision follows each (more join the rest, which never dies in the plan).</summary>
     public const int MaxPack = 24;
 
