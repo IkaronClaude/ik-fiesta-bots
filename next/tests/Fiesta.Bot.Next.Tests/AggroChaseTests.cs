@@ -35,6 +35,24 @@ public class AggroChaseTests
         Assert.False(c.Outruns(3020));                      // a 552 u reach covers us
     }
 
+    /// <summary>A chaser that runs off out of its sight of us has given up, whichever way its home lies: a D_BoneImp that left
+    /// view and came back mid-chase (its 'first seen' on the chase) ran home and stayed 'on us', and L1Cleric walked 20 s
+    /// after it into its pack (GblDn01 23:37:20).</summary>
+    [Fact]
+    public void A_chaser_running_off_out_of_sight_is_no_longer_on_us()
+    {
+        using var t = Near(3030, 5400, 5000);
+        t.Ctx.Learners.Add(new LeashLearner());   // (the host registers it; the test bot does not)
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityMoved, h: 3030, h2: 1, a: 5400, b: 5000, x: (uint)(px + 6), y: (uint)(py - 4), c: 138);
+        t.Tick();
+        Assert.True(OnUs(t, 3030));
+        // off to the far side of where it was first seen (not 'toward home' by that measure), ending far out of its sight
+        t.Ev(InboundKind.EntityMoved, h: 3030, h2: 1, a: (long)(px + 6), b: (long)(py - 4), x: (uint)(px + 2500), y: (uint)py, c: 138);
+        t.Tick();
+        Assert.False(OnUs(t, 3030));
+    }
+
     [Fact]
     public void A_run_ending_on_our_position_makes_the_mob_aggro_before_any_hit()
     {
