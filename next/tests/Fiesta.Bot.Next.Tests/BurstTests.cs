@@ -705,6 +705,30 @@ public class BurstTests
         Assert.True(p.Steps > 2);
     }
 
+    /// <summary>A skill's margin is the fight's (sd / root of the hits a kill takes), as the swings': a whole sd off every cast
+    /// made the plan's ttk 1.4-2.2x the fights won by every bot (first commit to the kill, 16:00-18:09). 245 +- 100 a cast
+    /// against 1851 HP: the plan's casts drop by the margin's share (20 -> 13 here), not a whole sd off each.</summary>
+    [Fact]
+    public void A_skills_margin_is_the_fights_not_each_casts()
+    {
+        using var t = Fight(mobHp: 1851, attackers: [2000]);
+        t.Ev(InboundKind.SelfHp, a: 100000);   // (the kill's length is judged, not who wins)
+        t.Ev(InboundKind.SelfMaxHpSp, a: 100000, b: 100000);
+        t.Ev(InboundKind.SelfSp, a: 100000);   // (nor our SP)
+        for (var i = 0; i < 10; i++)
+        {
+            t.Ev(InboundKind.SkillCastStart, a: 1, b: 100 + i);
+            t.Ev(InboundKind.SkillDamage, h: t.Ctx.World.Self.Handle, h2: 2000, a: i % 2 == 0 ? 145 : 345, b: 1851, c: 100 + i);
+        }
+        t.Ev(InboundKind.EntityHp, h: 2000, a: 1851, b: 1851);
+        t.Tick();
+        var (mean, sd, n) = t.Ctx.World.Fight.Skill(1);
+        Assert.Equal((245.0, 10), (mean, n));
+        var p = Burst.Decide(t.Ctx, 2000, swings: false);
+        // (a whole sd off each cast planned 20 casts here; the fight's margin plans 13)
+        Assert.True(p.Steps <= 15, $"{p.Steps} casts for 1851 HP at {mean:0} +- {sd:0} a cast");
+    }
+
     /// <summary>A pack fight longer than the simulation's step cap is finished at the rate we dealt damage so far: cut off at
     /// the cap with the pack alive it read 'BACK OFF (the rest of the pack kills us): ttk 2.7 s vs ttd 103.6 s' and NextA
     /// fled a SeniorTorturer and three at 100 % HP (EldPri01 14:56:26). A pack that outlasts us still backs off.</summary>
