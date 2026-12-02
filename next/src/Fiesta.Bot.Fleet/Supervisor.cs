@@ -93,6 +93,9 @@ public sealed class HostServices : IAsyncDisposable
             }
         Atlas.MarkAdded += m => { lock (Atlas) File.AppendAllText(marks, string.Create(System.Globalization.CultureInfo.InvariantCulture,
             $"{m.MapId}\t{m.X:0}\t{m.Y:0}\t{m.MobLevel}\t{m.Attackers}\t{m.HpLost:0.00}\t{(m.Died ? 1 : 0)}\t{m.OurLevel}\t{m.OurMaxHp:0}\t{m.AtUnixMs}\t{m.OurSpeed:0}\t{(m.Mobs is { } ms ? string.Join(",", ms) : "")}\n")); };
+        // the bot passes the marks are read against (map, cell x, cell y, count, unix ms; WorldAtlas.ExportPasses)
+        var passes = Path.Combine(DataDir, "knowledge-passes.tsv");
+        if (File.Exists(passes)) Console.WriteLine($"[atlas] {Atlas.ImportPasses(File.ReadAllText(passes))} pass cells loaded");
         var pvp = Path.Combine(DataDir, "atlas-pvp-maps.txt");
         if (File.Exists(pvp)) foreach (var line in File.ReadAllLines(pvp)) if (int.TryParse(line, out var pm)) Atlas.LearnPvp(pm);
         Atlas.PvpLearned += m => { lock (Atlas) File.AppendAllText(pvp, m + Environment.NewLine); };
@@ -133,6 +136,7 @@ public sealed class HostServices : IAsyncDisposable
             File.WriteAllText(Path.Combine(DataDir, "knowledge-npcs.json"), Knowledge.ExportNpcs());
             File.WriteAllText(Path.Combine(DataDir, "knowledge-shops.json"), Knowledge.ExportShops());
             File.WriteAllText(Path.Combine(DataDir, "knowledge-mobs.tsv"), Knowledge.ExportMobs());
+            File.WriteAllText(Path.Combine(DataDir, "knowledge-passes.tsv"), Atlas.ExportPasses(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
         }
         Knowledge.Survey.SaveAll();
     }

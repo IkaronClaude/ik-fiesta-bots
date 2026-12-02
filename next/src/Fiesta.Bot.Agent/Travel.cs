@@ -74,14 +74,19 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     /// trip weighs it, in deaths: a death 1 x the root of the mobs on us, a survived fight its HP share / 2, fading with
     /// levels, max HP and speed gained); infinity when no route is known. Deaths on the way count to the route (operator
     /// 2026-12-01): L1Sentinel died on its way through EldPri01 to EldPriDn01 and L1Cleric through RouTemDn01 / ValDn01
-    /// (13:08-13:22) while the planner priced the trip in seconds only.</summary>
+    /// (13:08-13:22) while the planner priced the trip in seconds only.
+    /// ... per PASS: each mark is read against how often bots went by it (<see cref="WorldAtlas.PassesNear"/>, faded alike) -
+    /// one death on a road ridden a hundred times is not one on a road ridden once. Summed as outcomes the charge saturated on
+    /// every route out of Eld and was turned off twice (2026-12-01 13:40, 18:08).</summary>
     public static double RouteDeaths(AgentContext ctx, int toMap, double x, double y)
     {
         var w = ctx.World;
         var (px, py) = w.Self.Pos;
         if (ctx.Refused(toMap)) return double.PositiveInfinity;
         var (avoid, hazard, marks) = Pricing(ctx);
-        var route = ctx.Atlas.Route(w.Map.MapId, px, py, toMap, x, y, avoid, null, w.Self.Level, hazard, marks, m => marks(m) / MarkCost / 2);
+        var now = SystemClock.UnixMs(ctx.Now);
+        var route = ctx.Atlas.Route(w.Map.MapId, px, py, toMap, x, y, avoid, null, w.Self.Level, hazard, marks,
+            m => marks(m) / MarkCost / 2 / Math.Max(1, ctx.Atlas.PassesNear(m.MapId, m.X, m.Y, WorldAtlas.MarkRadius, now)));
         return route?.Deaths ?? double.PositiveInfinity;
     }
 
@@ -99,7 +104,7 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     }
     /// <summary>A danger mark's half-life (bot behaviour: the spot's mobs stay, but the fight that left the mark was an earlier
     /// build of the bot or another bot - what still kills us leaves fresh marks).</summary>
-    public const long MarkHalfLifeMs = 2 * 3600_000;
+    public const long MarkHalfLifeMs = WorldAtlas.DangerHalfLifeMs;
 
     /// <summary>Target map name.</summary>
     public string TargetMap { get; } = targetMap;

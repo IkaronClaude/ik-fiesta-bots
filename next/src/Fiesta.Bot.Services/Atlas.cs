@@ -389,6 +389,65 @@ public sealed class WorldAtlas
     /// <summary>The marks on a map (a copy).</summary>
     public DangerMark[] MarksOn(int mapId) { lock (_gate) return _marks.TryGetValue(mapId, out var l) ? l.ToArray() : []; }
 
+    // ---- passes: how often bots went by a spot, the denominator a mark's danger is read against. A mark records a bad
+    // pass and nothing recorded the good ones, so a road every bot rides with one old death read like a death trap and the
+    // route charge saturated (every route out of Eld 'a whole death', 2026-12-01 18:04). Kept as a count per cell that
+    // halves every DangerHalfLifeMs, as the marks do, shared by every bot.
+    private readonly Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)> _passes = new();
+    /// <summary>The side of a pass cell (world units; bot behaviour).</summary>
+    public const double PassCell = 300;
+    /// <summary>The half-life of a danger mark's weight and of a pass count (bot behaviour: the spot's mobs stay, but the
+    /// fight that left the mark was an earlier build of the bot or another bot - what still kills us leaves fresh marks).</summary>
+    public const long DangerHalfLifeMs = 2 * 3600_000;
+    private static double Faded(double v, long atMs, long nowMs)
+        => nowMs <= atMs ? v : v * Math.Pow(0.5, (nowMs - atMs) / (double)DangerHalfLifeMs);
+    /// <summary>A bot came into the cell holding (x, y) on a map (counted once per entry by the caller).</summary>
+    public void AddPass(int mapId, double x, double y, long nowUnixMs)
+    {
+        if (ReferenceEquals(this, Empty)) return;
+        var k = (mapId, (int)Math.Floor(x / PassCell), (int)Math.Floor(y / PassCell));
+        lock (_gate) _passes[k] = _passes.TryGetValue(k, out var p) ? (Faded(p.V, p.AtMs, nowUnixMs) + 1, nowUnixMs) : (1, nowUnixMs);
+    }
+    /// <summary>The passes (faded to now) of the cells whose centres lie within r of (x, y).</summary>
+    public double PassesNear(int mapId, double x, double y, double r, long nowUnixMs)
+    {
+        var n = (int)Math.Ceiling(r / PassCell);
+        int cx = (int)Math.Floor(x / PassCell), cy = (int)Math.Floor(y / PassCell);
+        double sum = 0;
+        lock (_gate)
+            for (var i = cx - n; i <= cx + n; i++)
+                for (var j = cy - n; j <= cy + n; j++)
+                {
+                    if (!_passes.TryGetValue((mapId, i, j), out var p)) continue;
+                    if (Dist((i + 0.5) * PassCell, (j + 0.5) * PassCell, x, y) > r) continue;
+                    sum += Faded(p.V, p.AtMs, nowUnixMs);
+                }
+        return sum;
+    }
+    /// <summary>The pass cells as text (map, cell x, cell y, count, unix ms; one a line), those faded below a hundredth left out.</summary>
+    public string ExportPasses(long nowUnixMs)
+    {
+        var sb = new System.Text.StringBuilder();
+        var inv = System.Globalization.CultureInfo.InvariantCulture;
+        lock (_gate)
+            foreach (var (k, p) in _passes)
+                if (Faded(p.V, p.AtMs, nowUnixMs) >= 0.01)
+                    sb.Append(k.Map).Append('\t').Append(k.Cx).Append('\t').Append(k.Cy).Append('\t')
+                      .Append(p.V.ToString("0.###", inv)).Append('\t').Append(p.AtMs).Append('\n');
+        return sb.ToString();
+    }
+    /// <summary>Load pass cells written by <see cref="ExportPasses"/>; returns how many.</summary>
+    public int ImportPasses(string text)
+    {
+        var inv = System.Globalization.CultureInfo.InvariantCulture; var n = 0;
+        lock (_gate)
+            foreach (var line in text.Split('\n'))
+                if (line.Split('\t') is [var a, var b, var c, var d, var e] && int.TryParse(a, out var m) && int.TryParse(b, out var cx)
+                    && int.TryParse(c, out var cy) && double.TryParse(d, System.Globalization.NumberStyles.Float, inv, out var v) && long.TryParse(e, out var at))
+                { _passes[(m, cx, cy)] = (v, at); n++; }
+        return n;
+    }
+
     /// <summary>The extra cost of a straight walk past danger marks: for each mark within <see cref="MarkRadius"/> of the
     /// walk, the stretch inside that radius times the mark's weight now (the caller judges it for the bot asking).</summary>
     public double MarkHazard(int mapId, double ax, double ay, double bx, double by, Func<DangerMark, double> weight)
