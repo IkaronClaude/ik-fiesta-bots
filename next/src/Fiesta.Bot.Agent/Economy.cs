@@ -112,6 +112,11 @@ public sealed class Economy
         /// <summary>Deaths on trips with this type among what hit us: over <see cref="TripStretch"/> the deaths a walk through
         /// its areas costs (the route search prices a leg by it - TravelProcedure).</summary>
         public int TripDeaths;
+        /// <summary>Times this type held us in place (a no-move state: an entangle) - the mount's outrun is void while it holds,
+        /// so a ride through its areas among stronger mobs is priced near a death (TravelProcedure.TripDeathRate). Nox's
+        /// StaNoxEntangle held NextA 6 s among nine lv-61-69 mobs twice, both deaths, and its type showed 0 ms disabled
+        /// (the stun record counts no-act states only).</summary>
+        public int Roots;
         /// <summary>Kills and their exp at our level <see cref="ExpLevel"/> (the latest level we killed the type at): what a
         /// kill pays falls as we outlevel the type, and the all-time average kept paying for kills long worthless - NextA's
         /// 187 SilverySlime kills read 34 exp each while at level 41 its kills paid nothing for 20 min (RouTemDn01 08:17-08:37).</summary>
@@ -252,6 +257,7 @@ public sealed class Economy
     }
     internal void OtherExp(long exp, long now = -1) { _questExp += exp; if (now >= 0 && exp > 0) Recovered(now); }
     /// <summary>A no-act abstate of <paramref name="ms"/> landed on us while this type was on us.</summary>
+    internal void Rooted(int mobId) { if (mobId < 0) return; var c = _mobs.GetValueOrDefault(mobId); c.Roots++; _mobs[mobId] = c; }
     internal void Disabled(int mobId, long ms, bool fear = false) { if (mobId < 0 || ms <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.DisabledMs += ms; if (fear) c.FearMs += ms; _mobs[mobId] = c; }
     internal void DiedTo(int mobId, int level)
     {
@@ -338,7 +344,7 @@ public sealed class Economy
         for (var i = 0; i < Minutes; i++)
             if (_exp[i] != 0 || _earn[i] != 0 || _spend[i] != 0 || _stones[i] != 0 || _deaths[i] != 0)
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i], _oneOff[i]]);
-        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs, kv.Value.TripDeaths });
+        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs, kv.Value.TripDeaths, kv.Value.Roots });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen,
             DisabledModelV);
@@ -365,7 +371,7 @@ public sealed class Economy
                 TripFightMs = v.Length >= 7 ? v[5] : 0, TripStretch = v.Length >= 7 ? v[6] : 0, Abandons = v.Length >= 8 ? (int)v[7] : 0,
                 ExpLevel = v.Length >= 11 ? (int)v[8] : 0, LvKills = v.Length >= 11 ? (int)v[9] : 0, LvExp = v.Length >= 11 ? v[10] : 0,
                 DisabledMs = v.Length >= 12 ? v[11] : 0, LvDeaths = v.Length >= 13 ? (int)v[12] : 0, FearMs = v.Length >= 14 ? v[13] : 0,
-                TripDeaths = v.Length >= 15 ? (int)v[14] : 0 };
+                TripDeaths = v.Length >= 15 ? (int)v[14] : 0, Roots = v.Length >= 16 ? (int)v[15] : 0 };
         if (s.DisabledV < DisabledModelV)
             foreach (var id in _mobs.Keys.ToList())
             {

@@ -1640,7 +1640,7 @@ public sealed class StunLearner : ILearner
     private int _hitMob = -1, _hitH = -1;
     private int _state = -1;
     private long _stateMs, _stateAt;
-    private bool _fear;
+    private bool _fear, _root;
 
     /// <inheritdoc/>
     public void Observe(in InboundEvent e, AgentContext ctx)
@@ -1656,8 +1656,11 @@ public sealed class StunLearner : ILearner
             return;
         }
         if (e.Kind != InboundKind.SelfAbstate || !(e.Handle < 0 || e.Handle == me || me < 0) || e.B != 1 || e.C <= 0) return;
-        if (ctx.Data is not ClientData cd || !cd.IsNoActState((int)e.A)) return;
-        _state = (int)e.A; _stateMs = e.C; _stateAt = now; _fear = cd.IsFearState((int)e.A);
+        // (a no-move state - an entangle - is charged too, as a root: it voids the mount's outrun, not our actions)
+        if (ctx.Data is not ClientData cd) return;
+        var noAct = cd.IsNoActState((int)e.A);
+        if (!noAct && !cd.IsRootState((int)e.A)) return;
+        _state = (int)e.A; _stateMs = e.C; _stateAt = now; _fear = noAct && cd.IsFearState((int)e.A); _root = !noAct;
         if (_hitAt >= 0 && now - _hitAt <= PairMs && _hitMob >= 0) { Charge(ctx, _hitMob, _hitH, "the hit before it"); _state = -1; }
     }
 
@@ -1666,6 +1669,14 @@ public sealed class StunLearner : ILearner
     private void Charge(AgentContext ctx, int mob, int h, string how)
     {
         var ec = ctx.World.Economy;
+        if (_root)
+        {
+            ec.Rooted(mob);
+            ctx.Log.Log(LogCategory.Combat, LogLevel.Note,
+                $"ROOT: {StateName(ctx)} ({_state}) for {_stateMs} ms came with {ctx.Data.Mob(mob)?.Name ?? mob.ToString()}'s hit ({h}, {how}) - " +
+                $"its type has held us {ec.Mob(mob).Roots} time(s); rides through its areas among stronger mobs cost more");
+            return;
+        }
         ec.Disabled(mob, _stateMs, _fear);
         ctx.Log.Log(LogCategory.Combat, LogLevel.Note,
             $"STUN: {StateName(ctx)} ({_state}) for {_stateMs} ms came with {ctx.Data.Mob(mob)?.Name ?? mob.ToString()}'s hit ({h}, {how}) - " +
@@ -1683,10 +1694,11 @@ public sealed class StunLearner : ILearner
             var mt = w.Entities.Mob[sl]; if (mt < 0) continue;
             var dup = false; for (var k = 0; k < ns; k++) if (seen[k] == mt) { dup = true; break; }
             if (dup) continue;
-            seen[ns++] = mt; w.Economy.Disabled(mt, _stateMs, _fear);
+            seen[ns++] = mt;
+            if (_root) w.Economy.Rooted(mt); else w.Economy.Disabled(mt, _stateMs, _fear);
         }
         ctx.Log.Log(LogCategory.Combat, LogLevel.Note,
-            $"STUN: {StateName(ctx)} ({_state}) for {_stateMs} ms came with no hit on us - charged to every type on us ({ns})");
+            $"{(_root ? "ROOT" : "STUN")}: {StateName(ctx)} ({_state}) for {_stateMs} ms came with no hit on us - charged to every type on us ({ns})");
     }
 }
 
