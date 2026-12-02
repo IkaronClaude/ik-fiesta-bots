@@ -394,6 +394,20 @@ public class StunLearnerTests
         t.Clock.NowMs += 1000; t.Tick();
         Assert.Equal(6000, t.Ctx.World.Economy.Mob(ViVi).DisabledMs);
         Assert.Equal(0, t.Ctx.World.Economy.Mob(Bat).DisabledMs);
+        // mounted, a walk threads past the Bat inside its sight (it cannot catch us), not past the ViVi: its stun stops the
+        // ride with one hit (L1Mage, RouTemDn02 06:43:18)
+        t.Ev(InboundKind.Mount, h: 9000, a: 1);
+        t.Ev(InboundKind.MountSpeed, h: 9000, a: 38, b: 355);
+        // fresh ones of each type, not on us (those on us are run from, not walked round)
+        t.Ev(InboundKind.EntityAppeared, h: 2002, a: (long)EntityKind.Mob, b: ViVi, x: 7000, y: 5000);
+        t.Ev(InboundKind.EntityAppeared, h: 2003, a: (long)EntityKind.Mob, b: Bat, x: 7000, y: 6000);
+        t.Tick();
+        var vivi = MobSight.AvoidCircle(t.Ctx, t.Ctx.World.Entities.SlotOf(2002));
+        var bat = MobSight.AvoidCircle(t.Ctx, t.Ctx.World.Entities.SlotOf(2003));
+        var full = MobSight.Circle(t.Ctx, t.Ctx.World.Entities.SlotOf(2002), anyFacing: true).R;
+        Assert.NotNull(vivi);
+        Assert.Equal(full, vivi!.Value.R, 6);
+        if (bat is { } bb && MobSight.CatchRadius(t.Ctx, t.Ctx.World.Entities.SlotOf(2003), full) < full) Assert.True(bb.R < full);
     }
 
     /// <summary>Disabled time saved by the old spreading model is dropped on load; time saved by the new one is kept.</summary>
