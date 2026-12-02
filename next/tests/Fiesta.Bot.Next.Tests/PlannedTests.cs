@@ -527,6 +527,28 @@ public class ActionTests
         Assert.True(t.Ctx.Combat.Bashing);
     }
 
+    /// <summary>A swing stream our skill ended is re-armed after the skill's window, not inside it: re-armed at once, each
+    /// start drew another cease fire inside the window and L1Archer sent STOP + swing start every tick, 51 times in 2.5 s
+    /// (PriDn01 15:57:15-18).</summary>
+    [Fact]
+    public void A_swing_stream_our_skill_ended_is_rearmed_after_the_skill()
+    {
+        using var t = new TestBot();
+        t.Tick();
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5016, y: 5000);
+        t.Tick();
+        t.Ctx.Combat.Bash(2000, 1, t.Ctx);
+        t.Tick();
+        var c = t.Ctx.Combat.Cast(0, 2000, 1, t.Ctx);
+        Assert.True(c.Value > 0 && t.Ctx.Actions.Get(c).State != ActionState.Refused);
+        t.Sent.Clear();
+        for (var i = 0; i < 4; i++) { t.Ev(InboundKind.BashStop, h: 1000); t.Tick(); }
+        Assert.Equal(0, t.Sent.Count(o => o == IntentEncoder.OpBashStart));   // inside the cast's window: none
+        t.Clock.NowMs += 3000; t.Tick(3);
+        Assert.Equal(1, t.Sent.Count(o => o == IntentEncoder.OpBashStart));   // re-armed once after it
+        Assert.True(t.Ctx.Combat.Bashing);
+    }
+
     [Fact]
     public void Swing_starts_refused_in_reach_by_our_position_take_a_resync_step()
     {

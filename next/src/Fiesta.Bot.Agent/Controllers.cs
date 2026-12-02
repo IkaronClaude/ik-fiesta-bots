@@ -889,7 +889,10 @@ public sealed class CombatController
         if (_rsPhase != 0 || !_bashWanted) return;
         var s = ctx.World.Entities.SlotOf(_bashTarget);
         if (s < 0 || ctx.World.Entities.IsDead(s)) { _bashWanted = false; _bashTarget = -1; _rearm = false; if (_fightStart >= 0 && !ctx.World.Self.InCombat(ctx.Now)) _fightStart = -1; return; }
-        if (_rearm && !ctx.Move.Moving)
+        // ... and not inside our own cast's window (the cast, its motion, a refusal's hold): a stream our skill ended is
+        // re-armed after it - re-armed at once, each start drew another cease fire inside the window, not counted as refused,
+        // and L1Archer sent STOP + swing start every tick, 51 times in 2.5 s (PriDn01 15:57:15-18)
+        if (_rearm && !ctx.Move.Moving && !Casting(ctx.Now))
         {
             _rearm = false;
             var (px, py) = ctx.World.Self.Pos;
