@@ -1679,6 +1679,23 @@ public sealed class StunLearner : ILearner
     }
 }
 
+/// <summary>Logs each heal our skills are measured to restore (CombatStats.Heal: the burst counts them).</summary>
+public sealed class HealLog : ILearner
+{
+    private long _said = -1;
+    /// <inheritdoc/>
+    public void Observe(in InboundEvent e, AgentContext ctx)
+    {
+        if (e.Kind != InboundKind.SelfHp) return;
+        var f = ctx.World.Fight; var (sk, hp, at) = f.LastHeal;
+        if (sk < 0 || at == _said) return;
+        _said = at;
+        var (mean, _, n) = f.Heal(sk);
+        ctx.Log.Log(LogCategory.Combat, LogLevel.Info,
+            $"HEAL: {ctx.Data.Skill(sk)?.Name ?? sk.ToString()} restored {hp:0} HP (measured {n} casts, mean {mean:0})");
+    }
+}
+
 /// <summary>Logs each quest kill the game credits (NC_QUEST_NOTIFY_MOB_KILL_CMD) with the count it now stands at, or that
 /// none of our kill objectives names that mob - a credited kill that does not count was invisible (quest 83, 2026-11-30).</summary>
 public sealed class QuestKillLog : ILearner

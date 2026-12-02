@@ -53,6 +53,8 @@ public sealed class CombatStats
     /// <summary>The skills whose heal is measured.</summary>
     public IEnumerable<int> HealSkills => _heal.Keys;
     private readonly Dictionary<int, RunningStat> _heal = new();
+    /// <summary>The last heal measured (skill, HP, when; skill -1 none) - logged by the HealLog learner.</summary>
+    public (int Skill, double Hp, long At) LastHeal { get; private set; } = (-1, 0, -1);
     private int _healSkill = -1; private long _healUntil = -1; private double _healHpBefore;
     /// <summary>Measured skills (for the prior scale).</summary>
     public IEnumerable<int> MeasuredSkills => _skill.Keys;
@@ -146,6 +148,7 @@ public sealed class CombatStats
                 if (quiet && hp < maxHp)
                 {
                     var st = _heal.GetValueOrDefault(_healSkill); st.Add(hp - _healHpBefore); _heal[_healSkill] = st;
+                    LastHeal = (_healSkill, hp - _healHpBefore, now);
                 }
                 _healSkill = -1;
             }

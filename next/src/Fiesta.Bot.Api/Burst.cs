@@ -101,9 +101,10 @@ public static class Burst
         var later = Math.Max(0, stones - 1);
         var hpEff = w.Self.MaxHp + stoneHeal;
         var hot = fs.HotRate;
+        var heals = HealSkills(ctx);
         double Damage(double at)
         {
-            var healed = hot * at + SkillHealed(ctx, at);
+            var healed = hot * at + Healed(heals, at);
             if (stoneHeal > 0 && gapS > 0 && later > 0 && at >= gapS) healed += Math.Min(later, Math.Floor(at / gapS)) * stoneHeal;
             return dpsIn * at + ConfidenceSd * Math.Sqrt(dpsVar * at) - healed * (1 - off);
         }
@@ -285,9 +286,10 @@ public static class Burst
         // turned L1Sentinel's pull of a Pinky with five Pixies joining (~470 dps) into a COMMIT - the real fight took 1655 -> 88
         // HP in 6 s on one stone (Linkfield02 17:32:09-15, dead in the flight)
         var hotS = HotLeftS(ctx);
+        var heals = HealSkills(ctx);
         double Healed(double at)
         {
-            var hh = fs.HotRate * Math.Min(at, hotS) + SkillHealed(ctx, at);
+            var hh = fs.HotRate * Math.Min(at, hotS) + Burst.Healed(heals, at);
             if (stoneHeal > 0 && gapS > 0 && laterStones > 0 && at >= nextStoneAt)
                 hh += Math.Min(laterStones, 1 + Math.Floor((at - nextStoneAt) / gapS)) * stoneHeal;
             return hh * healOff;
@@ -404,23 +406,52 @@ public static class Burst
         return new(commit, killedAt, hi, first, steps, why, unknown);
     }
 
-    /// <summary>What our heal skills restore by <paramref name="at"/> seconds: each measured one (CombatStats.Heal, its mean
-    /// less its spread over the casts) once when it is ready and again every cooldown after. L1Cleric's Heal [06] went
-    /// uncounted and it fled a lone ZombieKnight of its level it was healing through (EldCem01 04:04).</summary>
-    public static double SkillHealed(AgentContext ctx, double at)
+    /// <summary>One heal skill of ours as a decision counts it: ready in (s), cooldown (s), HP a cast (mean, spread), and the
+    /// casts our SP pays for.</summary>
+    public readonly record struct HealSkill(double Ready, double Cd, double Mean, double Sd, int MaxCasts);
+
+    /// <summary>Our heal skills for one decision: each learned skill whose heal is measured (CombatStats.Heal), else - a heal
+    /// skill (EffectType 5) never measured yet - the client data's heal amount (ActiveSkill SpecialIndexA = SS_HEALAMOUNT,
+    /// 1 in the client's SkillSpecial enum; SpecialValueA the HP). A heal is learned only when cast, and L1Cleric backed off
+    /// its MasicStaffs at full HP, so none was ever measured (EldCem01 04:29-04:30). Casts are capped by our SP now.</summary>
+    public static HealSkill[] HealSkills(AgentContext ctx)
     {
-        var w = ctx.World; var f = w.Fight; double sum = 0;
-        foreach (var id in f.HealSkills)
+        var w = ctx.World; var f = w.Fight;
+        List<HealSkill>? list = null;
+        foreach (var id in w.Skills.Learned)
         {
+            if (ctx.Data.Skill(id) is not { } sk) continue;
             var (mean, sd, n) = f.Heal(id);
-            if (n <= 0 || mean <= 0 || !w.Skills.Has(id) || ctx.Data.Skill(id) is not { } sk) continue;
+            if (n <= 0)
+            {
+                if (sk.EffectType != HealEffectType || sk.SpecialIndexA != SpecialHealAmount || sk.SpecialValueA <= 0) continue;
+                mean = sk.SpecialValueA; sd = 0;
+            }
+            if (mean <= 0) continue;
             var cd = sk.CooldownMs(w.Skills.Empower(id).Cd) / 1000.0;
             if (cd <= 0) continue;
-            var ready = w.Skills.ReadyInMs(id, sk.DelayGroup, ctx.Now) / 1000.0;
-            if (at < ready) continue;
-            var casts = 1 + Math.Floor((at - ready) / cd);
-            var per = Math.Max(0, mean - ConfidenceSd * sd / Math.Sqrt(casts));
-            sum += casts * per;
+            var maxCasts = sk.Sp > 0 ? (int)(w.Self.Sp / sk.Sp) : int.MaxValue;
+            if (maxCasts <= 0) continue;
+            (list ??= new()).Add(new(w.Skills.ReadyInMs(id, sk.DelayGroup, ctx.Now) / 1000.0, cd, mean, sd, maxCasts));
+        }
+        return list is null ? [] : list.ToArray();
+    }
+    /// <summary>ActiveSkill EffectType of a heal (client data).</summary>
+    public const int HealEffectType = 5;
+    /// <summary>The client's SkillSpecial SS_HEALAMOUNT: SpecialValue is the HP the skill heals.</summary>
+    public const int SpecialHealAmount = 1;
+
+    /// <summary>What our heal skills restore by <paramref name="at"/> seconds: each once when it is ready and again every
+    /// cooldown after, as far as our SP pays, at its mean less its spread over the casts. L1Cleric's Heal [06] went uncounted
+    /// and it fled a lone ZombieKnight of its level it was healing through (EldCem01 04:04).</summary>
+    public static double Healed(HealSkill[] heals, double at)
+    {
+        double sum = 0;
+        foreach (var hs in heals)
+        {
+            if (at < hs.Ready) continue;
+            var casts = Math.Min(hs.MaxCasts, 1 + Math.Floor((at - hs.Ready) / hs.Cd));
+            sum += casts * Math.Max(0, hs.Mean - ConfidenceSd * hs.Sd / Math.Sqrt(casts));
         }
         return sum;
     }
