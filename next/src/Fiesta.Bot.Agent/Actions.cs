@@ -788,6 +788,12 @@ public sealed class QuestDialogueProcedure(int npcHandle, int questId, int rewar
     public int Pages { get; private set; }
     /// <summary>The terminal command seen (6 accept, 10 done, 1 end), -1 none.</summary>
     public int Terminal { get; private set; } = -1;
+    /// <summary>The quest the NPC went on with in the same talk after ours was done (its chain's next), -1 none.</summary>
+    public int Chained { get; private set; } = -1;
+    private bool _awaitChain;
+    /// <summary>After our quest's DONE, how long the talk stays for the pages of a quest the NPC goes on with (bot
+    /// behaviour: the next quest's first page came in the same batch as the DONE).</summary>
+    public const int ChainWaitMs = 1500;
 
     /// <inheritdoc/>
     public override void Advance(AgentContext ctx)
@@ -844,12 +850,32 @@ public sealed class QuestDialogueProcedure(int npcHandle, int questId, int rewar
         var quest = (int)e.A; var cmd = (int)e.B;
         if (cmd is 6 or 10 or 1)
         {
-            if (QuestId < 0 || quest == QuestId) { Terminal = cmd; ctx.Log.Log(LogCategory.Quest, LogLevel.Note, $"talk: quest {Q(ctx, quest)} {(cmd == 6 ? "ACCEPTED" : cmd == 10 ? "DONE" : "ended")}"); Done(); }
+            if (QuestId < 0 || quest == QuestId || (Chained >= 0 && quest == Chained))
+            {
+                if (quest == QuestId || QuestId < 0) Terminal = cmd;
+                ctx.Log.Log(LogCategory.Quest, LogLevel.Note, $"talk: quest {Q(ctx, quest)} {(cmd == 6 ? "ACCEPTED" : cmd == 10 ? "DONE" : "ended")}");
+                // ours done: the NPC can go straight on with the next quest of its chain in the same talk - its first page
+                // came in the same batch as the DONE ('Over Time and Space 2' -> 3), and the real client shows that page
+                // for the player to click through. Ending here left it unanswered and the next quest never started
+                // (NextA, Rou 22:24:06)
+                if (cmd == 10 && quest == QuestId && Chained < 0)
+                {
+                    _awaitChain = true;
+                    Go("awaitChain", ctx, Camp.AnswerTimeoutMs(ctx, ChainWaitMs));
+                    return;
+                }
+                Done();
+            }
             return;
         }
         if (cmd == 2)
         {
             var dialog = (int)e.C;
+            if (_awaitChain && Chained < 0 && quest != QuestId)
+            {
+                Chained = quest;
+                ctx.Log.Log(LogCategory.Quest, LogLevel.Note, $"talk: the NPC goes on with quest {Q(ctx, quest)} in the same talk - answering its pages");
+            }
             uint answer = _answers is not null && _answers.TryGetValue(dialog, out var a) ? a : 1u;
             if (QuestId >= 0 && quest != QuestId && !_selected && ctx.Data.Dialog(dialog)?.Contains("[MENU]", StringComparison.OrdinalIgnoreCase) == true)
             {

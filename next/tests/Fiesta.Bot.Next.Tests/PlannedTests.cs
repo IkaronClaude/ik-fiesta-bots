@@ -1115,6 +1115,31 @@ public class ActionTests
         Assert.True(i >= 0 && i < t.Sent.IndexOf(IntentEncoder.OpQuestScriptAck), string.Join(",", t.Sent.Select(x => x.ToString("X4"))));
     }
 
+    [Fact]
+    public void A_quest_the_NPC_chains_on_after_our_done_gets_its_pages_answered()
+    {
+        // the hand-in's DONE and the chain's next quest's first page come in one batch: the talk stays for that page (the
+        // real client shows it) instead of ending at the DONE and leaving it unanswered
+        using var t = new TestBot();
+        t.Tick(5);
+        t.Ev(InboundKind.QuestDialog, a: 8, b: 6);   // accepted earlier
+        t.Ev(InboundKind.EntityAppeared, h: 3000, a: (long)EntityKind.Npc, b: 1, x: 5020, y: 5000);
+        t.Tick();
+        var id = t.Ctx.Procedures.Start(new QuestDialogueProcedure(3000, 8, -1), ActionKind.Talk, 1, t.Ctx);
+        t.Tick();
+        t.Sent.Clear();
+        var done = InboundEvent.Of(InboundKind.QuestDialog, 0x4401, t.Clock.NowMs); done.A = 8; done.B = 10;
+        var next = InboundEvent.Of(InboundKind.QuestDialog, 0x4401, t.Clock.NowMs); next.A = 9; next.B = 2; next.C = 9207;
+        t.In.TryWrite(done); t.In.TryWrite(next);
+        t.Tick();
+        Assert.Contains(IntentEncoder.OpQuestScriptAck, t.Sent);
+        Assert.True(t.Ctx.Actions.Get(id).Pending, "the talk ended at the DONE");
+        var acc = InboundEvent.Of(InboundKind.QuestDialog, 0x4401, t.Clock.NowMs); acc.A = 9; acc.B = 6;
+        t.In.TryWrite(acc);
+        t.Tick();
+        Assert.False(t.Ctx.Actions.Get(id).Pending);
+    }
+
     private static List<ushort> Drain(TestBot t) { t.Tick(); return t.Sent; }
 }
 
