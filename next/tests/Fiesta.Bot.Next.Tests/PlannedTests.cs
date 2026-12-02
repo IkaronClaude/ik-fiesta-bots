@@ -467,7 +467,8 @@ public class ActionTests
         t.Tick();
         var b = t.Ctx.Move.Order(new MoveOrder(5605, 5000, false, 10, ActionId.None), t.Ctx, 1);
         Assert.Equal(a, b);
-        t.Tick(200);
+        // (the path comes from the job pool in real time: a fixed Tick(200) of the manual clock raced it under load)
+        t.TickUntil(() => !t.Ctx.Actions.Get(a).Pending, 2000);
         Assert.Equal(ActionState.Acked, t.Ctx.Actions.Get(a).State);
         Assert.True(Math.Abs(t.Ctx.World.Self.Pos.X - 5600) < 2);
     }
