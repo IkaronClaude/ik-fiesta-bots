@@ -376,11 +376,17 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         var key = (roleMask, W.Map.MapId);
         var stamp = (ver, Ctx.RefusedMaps.Count, W.Self.Level);
         if (_svc.TryGetValue(key, out var c) && c.Stamp == stamp && Ctx.Now - c.At < ServiceCacheMs) return c.Spot;
+        // ... and a stale answer stands for one more tick after a recompute (~4 ms cold, the upkeep's conditions allow 2):
+        // a newly seen NPC staled every role at once and they recomputed on consecutive ticks - three slow ticks in a row
+        // restarted L1Joker's and L1Cleric's upkeep layers (03:50:48, 03:02:05)
+        if (c.Spot.NpcId >= 0 && _svcRecomputedTick >= 0 && Ctx.Tick - _svcRecomputedTick < 2) return c.Spot;   // (a "none known" answer is cheap: never served stale)
         var spot = ServiceSpotScan(roleMask);
         _svc[key] = (spot, Ctx.Now, stamp);
+        _svcRecomputedTick = Ctx.Tick;
         return spot;
     }
     private readonly Dictionary<(int, int), ((string Map, double X, double Y, int NpcId) Spot, long At, (int, int, int) Stamp)> _svc = new();
+    private long _svcRecomputedTick = -1;
     /// <summary>How long a service-spot answer stands when nothing it depends on changed (bot behaviour).</summary>
     public const long ServiceCacheMs = 300_000;
 
