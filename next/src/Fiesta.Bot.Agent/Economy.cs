@@ -6,7 +6,7 @@ namespace Fiesta.Bot.Agent;
 public sealed class Economy
 {
     private const int Minutes = 60;
-    private readonly long[] _exp = new long[Minutes], _earn = new long[Minutes], _spend = new long[Minutes], _stones = new long[Minutes];
+    private readonly long[] _exp = new long[Minutes], _earn = new long[Minutes], _spend = new long[Minutes], _stones = new long[Minutes], _oneOff = new long[Minutes];
     private readonly int[] _deaths = new int[Minutes];
     // ms spent walking on foot per minute (what a mount would shorten)
     private readonly long[] _walkMs = new long[Minutes];
@@ -22,7 +22,7 @@ public sealed class Economy
     {
         if (!_begun) { _startedAt = now; _begun = true; }
         var m = now / 60_000; var i = (int)(((m % Minutes) + Minutes) % Minutes);
-        if (_bucketMinute[i] != m) { _bucketMinute[i] = m; _exp[i] = _earn[i] = _spend[i] = _stones[i] = _walkMs[i] = 0; _deaths[i] = 0; }
+        if (_bucketMinute[i] != m) { _bucketMinute[i] = m; _exp[i] = _earn[i] = _spend[i] = _stones[i] = _oneOff[i] = _walkMs[i] = 0; _deaths[i] = 0; }
         return i;
     }
 
@@ -31,7 +31,15 @@ public sealed class Economy
     {
         var i = Bucket(now);
         if (delta > 0) _earn[i] += delta;
-        else if (delta < 0) { _spend[i] -= delta; _lastDrop = -delta; _lastDropAt = now; }
+        else if (delta < 0) { _spend[i] -= delta; _lastDrop = -delta; _lastDropAt = now; _lastSpendAt = now; }
+    }
+    private long _lastSpendAt = -1;
+    /// <summary>The money drop just recorded was a one-off purchase (gear, a mount, a book: what is bought once, not as
+    /// upkeep) - kept apart so the upkeep rate is the recurring spend only (see <see cref="Spend"/>).</summary>
+    internal void OneOffSpent(long amount)
+    {
+        if (amount <= 0 || _lastSpendAt < 0) return;
+        _oneOff[Bucket(_lastSpendAt)] += amount;
     }
     /// <summary>A soul stone buy was acked: the money drop just before (or right after) it was spent on stones.</summary>
     internal void StonesBought(long now)
@@ -269,20 +277,22 @@ public sealed class Economy
         return (exp / hours, net / hours, deaths / hours, stones / hours);
     }
 
-    /// <summary>Money spent per hour over the last <paramref name="minutes"/> minutes: everything, and the part that went
-    /// on soul stones (the rest is the other upkeep: gear, books, potions, repairs).</summary>
-    public (double SpendH, double StonesH) Spend(int minutes, long now)
+    /// <summary>Money spent per hour over the last <paramref name="minutes"/> minutes: everything, the part that went on soul
+    /// stones, and the part that went on one-off purchases (gear, mounts, books); the rest is the recurring upkeep (potions,
+    /// repairs). A 290,000-cen armour counted as upkeep put the reserve far above L1Sentinel's money for the next hour and
+    /// a stone visit bought nothing (19:53).</summary>
+    public (double SpendH, double StonesH, double OneOffH) Spend(int minutes, long now)
     {
         minutes = Math.Clamp(minutes, 1, Minutes);
-        var m = now / 60_000; long spend = 0, stones = 0;
+        var m = now / 60_000; long spend = 0, stones = 0, oneOff = 0;
         for (var k = 0; k < minutes; k++)
         {
             var i = (int)((((m - k) % Minutes) + Minutes) % Minutes);
             if (_bucketMinute[i] != m - k) continue;
-            spend += _spend[i]; stones += _stones[i];
+            spend += _spend[i]; stones += _stones[i]; oneOff += _oneOff[i];
         }
         var hours = Math.Max(1.0 / 60, Math.Min(minutes, !_begun ? 1 : (now - _startedAt) / 60_000.0 + 1) / 60.0);
-        return (spend / hours, stones / hours);
+        return (spend / hours, stones / hours, oneOff / hours);
     }
 
     // ---- persistence across sessions and host restarts (times as Unix minutes / ms)
@@ -304,7 +314,7 @@ public sealed class Economy
         var buckets = new List<long[]>();
         for (var i = 0; i < Minutes; i++)
             if (_exp[i] != 0 || _earn[i] != 0 || _spend[i] != 0 || _stones[i] != 0 || _deaths[i] != 0)
-                buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i]]);
+                buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i], _oneOff[i]]);
         var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen,
@@ -325,6 +335,7 @@ public sealed class Economy
             if (local <= m - Minutes || local > m) continue;
             var i = (int)(((local % Minutes) + Minutes) % Minutes);
             _bucketMinute[i] = local; _exp[i] = b[1]; _earn[i] = b[2]; _spend[i] = b[3]; _stones[i] = b[4]; _deaths[i] = (int)b[5];
+            _oneOff[i] = b.Length >= 7 ? b[6] : 0;
         }
         foreach (var (id, v) in s.Mobs)
             if (v.Length >= 5) _mobs[id] = new MobCost { Kills = (int)v[0], FightMs = v[1], Stones = (int)v[2], Exp = v[3], Deaths = (int)v[4],

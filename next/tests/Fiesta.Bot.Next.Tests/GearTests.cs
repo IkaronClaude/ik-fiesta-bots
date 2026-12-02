@@ -55,6 +55,31 @@ public class GearTests
         Assert.Equal(-1, atlas.MobMaxHp(987654));
     }
 
+    /// <summary>The upkeep rate is the recurring spend: a buy of what is bought once (worn, or not stackable) is counted apart
+    /// from potions - a 290,000-cen armour read as hourly upkeep and a stone visit bought nothing (L1Sentinel 19:53).</summary>
+    [Fact]
+    public void A_gear_buy_is_not_upkeep_and_a_potion_buy_is()
+    {
+        var d = new TestData();
+        d.Items[21] = new ItemInfoRow(21, "Potion", "Potion", 0, 0, 0, 1, 0, 1, 1, 10, 0, "-");
+        d.Items[Boots] = Gear(Boots, "Boots", Feet, 0, 0, ac: 5);
+        using var t = new TestBot(d);
+        t.Ev(InboundKind.SelfMoney, a: 100000);
+        t.Tick(2);
+        t.Ev(InboundKind.SelfMoney, a: 70000);                                    // 30,000 on boots
+        t.Ev(InboundKind.ItemCell, a: 9, b: 0, c: Boots, x: 1);
+        t.Tick(2);
+        t.Clock.NowMs += 3000; t.Tick();
+        t.Ev(InboundKind.SelfMoney, a: 69000);                                    // 1,000 on potions
+        t.Ev(InboundKind.ItemCell, a: 9, b: 1, c: 21, x: 5);
+        t.Tick(2);
+        t.Clock.NowMs += 3000; t.Tick();
+        var (spend, stones, oneOff) = t.Ctx.World.Economy.Spend(60, t.Ctx.Now);
+        Assert.Equal(0, stones, 6);
+        Assert.True(oneOff > 0 && spend > oneOff, $"spend {spend} one-off {oneOff}");
+        Assert.Equal(1000.0 / 31000.0, (spend - oneOff) / spend, 6);              // only the potions are upkeep
+    }
+
     /// <summary>items.mergeable: the slots stacking would free - split stacks of a stackable item, not single gear pieces
     /// (L1Archer's full bag held Return Scrolls in five slots and its sort never ran).</summary>
     [Fact]

@@ -938,7 +938,16 @@ public sealed class WorldState
     public MoneyLedger Ledger { get; } = new();
 
     /// <summary>Wires the ledger's finished entries into the economy (trade income = donated cen).</summary>
-    public WorldState() { Ledger.Emitted = e => { if (e.Cause == MoneyCause.Trade && e.Delta > 0) Economy.Donated(e.Delta); }; }
+    public WorldState()
+    {
+        Ledger.Emitted = e =>
+        {
+            if (e.Cause == MoneyCause.Trade && e.Delta > 0) Economy.Donated(e.Delta);
+            // a shop buy of what is bought once (worn, or does not stack: gear, a mount, a book) is not upkeep (Economy.Spend)
+            if (e.Cause == MoneyCause.Buy && e.Delta < 0 && Data?.Item(e.Id) is { } it && (it.Equip > 0 || it.MaxLot <= 1))
+                Economy.OneOffSpent(-e.Delta);
+        };
+    }
     /// <summary>Instance scenario state.</summary>
     public ScenarioState Scenario { get; } = new();
     /// <summary>Map.</summary>
