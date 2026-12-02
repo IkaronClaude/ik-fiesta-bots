@@ -187,7 +187,11 @@ public static class Burst
                 var est = Estimate(d, id) + (sk.MinMa + sk.MaxMa > 0 ? weaponMa : weaponDmg);   // the weapon's part: magic or physical
                 mean = est * ratio; sd = mean * sdFrac;
             }
-            var low = Math.Max(0, mean - ConfidenceSd * sd);
+            // the margin is the fight's, as for swings (below): over the hits a kill takes the spread averages out, so each
+            // cast gives away its mean's own spread (sd / root n), not a whole sd. A whole sd off every cast and the plan's
+            // ttk ran 1.4-2.2x the fights won by every bot, casters too (first commit to the kill, solo wins 16:00-18:09:
+            // NextA 1.48, L1Archer 1.96, L1Cleric 1.46, L1Joker 2.16, L1Mage 1.41) - and bots backed off fights they win
+            var low = Math.Max(0, mean - ConfidenceSd * sd / Math.Sqrt(Math.Max(1, mobHp / Math.Max(1, mean))));
             if (low <= 0) continue;
             ids[k] = id; dmg[k] = low;
             // ready: its cooldown, the walk into its reach, and a target that spawned moments ago (skills wait out its guard)
