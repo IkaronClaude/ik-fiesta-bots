@@ -1096,7 +1096,19 @@ public sealed class WorldState
                 {
                     var dSelf = Math.Min(Math.Sqrt((e.X - Self.Pos.X) * (e.X - Self.Pos.X) + (e.Y - Self.Pos.Y) * (e.Y - Self.Pos.Y)),
                                          Math.Sqrt(((double)e.X - Self.ServerPos.X) * ((double)e.X - Self.ServerPos.X) + ((double)e.Y - Self.ServerPos.Y) * ((double)e.Y - Self.ServerPos.Y)));
-                    if (dSelf <= GameRules.PlayerBody)
+                    // ... or at its reach from us, coming closer: a chase leg ends where the mob can hit us, not on us. A
+                    // WereBearFighter (reach 72 u learned) ran at L1Cleric in legs ending 72 u off for 1.2 s before one
+                    // landed on it; the fight committed to a GoblinSwordman alone, got off the mount and one 1,119-HP hit
+                    // killed it (EldGbl01 17:41:31.9-34.8)
+                    var chaseTol = GameRules.PlayerBody;
+                    if (Knowledge is { } kr && Entities.Mob[s] >= 0)
+                    {
+                        var sw = kr.Mob(Entities.Mob[s], MobFact.Reach); var sp = kr.Mob(Entities.Mob[s], MobFact.SpellReach);
+                        var r = Math.Max(sw.Samples > 0 ? sw.Value : 0, sp.Samples > 0 ? sp.Value : 0);
+                        if (r > 0) chaseTol += r;
+                    }
+                    var dFrom = Math.Sqrt((e.A - Self.Pos.X) * (e.A - Self.Pos.X) + (e.B - Self.Pos.Y) * (e.B - Self.Pos.Y));
+                    if (dSelf <= GameRules.PlayerBody || (dSelf <= chaseTol && dSelf < dFrom))
                     {
                         var wasOnUs = (KindOf(s, now) & EntityKind.Aggro) != 0;
                         Entities.TargetH[s] = me; Entities.TargetAt[s] = now;
