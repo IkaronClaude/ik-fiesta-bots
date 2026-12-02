@@ -414,24 +414,43 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         var ver = (Ctx.Knowledge as Fiesta.Bot.Services.KnowledgeStore)?.NpcVersion ?? 0;
         var key = (roleMask, W.Map.MapId);
         var stamp = (ver, Ctx.RefusedMaps.Count, W.Self.Level);
-        if (_svc.TryGetValue(key, out var c) && c.Stamp == stamp && Ctx.Now - c.At < ServiceCacheMs) return c.Spot;
-        // ... and a stale answer stands for one more tick after a recompute (~4 ms cold, the upkeep's conditions allow 2):
-        // a newly seen NPC staled every role at once and they recomputed on consecutive ticks - three slow ticks in a row
-        // restarted L1Joker's and L1Cleric's upkeep layers (03:50:48, 03:02:05)
-        if (_svcRecomputedTick >= 0 && Ctx.Tick - _svcRecomputedTick < 2)
+        var has = _svc.TryGetValue(key, out var c);
+        if (has && c.Stamp == stamp && Ctx.Now - c.At < ServiceCacheMs) return c.Spot;
+        // ... stale: a new answer is priced a candidate route at a time, ONE route per tick over all roles, while the old
+        // answer stands (none known: nothing until the first is in). Priced whole in one call it cost 3-7 ms inside the
+        // upkeep's 2 ms conditions, and a stale role or two on consecutive ticks restarted the upkeep layers of L1Joker,
+        // L1Cleric (twice) and NextA (03:50:48, 03:02:05, 08:37, 08:42); serving the stale answer one tick did not stop it
+        if (!_svcScan.TryGetValue(key, out var sc) || sc.Stamp != stamp)
         {
-            if (c.Spot.NpcId >= 0) return c.Spot;   // (a "none known" answer is cheap: never served stale)
-            // ... and a role with no answer for this map yet (a map change: every role cold at once - L1Cleric's upkeep
-            // restarted after a revive on a new map, 05:02:10) waits a tick, not cached: the slow ticks never come three in a row
-            if (!_svc.ContainsKey(key)) return ("", -1, -1, -1);
+            sc = new ServiceScan { Stamp = stamp };
+            ServiceCandidatesOf(roleMask, sc);
+            _svcScan[key] = sc;
         }
-        var spot = ServiceSpotScan(roleMask);
+        if (sc.Next < sc.Count && _svcStepTick != Ctx.Tick)
+        {
+            _svcStepTick = Ctx.Tick;
+            var (_, map, x, y, id) = sc.Near[sc.Next++];
+            var rc = Fiesta.Bot.Agent.TravelProcedure.RouteCost(Ctx, map, x, y);
+            if (rc < sc.BestCost) { sc.BestCost = rc; sc.Best = (map, x, y, id); }
+        }
+        if (sc.Next < sc.Count) return has && c.Spot.NpcId >= 0 ? c.Spot : ("", -1, -1, -1);
+        _svcScan.Remove(key);
+        var spot = sc.Best is { } b ? (MapName(b.Map), b.X, b.Y, b.Id) : ("", -1, -1, -1);
         _svc[key] = (spot, Ctx.Now, stamp);
-        _svcRecomputedTick = Ctx.Tick;
         return spot;
     }
     private readonly Dictionary<(int, int), ((string Map, double X, double Y, int NpcId) Spot, long At, (int, int, int) Stamp)> _svc = new();
-    private long _svcRecomputedTick = -1;
+    /// <summary>A service-spot answer being priced: the nearest candidates by map hops, priced one route a tick.</summary>
+    private sealed class ServiceScan
+    {
+        public (int, int, int) Stamp;
+        public readonly (double C, int Map, double X, double Y, int Id)[] Near = new (double, int, double, double, int)[ServiceCandidates];
+        public int Count, Next;
+        public (int Map, double X, double Y, int Id)? Best;
+        public double BestCost = double.PositiveInfinity;
+    }
+    private readonly Dictionary<(int, int), ServiceScan> _svcScan = new();
+    private long _svcStepTick = -1;
     /// <summary>How long a service-spot answer stands when nothing it depends on changed (bot behaviour).</summary>
     public const long ServiceCacheMs = 300_000;
 
@@ -460,13 +479,14 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     /// route search each, every 10 s at most).</summary>
     public const int ServiceCandidates = 4;
 
-    private (string Map, double X, double Y, int NpcId) ServiceSpotScan(int roleMask)
+    // the few nearest by map hops, to be priced as the trip will be (the walk from where we stand, the stronger spawns and the
+    // danger marks on the way - TravelProcedure.RouteCost, one a tick): hops alone sent NextM through lv 32-37 spawns to a
+    // healer one gate further than a safe one
+    private void ServiceCandidatesOf(int roleMask, ServiceScan sc)
     {
-        if (Ctx.Knowledge is not Fiesta.Bot.Services.KnowledgeStore ks) return ("", -1, -1, -1);
-        // the few nearest by map hops, then priced as the trip will be (the walk from where we stand, the stronger spawns
-        // and the danger marks on the way): hops alone sent NextM through lv 32-37 spawns to a healer one gate further
-        // than a safe one (see TravelProcedure.RouteCost)
-        Span<(double C, int Map, double X, double Y, int Id)> near = stackalloc (double, int, double, double, int)[ServiceCandidates];
+        sc.Count = 0;
+        if (Ctx.Knowledge is not Fiesta.Bot.Services.KnowledgeStore ks) return;
+        var near = sc.Near.AsSpan();
         var nn = 0;
         foreach (var (id, mask, map, x, y) in ks.KnownNpcs())
         {
@@ -480,13 +500,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             near[at] = (c, map, x, y, id);
             for (var i = at; i > 0 && near[i].C < near[i - 1].C; i--) (near[i], near[i - 1]) = (near[i - 1], near[i]);
         }
-        (int Map, double X, double Y, int Id)? best = null; var bc = double.PositiveInfinity;
-        for (var i = 0; i < nn; i++)
-        {
-            var c = Fiesta.Bot.Agent.TravelProcedure.RouteCost(Ctx, near[i].Map, near[i].X, near[i].Y);
-            if (c < bc) { bc = c; best = (near[i].Map, near[i].X, near[i].Y, near[i].Id); }
-        }
-        return best is { } b ? (MapName(b.Map), b.X, b.Y, b.Id) : ("", -1, -1, -1);
+        sc.Count = nn;
     }
 
     /// <summary>Every known NPC with a role in the mask, nearest by route first (npc ids; maps refused to us left out).
