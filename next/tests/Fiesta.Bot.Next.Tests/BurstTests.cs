@@ -470,6 +470,51 @@ public class BurstTests
         Assert.True(slow.Commit, $"it takes seconds to come: {slow.Why} ttk {slow.TtkS} ttd {slow.TtdS}");
     }
 
+    /// <summary>A spot is held by what a roamer that beats us alone can walk into sight of while we fight there, not by
+    /// its facing sight alone: quest 95's spot 900 u from a roaming WereBearFighter was free, L1Archer walked there and the
+    /// bear walked in (EldGbl01 07:35:00-22). A weaker roamer holds only its sight.</summary>
+    [Fact]
+    public void A_roamer_that_beats_us_holds_the_spots_it_can_walk_to_during_a_kill()
+    {
+        bool Held(bool strong)
+        {
+            using var t = new TestBot(new TwoTypeData());
+            t.Ev(InboundKind.SkillLearned, a: 1);
+            t.Tick(2);
+            t.Ctx.World.Self.Seed("Knight", 1, 1, 10);
+            t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+            // our kills of type 1 (500 HP): 0.04 s per HP -> 20 s on a spot per kill; type 2 walks 30 u/s (600 u in it)
+            t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 200000, 0, 500, 0] }), 0, 0);
+            for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(2, MobFact.AttackInterval, 1000);
+            for (var i = 0; i < 40; i++) t.Ctx.Knowledge.SampleHitOn(2, "Knight", strong ? 600 : 5);
+            var (px, py) = t.Ctx.World.Self.Pos;
+            t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 2, x: (uint)(px + 1500), y: (uint)py);
+            t.Tick();
+            Assert.Equal(strong, Burst.OneOnOne(t.Ctx, 2).Stronger);
+            // a spot 900 u from it: outside its sight (well under 900 u), inside sight + 600 u of walk
+            return new ThreatModule(t.Ctx).SpotHeld(px + 600, py, 1, false);
+        }
+        Assert.True(Held(strong: true));
+        Assert.False(Held(strong: false));
+    }
+
+    /// <summary>Two mob types: 1 (the test mob) and 2 (the same row as a second type).</summary>
+    private sealed class TwoTypeData : IClientData
+    {
+        private readonly BurstData _b = new();
+        public MobInfoRow? Mob(int id) => id == 2 && _b.Mob(1) is { } m ? m with { Id = 2, InxName = "TestRoamer" } : _b.Mob(id);
+        public ActiveSkillRow? Skill(int id) => _b.Skill(id);
+        public ItemInfoRow? Item(int id) => _b.Item(id);
+        public MapInfoRow? Map(int id) => _b.Map(id);
+        public MapInfoRow? Map(string mapName) => _b.Map(mapName);
+        public QuestDef? Quest(int id) => _b.Quest(id);
+        public string? Dialog(int id) => null;
+        public int ClassFamily(int classId) => 1;
+        public string ClassName(int classId) => "";
+        public IReadOnlyCollection<QuestDef> Quests => [];
+        public string Dir => "";
+    }
+
     private sealed class SpeedData(int runSpeed) : IClientData
     {
         private readonly BurstData _b = new();
