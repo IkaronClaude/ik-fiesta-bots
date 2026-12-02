@@ -1922,23 +1922,29 @@ public sealed class LeashLearner : ILearner
         if (e.Kind != InboundKind.EntityMoved) return;
         var w = ctx.World; var en = w.Entities;
         var s = en.SlotOf(e.Handle);
-        if (s < 0 || en.MobId(s) < 0 || en.IsDead(s) || en.ChaseFromX[s] < 0 || w.Self.Dead) return;
+        if (s < 0 || en.MobId(s) < 0 || en.IsDead(s) || w.Self.Dead) return;
+        var chasing = en.ChaseFromX[s] >= 0;
+        if (!chasing && en.TargetH[s] != w.Self.Handle) return;
         var (px, py) = w.Self.Pos;
         double lx = e.X - e.A, ly = e.Y - e.B;
         // heading away from us ...
         if (lx * (px - e.A) + ly * (py - e.B) >= 0) return;
-        // ... and toward where it was first seen
-        var (hx, hy) = en.SpawnPos(s);
-        if (MoveController.Dist(e.X, e.Y, hx, hy) >= MoveController.Dist(e.A, e.B, hx, hy)) return;
         // ... out of sight of us where the leg ENDS: a mob still on us steps about (a leg round us, toward home by chance) -
         // those read as 15-71 u 'chases' of Bats and Spiders that were still fighting NextM (EldCem01 09:35-09:51). Judged by
         // where it began, a Fox 260 u off running 1,800 u home was 'still on us' (L1Mage, EldCem01 13:14:21)
         var mob = en.MobId(s);
         if (MoveController.Dist(e.X, e.Y, px, py) < MobSight.Detect(ctx, mob)) return;
+        // it gave up on us: no longer on us (WorldState.KindOf), whatever its last hit or chase leg says. Not only on a run
+        // toward where it was first seen: a D_BoneImp that left view and came back mid-chase had its 'first seen' on the
+        // chase, its run home read as no leash, and it stayed 'on us' - L1Cleric got off its mount and walked 20 s after it
+        // into its pack, 561 -> 710 u, no cast, and died (GblDn01 23:37:20-23:38:02)
+        en.GaveUpAt[s] = ctx.Now;
+        if (!chasing) return;
+        // ... and toward where it was first seen: a sample of its chase distance (a run elsewhere is not a leash)
+        var (hx, hy) = en.SpawnPos(s);
+        if (MoveController.Dist(e.X, e.Y, hx, hy) >= MoveController.Dist(e.A, e.B, hx, hy)) return;
         var chased = MoveController.Dist(en.ChaseFromX[s], en.ChaseFromY[s], e.A, e.B);
         en.ChaseFromX[s] = -1; en.ChaseFromY[s] = -1;
-        // it gave up on us: no longer on us (WorldState.KindOf), whatever its last hit says
-        en.GaveUpAt[s] = ctx.Now;
         // it chased at least this far: a lower bound (the largest one that is not an outlier is the chase distance), for
         // the type and pooled over all mobs (a type never shaken off yet chases like the others)
         ctx.Knowledge.ObserveAtLeast(mob, MobFact.ChaseDistance, chased);
