@@ -121,9 +121,13 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         var c = ctx.World.Economy.Mob(a.MobId);
         var lv = ctx.World.Self.Level;
         var prior = mi.Level > lv ? TripPool(ctx, mi.Level - lv) : 0;
-        if (c.TripDeaths <= 0 && prior <= 0) return 0;
+        // ... and each time a type above us held us in place counts as a death on that ride: rooted, the mount outruns
+        // nothing and its area's stronger mobs arrive (NextA, EldPriDn01's corridor, Nox entangles: two deaths at the same
+        // spot, the route still priced 0.05 deaths per pass, 17:55:43 and 19:20:23)
+        var roots = mi.Level > lv ? c.Roots : 0;
+        if (c.TripDeaths <= 0 && roots <= 0 && prior <= 0) return 0;
         var f = lv <= mi.Level ? 1.0 : Math.Max(0, 1 - (double)(lv - mi.Level) / GameRules.MobIgnoresLevelGap);
-        return f * (c.TripDeaths + prior * TripStretchPrior) / (c.TripStretch + TripStretchPrior);
+        return f * (Math.Max(c.TripDeaths, roots) + prior * TripStretchPrior) / (c.TripStretch + TripStretchPrior);
     }
 
     /// <summary>Level gaps the trip-death pool is kept for (a type further above us counts in the last; bot behaviour).</summary>
