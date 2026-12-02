@@ -1755,6 +1755,10 @@ public sealed class TripFightLearner
         var moved = _map == w.Map.MapId && _at >= 0 ? Math.Min(1000, Math.Sqrt((x - _x) * (x - _x) + (y - _y) * (y - _y))) : 0;
         _at = now; _map = w.Map.MapId; _x = x; _y = y;
         var trip = ctx.Actions.Pending(ActionKind.Travel).Value > 0 || ctx.Actions.Pending(ActionKind.Gate).Value > 0;
+        var travelling = trip;
+        // the mobs chasing us (as threat.onUs counts them): the train a flight off the trip sheds
+        var chase = ctx.Scratch(256);
+        var nChase = w.Grid.Query(x, y, TrainRadius, EntityKind.Mob | EntityKind.Aggro | EntityKind.Alive, w, now, chase);
         if (w.Self.Dead)
         {
             if (_onTripAlive && _lastHit.Count > 0)
@@ -1768,7 +1772,8 @@ public sealed class TripFightLearner
         // ... and a fight or flight that began on a trip stays the trip's until it is over: the flight cancels the TRAVEL to
         // shed the train, and a death at its end was no trip death - L1Archer's 84 deaths left every type at 0 trip deaths,
         // routes through lv-58 areas priced '0.00 deaths per pass' and it died on them twice (Urg 16:55:25, EldPri01 17:25:31)
-        trip = trip || (_onTripAlive && w.Self.InCombat(now));
+        // (... or chased: a train the saddle outruns hits nothing and the flight shedding it is still the trip's)
+        trip = trip || (_onTripAlive && (w.Self.InCombat(now) || nChase > 0));
         _onTripAlive = trip;
         if (!trip) { _lastHit.Clear(); EndFight(ctx); return; }
         if (moved > 0)
@@ -1805,15 +1810,33 @@ public sealed class TripFightLearner
                 return;
             }
         }
+        // ... and a flight that left the trip (its TRAVEL cancelled) to shed what chases us: the trip loses that time too, to
+        // the types chasing us. Riding on past them was free, so a corridor that gathers a train read as free: L1Cleric rode
+        // into CemDn01 for quest 2533, gathered trains of 5, 7, 14, 5 and 8 D_ mobs and needed 4.5 min to get out
+        // (18:35:35-18:40:13) on a route priced '0.00 deaths per pass', and picked the same hunt again 19 min later
+        if (dt > 0 && !travelling && nChase > 0)
+        {
+            _types.Clear();
+            for (var i = 0; i < nChase; i++) { var m = w.Entities.Mob[chase[i]]; if (m >= 0) _types.Add(m); }
+            if (_types.Count > 0)
+            {
+                var share = dt / _types.Count;
+                foreach (var t in _types) w.Economy.TripFought(t, share);
+                _fighting = true; _foughtMs += dt;
+                return;
+            }
+        }
         EndFight(ctx);
     }
+    /// <summary>How far the chasers of a train are looked for (as threat.onUs; bot behaviour).</summary>
+    public const double TrainRadius = 2500;
 
     private void EndFight(AgentContext ctx)
     {
         if (!_fighting) return;
         _fighting = false;
         if (ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Info))
-            ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"trip: lost {_foughtMs / 1000.0:0.0} s to a fight on {ctx.World.Map.MapName} - the route search prices the spawn areas of who fought us by it");
+            ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"trip: lost {_foughtMs / 1000.0:0.0} s to a fight or a flight on {ctx.World.Map.MapName} - the route search prices the spawn areas of who fought or chased us by it");
         _foughtMs = 0;
     }
 }
