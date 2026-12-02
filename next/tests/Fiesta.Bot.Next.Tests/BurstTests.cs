@@ -194,6 +194,49 @@ public class BurstTests
         Assert.True(double.IsPositiveInfinity(with.TtdS), $"stunned for the whole fight: {with.Why} ttk {with.TtkS} ttd {with.TtdS}");
     }
 
+    /// <summary>The swing margin is the fight's: a measured 48.7 +- 27.4 a hit every 0.83 +- 1.55 s read per swing as 21
+    /// every 2.4 s (~9 dps of the ~58 dealt), and L1Joker fled one fight in three (EldCem01 21:00-00:47). Over the ~30
+    /// swings a 1500-HP mob takes, the kill must come near the mean rate's 26 s, not its 2.4 s-a-swing 170 s.</summary>
+    [Fact]
+    public void The_swing_margin_is_the_fights_not_each_swings()
+    {
+        using var t = Fight(mobHp: 1500, attackers: [2000]);
+        t.Ev(InboundKind.SelfHp, a: 100000);   // (the fight's length is what is judged, not who wins it)
+        t.Tick();
+        var f = t.Ctx.World.Fight;
+        var rnd = new Random(7);
+        for (var i = 0; i < 400; i++)
+        {
+            f.Swing.Add(Math.Max(1, 48.7 + 27.4 * (rnd.NextDouble() * 2 - 1) * 1.73));
+            f.SwingInterval.Add(rnd.NextDouble() < 0.85 ? 600 : 2200 + 3000 * rnd.NextDouble());
+        }
+        var mean = 1500 / (f.Swing.Mean / (f.SwingInterval.Mean / 1000.0));
+        var p = Burst.Decide(t.Ctx, 2000, swings: true);
+        Assert.True(f.SwingInterval.Sd > f.SwingInterval.Mean * 0.9, $"the interval sample is heavy-tailed: {f.SwingInterval.Mean} +- {f.SwingInterval.Sd}");
+        Assert.True(p.TtkS < mean * 1.6, $"ttk {p.TtkS} s against {mean:0.0} s at the mean rate");
+        Assert.True(p.TtkS > mean, $"still a margin: ttk {p.TtkS} s against {mean:0.0} s at the mean rate");
+    }
+
+    /// <summary>The pack's time to die is the FIRST time the damage reaches our HP: stones landing later take steps off the
+    /// curve, and bisected over the whole span it read 'ttd 485.1 s' on a fight the simulation saw lost at 28 s (L1Joker,
+    /// EldCem01 00:40:01). Three on us at 60 dps against 100 HP die in seconds whatever 200 big stones heal later.</summary>
+    [Fact]
+    public void The_pack_time_to_die_is_the_first_crossing()
+    {
+        using var t = Fight(mobHp: 500, attackers: [2000, 2001, 2002]);
+        foreach (var h in new[] { 2001, 2002 })
+            t.Ev(InboundKind.Damage, h: h, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+        t.Ev(InboundKind.SelfHp, a: 100);
+        t.Ev(InboundKind.StoneReserve, a: 0, b: 200);
+        for (var i = 0; i < 4; i++) t.Ctx.World.Fight.StoneHeal.Add(5000);
+        t.Ev(InboundKind.StoneUse, a: 0);   // an HP stone just used: the next lands a cooldown from now
+        t.Tick();
+        var gap = Fiesta.Bot.Agent.GameRules.SoulStoneCooldownMs / 1000.0;
+        var p = Burst.Decide(t.Ctx, 2000, swings: false);
+        Assert.False(p.Commit, $"{p.Why} ttk {p.TtkS} ttd {p.TtdS}");
+        Assert.True(p.TtdS <= gap + 0.01, $"dead before the next stone lands ({gap} s): ttd {p.TtdS}");
+    }
+
     /// <summary>A bag of soul stones heals through a long pack fight, one a cooldown, as the one-on-one judgement counts
     /// it: only the ready stone counted, NextA backed off a GoblinMage with one WereBear joining at 'ttd 28.6 s' with 200+
     /// stones (EldGbl01 16:36:36).</summary>

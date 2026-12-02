@@ -192,8 +192,18 @@ public static class Burst
         }
         // swings: measured, else the weapon's data (its damage at its attack interval)
         double swingDmg = 0, swingIv = 0;
+        // the margin is the fight's, not each swing's: n swings average out, so it is the mean's own spread (sd / root n), as
+        // the damage taken counts it (Damage: the variance summed over the fight). Taken off every swing, L1Joker's measured
+        // 48.7 +- 27.4 a hit every 0.83 +- 1.55 s (the interval holds every pause: casts, kiting, a target out of reach) read
+        // as 21 every 2.4 s - ~9 dps against the ~58 it deals - and every pack at its level as lost: one fight in three fled,
+        // each of its quests parked after three flights, grinding at 4 exp/s to 0 cen (EldCem01 21:00-00:47). n: the swings
+        // the target takes by swings alone, the fewest any fight of it takes.
         if (swings && f.Swing.N > 0 && f.SwingInterval.N > 0)
-        { swingDmg = Math.Max(0, f.Swing.Mean - ConfidenceSd * f.Swing.Sd); swingIv = (f.SwingInterval.Mean + ConfidenceSd * f.SwingInterval.Sd) / 1000.0; }
+        {
+            var root = Math.Sqrt(Math.Max(1, mobHp / Math.Max(1, f.Swing.Mean)));
+            swingDmg = Math.Max(0, f.Swing.Mean - ConfidenceSd * f.Swing.Sd / root);
+            swingIv = (f.SwingInterval.Mean + ConfidenceSd * f.SwingInterval.Sd / root) / 1000.0;
+        }
         else if (swings && weaponDmg > 0 && weaponIv > 0) { swingDmg = weaponDmg; swingIv = weaponIv / 1000.0; }
         var nextSwing = swingDmg > 0
             ? Math.Max(Math.Max(0, swingIv - Math.Max(0, ctx.Now - ctx.Combat.LastSwingAt) / 1000.0), Approach(GameRules.Attackable(ctx, slot), GameRules.SwingStartSlack))
@@ -364,11 +374,29 @@ public static class Burst
             : left > 0 && Damage(t, pDps, pVar, pDead, pStart, pn, sw) < hpEff ? "runs out of SP / actions"
             : "it kills us first";
         // the time to die the decision used (the damage with each attacker's run-in and its death), not the all-at-once
-        // rate: a 'COMMIT: ttk 10.2 s vs ttd 7.0 s' line read as a contradiction (L1Mage 23:27:57). Damage only grows with
-        // time: bisected.
-        double lo = 0, hi = EffectiveTtdMaxS;
-        if (Damage(hi, pDps, pVar, pDead, pStart, pn, sw) < hpEff) lo = hi = double.PositiveInfinity;
-        else for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid, pDps, pVar, pDead, pStart, pn, sw) >= hpEff) hi = mid; else lo = mid; }
+        // rate: a 'COMMIT: ttk 10.2 s vs ttd 7.0 s' line read as a contradiction (L1Mage 23:27:57). The FIRST time the damage
+        // reaches our HP: each stone that lands takes a step off it (a saw-tooth whose peaks sit just before the stones), so
+        // bisected over the whole span it found a late crossing - L1Joker's pack read 'BACK OFF ... ttd 485.1 s' where the
+        // simulation saw it dead at 28 s (EldCem01 00:40:01). Scanned on a grid and just before each stone, then bisected
+        // inside the first step that crosses.
+        double lo = 0, hi = double.PositiveInfinity;
+        {
+            double prev = 0, grid = TtdGridS;
+            var landS = stoneHeal > 0 && gapS > 0 && laterStones > 0 ? nextStoneAt : double.PositiveInfinity;
+            var landsLeft = laterStones;
+            while (true)
+            {
+                double probe;
+                if (landS <= grid) { probe = Math.Max(prev, landS - 1e-3); landS = --landsLeft > 0 ? landS + gapS : double.PositiveInfinity; }
+                else { probe = grid; grid += TtdGridS; }
+                probe = Math.Min(probe, EffectiveTtdMaxS);
+                if (Damage(probe, pDps, pVar, pDead, pStart, pn, sw) >= hpEff) { lo = prev; hi = probe; break; }
+                if (probe >= EffectiveTtdMaxS) break;
+                prev = probe;
+            }
+            if (!double.IsPositiveInfinity(hi))
+                for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid, pDps, pVar, pDead, pStart, pn, sw) >= hpEff) hi = mid; else lo = mid; }
+        }
         return new(commit, killedAt, hi, first, steps, why, unknown);
     }
 
@@ -434,6 +462,8 @@ public static class Burst
 
     /// <summary>The farthest the effective time to die is searched (bot behaviour: no fight plan runs longer).</summary>
     public const double EffectiveTtdMaxS = 600;
+    /// <summary>The grid the pack's time to die is scanned on before its crossing is bisected (s; bot behaviour).</summary>
+    public const double TtdGridS = 0.5;
     /// <summary>Attackers one decision follows each (more join the rest, which never dies in the plan).</summary>
     public const int MaxPack = 24;
 
