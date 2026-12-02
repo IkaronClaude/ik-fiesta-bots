@@ -68,6 +68,27 @@ public class DangerMarkTests
         Assert.True(sw.ElapsedMilliseconds < 500, $"took {sw.ElapsedMilliseconds} ms");
     }
 
+    /// <summary>A spot's visits count only for bots at or above the visitor's level: NextA (57) and L1Archer (50) working
+    /// GblDn01 safely read as safe visits for L1Cleric (41), its quests there priced low and it died three times in 12 min
+    /// (2026-12-02 14:29-14:41). The levels survive the export; a file from before them loads as level 0 (for every reader, as
+    /// before, fading out).</summary>
+    [Fact]
+    public void A_visit_counts_only_for_bots_at_or_above_the_visitors_level()
+    {
+        var a = WorldAtlas.CreateEmpty();
+        var now = 10_000_000_000L;
+        a.AddVisit(47, 2000, 2400, now, 57); a.AddVisit(47, 2000, 2400, now, 50); a.AddVisit(47, 2000, 2400, now, 41);
+        Assert.Equal(1, a.VisitsNear(47, 2000, 2400, 600, now, 41), 6);
+        Assert.Equal(2, a.VisitsNear(47, 2000, 2400, 600, now, 50), 6);
+        Assert.Equal(3, a.VisitsNear(47, 2000, 2400, 600, now, 60), 6);
+        var b = WorldAtlas.CreateEmpty();
+        Assert.Equal(3, b.ImportVisits(a.ExportVisits(now)));
+        Assert.Equal(1, b.VisitsNear(47, 2000, 2400, 600, now, 41), 6);
+        var c = WorldAtlas.CreateEmpty();
+        Assert.Equal(1, c.ImportVisits("47\t6\t7\t2\t" + now + "\n"));   // the old format: no '#lv' line
+        Assert.Equal(2, c.VisitsNear(47, 2000, 2400, 600, now, 41), 6);   // (its count of 2, for every reader)
+    }
+
     [Fact]
     public void A_walk_through_a_mark_costs_its_stretch_inside_the_radius()
     {
