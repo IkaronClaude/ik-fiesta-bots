@@ -921,6 +921,23 @@ public class MovesUsTests
         Assert.True(strong.TtdS < strong.TtkS);
     }
 
+    /// <summary>A type never met takes its level band's measured dps: PriDn01's D_KingCalls (8,285 HP) read 'not stronger'
+    /// until met and priced NextA's quest spot at 0.00 deaths (20:35-21:07). Type 2 (unmet) is priced by type 1's dps.</summary>
+    [Fact]
+    public void A_type_never_met_is_judged_by_its_level_bands_dps()
+    {
+        using var t = new TestBot(new TwoMobData());
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Knight", 1, 1, 12);
+        t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 50000, 0, 500, 0] }), 0, 0);
+        for (var i = 0; i < 4; i++) { t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000); t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, 600); }
+        for (var i = 0; i < 8; i++) t.Ctx.Knowledge.SampleHitOn(1, "Knight", 600);   // type 1: 600 a second, measured
+        t.Tick();
+        var r = Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 2);                            // type 2: never met
+        Assert.True(r.Stronger, $"judged by the band: ttk {r.TtkS:0.0} s vs ttd {r.TtdS:0.0} s");
+    }
+
     /// <summary>A type one of whose hits took our whole max HP beats us, whatever its mean: a WereBearFighter (mean 477) read
     /// '115 dps, ttd 6 s' while one hit of 852 killed L1Cleric at 100 % twice (EldGbl01 17:32:59, 17:41:34).</summary>
     [Fact]
