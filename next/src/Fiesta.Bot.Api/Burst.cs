@@ -495,6 +495,25 @@ public static class Burst
         return s <= Math.Min(legS, horizon) ? s : -1;
     }
 
+    /// <summary>When a mob that beats us one on one (OneOnOne) could walk its sight over the spot (tx,ty), whichever way
+    /// its current leg points: at its walk speed (client data) across the gap, within the horizon; else -1. A roamer turns
+    /// and comes back, and for a mob that beats us a wrong guess is a death: a WereBearFighter (lv 46, 165 dps) roamed
+    /// 300-600 u from L1Archer's goblin fights, walking away at the pull ('COMMIT ttk 13.6 s'), and came back into sight
+    /// 7 s later - dead 5 s after (EldGbl01 06:50:21-42; its second death to that type there). Weaker mobs keep the
+    /// walk-we-see rule (WalksIntoSight), or every fight in a field reads every mob in walking range.</summary>
+    internal static double RoamsIntoSight(AgentContext ctx, int slot, double tx, double ty, double horizon)
+    {
+        var e = ctx.World.Entities;
+        if (ctx.Data.Mob(e.MobId(slot)) is not { WalkSpeed: > 0 } mi) return -1;
+        // its sight for any facing: it turns as it roams, and comes back facing us
+        var (cx, cy, r) = MobSight.Circle(ctx, slot, anyFacing: true);
+        var gap = MoveController.Dist(cx, cy, tx, ty) - r;
+        if (gap <= 0) return 0;
+        var at = gap / mi.WalkSpeed;
+        if (at > horizon) return -1;
+        return OneOnOne(ctx, e.MobId(slot)).Stronger ? at : -1;
+    }
+
     /// <param name="attackers">when set, each attacker counted: its name, why (on us / joins: its sight covers the fight)
     /// and its dps (? not measured yet) - a log line's text only.</param>
     public static (double Ttd, int Unknown) TimeToDie(AgentContext ctx, int targetSlot, System.Text.StringBuilder? attackers = null)
@@ -582,6 +601,8 @@ public static class Burst
                 onUs = joins = jd < r;
                 if (!onUs && horizon > 0 && WalksIntoSight(ctx, sl, cx, cy, r, tx, ty, horizon) is var at and >= 0)
                 { onUs = joins = true; walkDelay = Math.Max(1e-3, at); }
+                if (!onUs && horizon > 0 && RoamsIntoSight(ctx, sl, tx, ty, horizon) is var rt and >= 0)
+                { onUs = joins = true; walkDelay = Math.Max(1e-3, rt); }
             }
             if (!onUs) continue;
             var hit = ctx.Hits.Of(ctx, w.Entities.MobId(sl));
