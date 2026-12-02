@@ -492,6 +492,10 @@ public sealed class CombatController
     private bool _bashWanted;
     private bool _rearm;
     private long _castUntil;
+    // the hold after a refused cast (RefusedCastHoldMs): kept apart from the cast in progress, which a move cancels - one
+    // field for both, every approach step wiped the hold and L1Sentinel re-sent its cast every ~100 ms, RUN / STOP / CAST,
+    // 115 refusals 0x0FC4 in 10 s (EldGbl01 15:12:14-24)
+    private long _refusedUntil;
     // the motion of our last started cast: from its start until its own hit lands (matched by the cast's index). The real
     // client asks for the next skill only after it - over 392 chained casts of a level-60 fighter it never asked within
     // 0.96 s of a Devastate start (its hit lands 0.75-1.29 s after the start), and only 5 times before the previous hit
@@ -640,7 +644,7 @@ public sealed class CombatController
     /// <summary>Bash target.</summary>
     public int BashTarget => _bashTarget;
     /// <summary>Casting: the cast bar open, or our last cast's motion not over (its hit has not landed).</summary>
-    public bool Casting(long now) => now < _castUntil || now < _motionUntil;
+    public bool Casting(long now) => now < _castUntil || now < _motionUntil || now < _refusedUntil;
     /// <summary>Time left (ms) of our last cast's motion, 0 none.</summary>
     public long MotionLeftMs(long now) => Math.Max(0, _motionUntil - now);
     /// <summary>The measured time (ms) from a skill's start to its hit (our own casts), -1 not measured.</summary>
@@ -970,7 +974,7 @@ public sealed class CombatController
             case InboundKind.CastFail when e.A == 0x0FD1 && _castFx >= 0:
             {
                 CastsRefused++;
-                _castUntil = ctx.Now + RefusedCastHoldMs;
+                _refusedUntil = ctx.Now + RefusedCastHoldMs; _castUntil = 0;
                 var layer = ctx.Nav.Layer(ctx.World.Map.MapName);
                 layer?.LearnAttackLine(_castFx, _castFy, _castTx, _castTy, refused: true);
                 ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"skill {_castSkill} at {_castTarget}: refused 0x0FD1 - an attack block on the line ({_castFx:0},{_castFy:0}) -> ({_castTx:0},{_castTy:0}), {MoveController.Dist(_castFx, _castFy, _castTx, _castTy):0} u: learned{(layer is null ? " (no layer for the map)" : "")}");
@@ -985,7 +989,7 @@ public sealed class CombatController
                 _castUntil = 0;
                 if (!SpawnGuardSample(ctx, _castTarget, refused: true))
                 {
-                    _castUntil = ctx.Now + RefusedCastHoldMs;
+                    _refusedUntil = ctx.Now + RefusedCastHoldMs; _castUntil = 0;
                     ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"skill {_castSkill} at {_castTarget}: refused 0x0FCD at a target not seen spawning - held {RefusedCastHoldMs} ms");
                 }
                 break;
@@ -1022,7 +1026,7 @@ public sealed class CombatController
             }
             case InboundKind.CastFail when e.A is 0x0FC4 or 0x0FC6:
                 CastsRefused++;
-                _castUntil = ctx.Now + RefusedCastHoldMs;
+                _refusedUntil = ctx.Now + RefusedCastHoldMs; _castUntil = 0;
                 break;
             // out of range although the client's own range rule said in range: the game holds us (or the target) elsewhere
             // than we believe - re-sync our position to the game's, so the next check walks in from where we really are
@@ -1030,7 +1034,7 @@ public sealed class CombatController
                 CastsRefused++;
                 // held like the other refusals: re-sent every tick it drew 36 refusals in 2 s at a ranged mob (NextA,
                 // Job1_Dn01, 18:36:57); the re-sync below lets the next try start from the game's position
-                _castUntil = ctx.Now + RefusedCastHoldMs;
+                _refusedUntil = ctx.Now + RefusedCastHoldMs; _castUntil = 0;
                 // the last position the game gave us (MOVEFAIL, our STOP echoed; after our own STOP it is our own and this
                 // changes nothing - the repeated-refusal step below is what learns then)
                 ctx.World.Self.Pos = (ctx.World.Self.ServerPos.X, ctx.World.Self.ServerPos.Y);
@@ -1039,7 +1043,7 @@ public sealed class CombatController
             // a refusal we have no rule for: held like the others, not re-sent every tick
             case InboundKind.CastFail:
                 CastsRefused++;
-                _castUntil = ctx.Now + RefusedCastHoldMs;
+                _refusedUntil = ctx.Now + RefusedCastHoldMs; _castUntil = 0;
                 break;
             case InboundKind.CastAborted:
                 _castUntil = 0;
@@ -1085,7 +1089,7 @@ public sealed class CombatController
                 _assertedTarget = -1;
                 break;
             case InboundKind.MapLink or InboundKind.MapLoginAck or InboundKind.Revive:
-                _assertedTarget = -1; _bashWanted = false; _bashTarget = -1; _castUntil = 0; _fightStart = -1;
+                _assertedTarget = -1; _bashWanted = false; _bashTarget = -1; _castUntil = 0; _refusedUntil = 0; _fightStart = -1;
                 break;
         }
     }
