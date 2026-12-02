@@ -25,4 +25,22 @@ public class QuestAcceptTests
         Assert.Contains(60100, ids);
         Assert.Equal(60100, ids[0]);
     }
+
+    [Fact]
+    public void The_quest_after_the_promotion_instance_is_part_of_the_chain()
+    {
+        // 'Over Time and Space 3' (60102, 0 exp) follows the instance quest (60101): left out of the chain it sorted behind
+        // every paying quest once the instance was done; another class's chain stays out
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        var a = new WorldAtlas(Res, n => d.Map(n)?.Id ?? -1, d.Maps.Select(m => (m.Id, (double)m.RegenX, (double)m.RegenY)));
+        using var t = new TestBot(d, a);
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Fighter", 2, 1, 61);
+        var q = new Fiesta.Bot.Api.QuestsModule(t.Ctx);
+        Assert.True(q.ScenarioChain(60100));
+        Assert.True(q.ScenarioChain(60101));
+        Assert.True(q.ScenarioChain(60102));
+        Assert.False(q.ScenarioChain(60105));
+    }
 }

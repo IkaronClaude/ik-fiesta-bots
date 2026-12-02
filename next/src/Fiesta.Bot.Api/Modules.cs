@@ -1635,8 +1635,10 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     /// entered again from its giver while it is active).</summary>
     [LuaFn] public int Scenario(int q) => Ctx.Data.Quest(q)?.Scenario ?? -1;
 
-    /// <summary>Is the quest on the way to a scenario quest of our class (that quest, or a quest before it in its chain
-    /// of previous quests)? The job change is such a chain: its last quest runs the promotion instance.</summary>
+    /// <summary>Is the quest part of the chain of a scenario quest of our class: that quest, a quest before it in its chain
+    /// of previous quests, or one of our class after it? The job change is such a chain: the quest after the promotion
+    /// instance closes it ('Over Time and Space 3', 0 exp) - left out, it sorted behind every paying quest and was never
+    /// offered once its instance was done (NextA, 2026-12-02 22:24).</summary>
     [LuaFn]
     public bool ScenarioChain(int q)
     {
@@ -1648,6 +1650,13 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
             {
                 if (d.Scenario < 0 || d.StartClass != cls) continue;   // a scenario quest of exactly our class: the job change
                 for (var c = d; c is not null && _chain.Add(c.Id); c = c.PrevQuest > 0 ? Ctx.Data.Quest(c.PrevQuest) : null) { }
+            }
+            // ... and the quests of our class that follow it, transitively
+            for (var grew = true; grew;)
+            {
+                grew = false;
+                foreach (var d in Ctx.Data.Quests)
+                    if (d.StartClass == cls && d.PrevQuest > 0 && _chain.Contains(d.PrevQuest) && _chain.Add(d.Id)) grew = true;
             }
         }
         return _chain.Contains(q);
