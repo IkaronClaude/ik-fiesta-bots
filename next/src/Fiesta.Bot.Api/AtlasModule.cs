@@ -173,6 +173,9 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         if (Ctx.Data.Map(map ?? "") is not { } mi) return 0;
         var lv = W.Self.Level; var hp = W.Self.MaxHp; var sp = W.Self.RunSpeed;
         double sum = 0, reach = r + WorldAtlas.MarkRadius;
+        // ... read PER VISIT: the marks over the work visits that reached the area (WorldAtlas.VisitsNear, faded alike) - a
+        // spot bots worked twenty times with one death is not one worked once (every dense pick read 'spot 1.00', 02:28)
+        var visits = Math.Max(1, Ctx.Atlas.VisitsNear(mi.Id, x, y, reach, SystemClock.UnixMs(Ctx.Now)));
         foreach (var m in Ctx.Atlas.MarksOn(mi.Id))
             // only what mobs above us did: deaths to level-appropriate mobs are combat bugs to fix, never a reason to leave
             // the spot (operator rule) - priced, they cut NextM's in-band RouTemDn02 hunt to an 8 exp/s pick. 'Above us' is
@@ -184,8 +187,18 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         // every bot and summed, so a spot many bots used read as tens of deaths for a single visit - L1Mage's quests in
         // the Roumen fields at 15-39 'deaths priced in' each lost to a 0.31 exp/s grind (15:59; NextM alone left 90 death
         // marks on RouVal02)
-        return Math.Min(MaxDangerPerPick, sum);
+        return Math.Min(MaxDangerPerPick, sum / visits);
     }
+    /// <summary>Our work reached its spot (a hunt or grind pick, once per pick): counted for the spot's danger per visit.</summary>
+    [LuaFn] public bool Visit(string map, double x, double y)
+    {
+        if (Ctx.Data.Map(map ?? "") is not { } mi) return false;
+        Ctx.Atlas.AddVisit(mi.Id, x, y, SystemClock.UnixMs(Ctx.Now));
+        return true;
+    }
+    /// <summary>The work visits (faded) that reached within r of a spot.</summary>
+    [LuaFn] public double VisitsNear(string map, double x, double y, double r)
+        => Ctx.Data.Map(map ?? "") is { } mi ? Ctx.Atlas.VisitsNear(mi.Id, x, y, r, SystemClock.UnixMs(Ctx.Now)) : 0;
     /// <summary>The most deaths one pick of a spot can cost before the plan prices it again: one.</summary>
     public const double MaxDangerPerPick = 1.0;
     private bool BeatsUs(int[]? mobs)
