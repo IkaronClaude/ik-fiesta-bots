@@ -193,17 +193,24 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         // quest 1144 at GblDn01 'spot 0.28' among D_Goblins (126 dps, kill it in 8 s) and a D_GoblinMage (198 dps) it had
         // measured before, and died there (08:00:19-08:06:42; CLAUDE.md: estimate a certain death from what those mob types
         // did to us elsewhere, before trying)
-        var (share, _) = StrongShare(mi.Id, x, y, reach);
-        var prior = share / (1 + Ctx.Atlas.VisitsNear(mi.Id, x, y, reach, SystemClock.UnixMs(Ctx.Now), lv));
+        var (share, chance, _) = StrongShare(mi.Id, x, y, reach);
+        var prior = Math.Max(share, chance) / (1 + Ctx.Atlas.VisitsNear(mi.Id, x, y, reach, SystemClock.UnixMs(Ctx.Now), lv));
         return Math.Min(MaxDangerPerPick, Math.Max(sum / visits, prior));
     }
 
     /// <summary>Of the hostile spawn areas within r of (x,y) whose mobs would notice us, the share whose type beats us one
-    /// on one (Burst.OneOnOne), and the strongest such type (-1 none): the planner's danger prior for a spot (Danger) and
-    /// its log line (SpawnStrength).</summary>
-    private (double Share, int Mob) StrongShare(int mapId, double x, double y, double r)
+    /// on one (Burst.OneOnOne), the chance a visit there dies to one of them, and the strongest such type (-1 none): the
+    /// planner's danger prior for a spot (Danger) and its log line (SpawnStrength).
+    /// The chance: a visit meets every such area within reach, and a meeting with a type ends in our death as often as our
+    /// fights with it did (its deaths over its kills, fights left and deaths, one pseudo-count added); a type never fought
+    /// takes the pooled rate of the strong types here that were. Read as the share alone, GblDn01 (D_GiantGobleKing, D_WereBear,
+    /// D_GoblinMage ...) priced 'spot 0.40' for L1Archer, which died there on its first visit, as L1Cleric had three times
+    /// (2026-12-02 14:29-15:30).</summary>
+    private (double Share, double Chance, int Mob) StrongShare(int mapId, double x, double y, double r)
     {
         var lv = W.Self.Level; double strong = 0, all = 0; int top = -1; double topRatio = 0;
+        // the strong areas' types (one entry per area, bounded by the map's spawn list) and the pooled record of those met
+        _strongIds.Clear(); double poolDeaths = 0, poolMeets = 0;
         foreach (var a in Ctx.Atlas.SpawnsOn(mapId))
         {
             if (MoveController.Dist(a.X, a.Y, x, y) - Math.Max(a.HalfW, a.HalfH) > r) continue;
@@ -213,11 +220,27 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             var o = Fiesta.Bot.Api.Burst.OneOnOne(Ctx, a.MobId);
             if (!o.Stronger) continue;
             strong++;
+            _strongIds.Add(a.MobId);
             var ratio = o.TtdS > 0 ? o.TtkS / o.TtdS : double.PositiveInfinity;
             if (top < 0 || ratio > topRatio) { top = a.MobId; topRatio = ratio; }
         }
-        return (all > 0 ? strong / all : 0, top);
+        foreach (var id in _strongIds)
+        {
+            var c = W.Economy.Mob(id);
+            poolDeaths += c.Deaths; poolMeets += c.Kills + c.Abandons + c.Deaths;
+        }
+        var survive = 1.0;
+        if (poolMeets > 0)
+            foreach (var id in _strongIds)
+            {
+                var c = W.Economy.Mob(id);
+                var meets = c.Kills + c.Abandons + c.Deaths;
+                var q = meets > 0 ? c.Deaths / (meets + 1.0) : poolDeaths / (poolMeets + 1.0);
+                survive *= 1 - Math.Clamp(q, 0, 1);
+            }
+        return (all > 0 ? strong / all : 0, 1 - survive, top);
     }
+    private readonly List<int> _strongIds = new();
 
     /// <summary>The spot's danger prior for the log: the share of the hostile spawns within r that beat us one on one, and
     /// the strongest of them (-1, "" none).</summary>
@@ -225,7 +248,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     public (double Share, int Mob, string Name) SpawnStrength(string map, double x, double y, double r)
     {
         if (Ctx.Data.Map(map ?? "") is not { } mi) return (0, -1, "");
-        var (sh, mob) = StrongShare(mi.Id, x, y, r + WorldAtlas.MarkRadius);
+        var (sh, _, mob) = StrongShare(mi.Id, x, y, r + WorldAtlas.MarkRadius);
         return (sh, mob, mob >= 0 ? Ctx.Data.Mob(mob)?.Name ?? "" : "");
     }
     /// <summary>Our work reached its spot (a hunt or grind pick, once per pick): counted for the spot's danger per visit.</summary>

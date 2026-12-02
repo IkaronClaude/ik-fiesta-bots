@@ -42,6 +42,43 @@ public class RouteHazardTests
         Assert.Equal(0, Danger(1), 6);
     }
 
+    /// <summary>A visit meets every strong spawn area in reach, and each meeting kills us as often as our fights with that
+    /// type did: the spot's danger before any visit at our level is that chance, not the share of strong areas alone (GblDn01
+    /// priced 'spot 0.40' for L1Archer, which died on its first visit, 2026-12-02 15:30).</summary>
+    [Fact]
+    public void A_spot_whose_strong_types_killed_us_is_priced_by_that_record()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        var a = new WorldAtlas(Res, n => d.Map(n)?.Id ?? -1, d.Maps.Select(m => (m.Id, (double)m.RegenX, (double)m.RegenY)));
+        var map = d.Map("GblDn01")!;
+        var types = a.SpawnsOn(map.Id).Select(s => s.MobId).Distinct()
+            .Where(id => d.Mob(id) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 }).ToList();
+        double Danger(int hit, bool killed)
+        {
+            using var t = new TestBot(d, a);
+            t.Tick(2);
+            t.Ctx.World.Self.Seed("Knight", 1, 1, 44);
+            t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+            var rec = new Dictionary<int, long[]> { [types[0]] = [10, 100000, 0, 500, 0] };
+            if (killed) foreach (var id in types.Skip(1)) rec[id] = [1, 10000, 0, 50, 2];
+            t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), rec), 0, 0);
+            foreach (var id in types)
+            {
+                for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(id, MobFact.AttackInterval, 1000);
+                for (var i = 0; i < 40; i++) t.Ctx.Knowledge.SampleHitOn(id, "Knight", hit);
+            }
+            t.Tick();
+            return new Fiesta.Bot.Api.AtlasModule(t.Ctx).Danger("GblDn01", 0, 0, 1e9);
+        }
+        foreach (var hit in new[] { 60, 120, 250 })
+        {
+            double before = Danger(hit, false), after = Danger(hit, true);
+            Assert.True(after >= before, $"hit {hit}: {after:0.00} < {before:0.00}");
+            if (before > 0 && before < 0.95) Assert.True(after > before, $"hit {hit}: the record did not raise {before:0.00}");
+        }
+    }
+
     [Fact]
     public void A_level_32_goes_to_the_Graveyard_by_Eld_and_Moonlight_Tomb_not_through_Sand_Hill()
     {
