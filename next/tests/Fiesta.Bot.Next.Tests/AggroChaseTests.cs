@@ -29,6 +29,35 @@ public class AggroChaseTests
         Assert.True(OnUs(t, 3000));
     }
 
+    /// <summary>A chase leg ends at the mob's reach from us, not on us: a WereBearFighter (reach 72 u learned) ran at L1Cleric
+    /// in legs ending 72 u off for 1.2 s before one landed on it, and the bot got off its mount for another mob (EldGbl01
+    /// 17:41:31.9). A run that ends there going away (home) is not a chase.</summary>
+    [Fact]
+    public void A_run_ending_at_its_reach_from_us_and_coming_closer_is_aggro()
+    {
+        using var t = Near(3010, 5400, 5000);
+        t.Ctx.World.Knowledge = t.Ctx.Knowledge;   // as the fleet wires it
+        var mob = t.Ctx.World.Entities.MobId(t.Ctx.World.Entities.SlotOf(3010));
+        t.Ctx.Knowledge.ObserveAtLeast(mob, Fiesta.Bot.Services.MobFact.Reach, 72);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityMoved, h: 3010, h2: 1, a: (long)(px + 400), b: (long)py, x: (uint)(px + 72), y: (uint)py, c: 138);
+        t.Tick();
+        Assert.True(OnUs(t, 3010));
+    }
+
+    [Fact]
+    public void A_run_ending_at_its_reach_from_us_going_away_is_not_aggro()
+    {
+        using var t = Near(3011, 5400, 5000);
+        t.Ctx.World.Knowledge = t.Ctx.Knowledge;
+        var mob = t.Ctx.World.Entities.MobId(t.Ctx.World.Entities.SlotOf(3011));
+        t.Ctx.Knowledge.ObserveAtLeast(mob, Fiesta.Bot.Services.MobFact.Reach, 72);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityMoved, h: 3011, h2: 1, a: (long)(px + 20), b: (long)py, x: (uint)(px + 72), y: (uint)py, c: 138);
+        t.Tick();
+        Assert.False(OnUs(t, 3011));
+    }
+
     [Fact]
     public void A_run_somewhere_else_or_a_walk_to_us_is_not_aggro()
     {
