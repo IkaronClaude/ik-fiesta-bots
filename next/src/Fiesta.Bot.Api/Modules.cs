@@ -731,6 +731,16 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
         var vm = Ctx.Data.Mob(W.Entities.MobId(s)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
         return vb > 0 && vm > 0 && vm / vb < MobSight.OutrunRatio;
     }
+    /// <summary>Does h keep pace with us (its run speed from MobInfo at least ours)? Such a mob stays on us through a run
+    /// on foot - an EarthSpider (133 against our 120) hit L1Cleric at full rate through a 45 s flight (EldCem02 11:42:38).</summary>
+    [LuaFn]
+    public bool KeepsPace(int h)
+    {
+        var s = W.Entities.SlotOf(h); if (s < 0) return false;
+        var vb = W.Self.RunSpeed;
+        var vm = Ctx.Data.Mob(W.Entities.MobId(s)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
+        return vb > 0 && vm > 0 && vm >= vb;
+    }
     /// <summary>Auto-attack reach against h: (body + weapon reach) * 1.25.</summary>
     [LuaFn] public double BashReach(int h) { var s = W.Entities.SlotOf(h); return s < 0 ? -1 : GameRules.Attackable(Ctx, s) + GameRules.ClientSlack; }
     /// <summary>The client's attackable distance to h: where it walks to (this - 1) before swinging.</summary>

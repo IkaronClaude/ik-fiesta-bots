@@ -4,11 +4,40 @@ namespace Fiesta.Bot.Services;
 /// and which bot took it on ("" nobody yet).</summary>
 public sealed record TeamAsk(string Name, string Kind, long Amount, string Map, double X, double Y, long At, string Claimer);
 
+/// <summary>Where one bot is at work (a grind or hunt zone: map, centre, radius, mob type) and when it said so last.</summary>
+public sealed record TeamWork(string Name, string Map, double X, double Y, double R, int Mob, long At);
+
 /// <summary>A host-wide board where bots ask each other for help (the teamwork behind trades). One ask per character;
 /// any tick thread reads and writes it (lock-free reads of immutable records, compare-and-swap claims). Asks expire.</summary>
 public sealed class TeamBoard
 {
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, TeamAsk> _asks = new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, TeamWork> _work = new(StringComparer.Ordinal);
+
+    /// <summary>How long a work spot stands without being said again (ms; bot behaviour: past a work round).</summary>
+    public long WorkTtlMs { get; init; } = 5 * 60_000;
+
+    /// <summary>Say (or refresh) where a character works. Two bots on one spawn split its mobs: L1Joker and L1Mage ground
+    /// the same EldCem01 CemWolf spot, both logged one kill in the same millisecond, and the slower killer gained ~0.1 %
+    /// in 5 min (13:22).</summary>
+    public void WorkAt(string name, string map, double x, double y, double r, int mob, long now) =>
+        _work[name] = new TeamWork(name, map, x, y, r, mob, now);
+
+    /// <summary>A character's work is over.</summary>
+    public void WorkDone(string name) => _work.TryRemove(name, out _);
+
+    /// <summary>Other characters at work on <paramref name="map"/> whose zone reaches the circle (x, y, r).</summary>
+    public int WorkersNear(string me, string map, double x, double y, double r, long now)
+    {
+        var n = 0;
+        foreach (var w in _work.Values)
+        {
+            if (w.Name == me || w.Map != map || now - w.At > WorkTtlMs) continue;
+            var dx = w.X - x; var dy = w.Y - y; var reach = w.R + Math.Max(0, r);
+            if (dx * dx + dy * dy <= reach * reach) n++;
+        }
+        return n;
+    }
 
     /// <summary>How long an ask lives without being posted again (ms).</summary>
     public long TtlMs { get; init; } = 15 * 60_000;

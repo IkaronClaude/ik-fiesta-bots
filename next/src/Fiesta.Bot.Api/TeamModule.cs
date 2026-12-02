@@ -40,6 +40,19 @@ public sealed partial class TeamModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Give a claimed ask back.</summary>
     [LuaFn] public void Release(string name) { if (Me.Length > 0) Ctx.Team.Release(name ?? "", Me); }
 
+    /// <summary>Say where we work now (a grind or hunt zone; refreshed while at it).</summary>
+    [LuaFn]
+    public void WorkAt(string map, double x, double y, double r, int mob)
+    {
+        if (Me.Length > 0) Ctx.Team.WorkAt(Me, map ?? "", x, y, r, mob, Ctx.Now);
+    }
+
+    /// <summary>Our work is over.</summary>
+    [LuaFn] public void WorkDone() { if (Me.Length > 0) Ctx.Team.WorkDone(Me); }
+
+    /// <summary>Teammates at work on the map whose zone reaches the circle (x, y, r): they split its spawns with us.</summary>
+    [LuaFn] public int WorkersNear(string map, double x, double y, double r) => Ctx.Team.WorkersNear(Me, map ?? "", x, y, r, Ctx.Now);
+
     /// <summary>The handle of a player in view by character name, -1 none.</summary>
     [LuaFn]
     public int Player(string name)
