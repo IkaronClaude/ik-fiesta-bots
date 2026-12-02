@@ -606,7 +606,7 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
     public bool SpotHeld(double x, double y, int except, bool swings)
     {
-        if (Ctx.Now - _heldAt >= HeldRefreshMs || _heldSwings != swings || W.Map.MapId != _heldMap) RefreshHeld(swings);
+        if (Ctx.Now - _heldAt >= HeldRefreshMs || _heldSwings != swings || W.Map.MapId != _heldMap || _heldWant != except) RefreshHeld(swings, except);
         for (var i = 0; i < _heldN; i++)
             if (_heldMob[i] != except && MoveController.Dist(_heldX[i], _heldY[i], x, y) < _heldR[i]) return true;
         return false;
@@ -615,14 +615,17 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
     public int SpotHeldBy(double x, double y, int except, bool swings)
     {
-        if (Ctx.Now - _heldAt >= HeldRefreshMs || _heldSwings != swings || W.Map.MapId != _heldMap) RefreshHeld(swings);
+        if (Ctx.Now - _heldAt >= HeldRefreshMs || _heldSwings != swings || W.Map.MapId != _heldMap || _heldWant != except) RefreshHeld(swings, except);
         for (var i = 0; i < _heldN; i++)
             if (_heldMob[i] != except && MoveController.Dist(_heldX[i], _heldY[i], x, y) < _heldR[i]) return _heldH[i];
         return -1;
     }
-    private void RefreshHeld(bool swings)
+    private void RefreshHeld(bool swings, int want)
     {
-        _heldAt = Ctx.Now; _heldSwings = swings; _heldMap = W.Map.MapId; _heldN = 0;
+        _heldAt = Ctx.Now; _heldSwings = swings; _heldMap = W.Map.MapId; _heldWant = want; _heldN = 0;
+        // how long one kill of the type we came for keeps us on a spot (our seconds per HP point times its HP): the walk a
+        // roamer that beats us can make into sight meanwhile (below)
+        var stay = want >= 0 && Ctx.Data.Mob(want) is { MaxHp: > 0 } wm ? Fiesta.Bot.Api.Burst.Sph(Ctx) * wm.MaxHp : 0;
         var s = Ctx.Scratch(1024); var (px, py) = W.Self.Pos;
         var n = W.Grid.Query(px, py, HeldView, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
         for (var i = 0; i < n && _heldN < MaxHeld; i++)
@@ -634,11 +637,20 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
             var p = Fiesta.Bot.Api.Burst.Decide(Ctx, W.Entities.HandleOf(sl), swings);
             if (p.Commit) continue;
             var (cx, cy, r) = MobSight.Circle(Ctx, sl);
+            // ... a mob that beats us one on one holds what its roaming reaches while we fight there: its sight for any
+            // facing plus its walk (client data) over one kill. Held by its facing sight alone, quest 95's spot 900 u from a
+            // roaming WereBearFighter (lv 46, kills L1Archer in 6 s) was free; L1Archer walked there, the bear walked in and
+            // it died in a second - its third death to that type in Goblin Camp (EldGbl01 07:35:00-22)
+            if (stay > 0 && mi.WalkSpeed > 0 && Fiesta.Bot.Api.Burst.OneOnOne(Ctx, mob).Stronger)
+            {
+                (cx, cy, r) = MobSight.Circle(Ctx, sl, anyFacing: true);
+                r += mi.WalkSpeed * stay;
+            }
             _heldX[_heldN] = cx; _heldY[_heldN] = cy; _heldR[_heldN] = r; _heldMob[_heldN] = mob; _heldH[_heldN] = W.Entities.HandleOf(sl);
             _heldN++;
         }
     }
-    private long _heldAt = long.MinValue / 2; private bool _heldSwings; private int _heldN, _heldMap = -1;
+    private long _heldAt = long.MinValue / 2; private bool _heldSwings; private int _heldN, _heldMap = -1, _heldWant = int.MinValue;
     /// <summary>How long the held-spot verdicts stand (bot behaviour): each refresh runs the burst for every noticing mob in
     /// view; refreshed every tick it took L1Archer's and L1Cleric's hunt ticks over budget in RouCos03's camp (23:00).</summary>
     public const long HeldRefreshMs = 1000;
