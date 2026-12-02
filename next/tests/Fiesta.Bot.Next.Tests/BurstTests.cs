@@ -245,7 +245,31 @@ public class BurstTests
         var p = Burst.Decide(t.Ctx, 2000, swings: true);
         Assert.True(f.SwingInterval.Sd > f.SwingInterval.Mean * 0.9, $"the interval sample is heavy-tailed: {f.SwingInterval.Mean} +- {f.SwingInterval.Sd}");
         Assert.True(p.TtkS < mean * 1.6, $"ttk {p.TtkS} s against {mean:0.0} s at the mean rate");
-        Assert.True(p.TtkS > mean, $"still a margin: ttk {p.TtkS} s against {mean:0.0} s at the mean rate");
+        // near the mean rate: the damage keeps its margin (sd / root n), the interval none (its mean holds the pauses), and the
+        // first swing lands at once - N hits take N - 1 intervals
+        Assert.True(p.TtkS > mean * 0.85, $"near the mean rate: ttk {p.TtkS} s against {mean:0.0} s");
+    }
+
+    /// <summary>The swing interval is taken at its mean: its spread is the pauses (casts, walks), which the mean already holds.
+    /// L1Joker's 852 +- 1874 ms read as 1.16 s a swing against ~0.8 s on the wire; its plan said 'ttk 19.7 s' for a Hob it
+    /// killed in 13 s (17:46:11). A 1851-HP mob at its 48.9 +- 23.8 a hit comes near the mean rate's time.</summary>
+    [Fact]
+    public void The_swing_interval_is_taken_at_its_mean()
+    {
+        using var t = Fight(mobHp: 1851, attackers: [2000]);
+        t.Ev(InboundKind.SelfHp, a: 100000);
+        t.Tick();
+        var f = t.Ctx.World.Fight;
+        var rnd = new Random(11);
+        for (var i = 0; i < 400; i++)
+        {
+            f.Swing.Add(Math.Max(1, 48.9 + 23.8 * (rnd.NextDouble() * 2 - 1) * 1.73));
+            f.SwingInterval.Add(rnd.NextDouble() < 0.9 ? 450 : 2500 + 6000 * rnd.NextDouble());
+        }
+        var mean = 1851 / (f.Swing.Mean / (f.SwingInterval.Mean / 1000.0));
+        var p = Burst.Decide(t.Ctx, 2000, swings: true);
+        Assert.True(f.SwingInterval.Sd > f.SwingInterval.Mean * 1.5, $"the interval sample is heavy-tailed: {f.SwingInterval.Mean} +- {f.SwingInterval.Sd}");
+        Assert.True(p.TtkS < mean * 1.15, $"ttk {p.TtkS} s against {mean:0.0} s at the mean rate");
     }
 
     /// <summary>The pack's time to die is the FIRST time the damage reaches our HP: stones landing later take steps off the
