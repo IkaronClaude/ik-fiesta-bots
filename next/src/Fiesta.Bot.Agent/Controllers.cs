@@ -409,6 +409,22 @@ public sealed class MoveController
     {
         switch (evt.Kind)
         {
+            // off the mount in the middle of a leg: the game held L1Cleric where the ride-off found it - 160 ms into a 289 u
+            // leg, 54 u along (its MOVEFAIL 4.6 s later: (6841,8874)) - while we believed the leg ran on, stood 4.5 s 236 u
+            // short of the GoblinCaptains we had committed to and died once they reached us (EldGbl01 22:41:24-38). A STOP
+            // where we now stand states it to the game (its answer corrects us if it holds us elsewhere, as after the STOP
+            // before a mount summon) and the rest of the order is planned again on foot from there
+            case InboundKind.Mount when evt.A != 1 && (Moving || _order is not null):
+            {
+                var (x, y) = ctx.World.Self.Pos;
+                ctx.Actions.Send(IntentEncoder.Stop((uint)x, (uint)y, -1));
+                ctx.World.Self.ServerPos = ((uint)x, (uint)y);
+                if (ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Info))
+                    ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: off the mount mid-leg at ({x:0},{y:0}) - STOP there, the rest of the way on foot");
+                _leg = -1; _path.Clear();
+                if (_order is not null) Plan(ctx);
+                break;
+            }
             case InboundKind.MoveFail:
             {
                 MoveFails++; LastMoveFailAt = ctx.Now;
