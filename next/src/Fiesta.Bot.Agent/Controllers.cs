@@ -1208,7 +1208,11 @@ public static class MobSight
         // a gather object (herb, ore, wood) never attacks: a MINE6 re-planned a walk every 1.5 s for nothing (19:34)
         if (ctx.Data.Mob(w.Entities.MobId(sl)) is { } gm && GameRules.GatherTypes.Contains(gm.Type)) return null;
         var (cx, cy, r) = Circle(ctx, sl, anyFacing: true);
-        var catchR = CatchRadius(ctx, sl, r);
+        // outrunning it counts only while we keep moving: a type measured to disable us (StunLearner -> DisabledShare) stops
+        // the ride with one hit from its reach, and the rest of the room arrives. L1Mage rode a re-planned path past an
+        // ArchMageBook (its stun 37 % of a fight) inside its sight, was stunned 5 s on the mount and died under 9 skeletons
+        // 2-9 levels below it (RouTemDn02 06:43:16-24). Its full sight circle stands, as for a walker.
+        var catchR = w.Economy.Mob(w.Entities.MobId(sl)).DisabledShare > 0 ? double.MaxValue : CatchRadius(ctx, sl, r);
         if (catchR < r) r = catchR;
         return new PathAvoid(cx, cy, r, 1 + Math.Max(0, w.Entities.Level(sl) - w.Self.Level));
     }
