@@ -681,6 +681,34 @@ public class BurstTests
         Assert.True(p.Steps > 2);
     }
 
+    /// <summary>A pack fight longer than the simulation's step cap is finished at the rate we dealt damage so far: cut off at
+    /// the cap with the pack alive it read 'BACK OFF (the rest of the pack kills us): ttk 2.7 s vs ttd 103.6 s' and NextA
+    /// fled a SeniorTorturer and three at 100 % HP (EldPri01 14:56:26). A pack that outlasts us still backs off.</summary>
+    [Theory]
+    [InlineData(1500, true)]
+    [InlineData(6000, false)]
+    public void A_pack_fight_past_the_step_cap_is_finished_at_our_rate(int packHp, bool commit)
+    {
+        using var t = new TestBot(new BurstData());
+        t.Ev(InboundKind.SkillLearned, a: 1);
+        t.Tick(2);
+        foreach (var a in new[] { 2000, 2001 })
+        {
+            t.Ev(InboundKind.EntityAppeared, h: a, a: (long)EntityKind.Mob, b: 1, x: 5050, y: 5000);
+            t.Ev(InboundKind.EntityHp, h: a, a: a == 2000 ? 200 : packHp, b: 500);
+        }
+        t.Tick();
+        for (var i = 0; i < 4; i++) { t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, 1); t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000); }
+        // our swings measured on a mob far off (out of the fight): 5 a hit every 0.1 s - many actions a second
+        var me = t.Ctx.World.Self.Handle;
+        t.Ev(InboundKind.EntityAppeared, h: 2009, a: (long)EntityKind.Mob, b: 1, x: 9000, y: 9000); t.Tick();
+        for (var i = 0; i < 8; i++) { t.Ev(InboundKind.Damage, h: me, h2: 2009, a: 5, b: 100000 - 5 * i); t.Clock.NowMs += 100; t.Tick(); }
+        t.Ev(InboundKind.Damage, h: 2001, h2: me, a: 1, b: (long)t.Ctx.World.Self.Hp - 1); t.Tick();
+        var p = Burst.Decide(t.Ctx, 2000, swings: true);
+        Assert.Equal(Burst.MaxSteps, p.Steps);
+        Assert.True(p.Commit == commit, $"pack {packHp}: commit {p.Commit}, ttk {p.TtkS:0.0} ttd {p.TtdS:0.0}, {p.Why}");
+    }
+
     /// <summary>A mob's attack interval is the time between its hits on us of any kind: a caster whose hits are spells, one
     /// every 4 s, learns 4 s - sampled from swing to swing alone, MasicStaff's spells (1,403 of its readings) were paired with
     /// 89 swing pairs at 2.49 s and read 84 dps on L1Joker, which fled it at 100 % HP (EldCem01 13:00:48).</summary>

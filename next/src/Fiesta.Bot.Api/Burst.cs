@@ -417,6 +417,25 @@ public static class Burst
             if (Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpEff) break;   // dead by now: the answer is already no
         }
         if (on == 0 && left <= 0) allDeadAt = killedAt;
+        // the step cap ran out with the pack still up and the damage not yet over our HP: the rest of it at the rate we dealt
+        // damage so far, in the order the fight takes them. Left unanswered it read 'BACK OFF (the rest of the pack kills
+        // us): ttk 2.7 s vs ttd 103.6 s' - NextA fled a SeniorTorturer and three at 100 % HP and came back to kill two of
+        // them one at a time (EldPri01 14:56:26-55); 256 actions are ~100 s of a fast attacker's swings and skills
+        if (steps >= MaxSteps && double.IsPositiveInfinity(allDeadAt) && t > 0 && on > 0 && cur < on
+            && Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpEff)
+        {
+            double dealt = pHp[order[cur]] - left;
+            for (var c = 0; c < cur; c++) dealt += pHp[order[c]];
+            var rate = dealt / t;
+            if (rate > 0)
+            {
+                var tt = t + Math.Max(0, left) / rate;
+                pDead[order[cur]] = tt;
+                if (cur == 0) killedAt = tt;
+                for (var c = cur + 1; c < on; c++) { tt += pHp[order[c]] / rate; pDead[order[c]] = tt; }
+                allDeadAt = tt;
+            }
+        }
         var commit = !double.IsPositiveInfinity(allDeadAt) && Damage(allDeadAt, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpEff;
         var why = commit ? "we kill first"
             : k == 0 && swingDmg <= 0 ? "no damage source"
