@@ -399,4 +399,17 @@ layers:
         t.Tick(15);   // 750 ms
         Assert.False(t.Ctx.Combat.Casting(t.Clock.NowMs));
     }
+
+    /// <summary>A move does not lift the hold after a refused cast (it cancels a cast in progress, not the hold): wiped by
+    /// each approach step, L1Sentinel re-sent its cast every ~100 ms - 115 refusals 0x0FC4 in 10 s (EldGbl01 15:12:14).</summary>
+    [Fact]
+    public void A_move_does_not_lift_the_hold_after_a_refused_cast()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        t.Ev(InboundKind.CastFail, a: 0x0FC4);
+        t.Tick();
+        t.Ctx.Combat.OnMoved(t.Ctx);
+        Assert.True(t.Ctx.Combat.Casting(t.Clock.NowMs), "the move lifted the refusal hold");
+    }
 }
