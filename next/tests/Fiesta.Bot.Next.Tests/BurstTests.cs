@@ -342,6 +342,39 @@ public class BurstTests
         Assert.DoesNotContain("walks in", Attackers(900, -1200));      // 30 s of walk: the fight is over by then
     }
 
+    /// <summary>A mob that beats us one on one joins when its walk speed could bring its sight over the spot within the
+    /// fight, whichever way its leg points now: a roamer comes back (L1Archer's WereBearFighter, EldGbl01 06:50:21-42). A
+    /// mob that does not beat us keeps the walk-we-see rule.</summary>
+    [Fact]
+    public void A_roamer_that_beats_us_joins_from_walking_range_whichever_way_it_walks()
+    {
+        string Attackers(bool strong, double beyond)
+        {
+            using var t = new TestBot();
+            t.Tick(2);
+            t.Ctx.World.Self.Seed("Knight", 1, 1, 10);   // its level: it notices us
+            t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+            // our kills of type 1: 0.02 s per HP -> a 500-HP target takes ~10 s; the type walks 30 u/s (300 u in it)
+            t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 100000, 0, 500, 0] }), 0, 0);
+            for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000);
+            for (var i = 0; i < 40; i++) t.Ctx.Knowledge.SampleHitOn(1, "Knight", strong ? 600 : 5);
+            var r = (1 + MobSight.SightAhead) * MobSight.Detect(t.Ctx, 1);
+            t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5050, y: 5000);
+            t.Ev(InboundKind.EntityHp, h: 2000, a: 500, b: 500);
+            var mx = 5050 + r + beyond;
+            t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, x: (uint)mx, y: 5000);
+            t.Ev(InboundKind.EntityMoved, h: 2001, h2: 0, a: (long)mx, b: 5000, x: (uint)(mx + 400), y: 5000, c: 30);   // walking off
+            t.Tick();
+            Assert.Equal(strong, Burst.OneOnOne(t.Ctx, 1).Stronger);
+            var sb = new System.Text.StringBuilder();
+            Burst.Decide(t.Ctx, 2000, swings: false, attackers: sb);
+            return sb.ToString();
+        }
+        Assert.Contains("walks in", Attackers(strong: true, beyond: 150));         // 5 s of walk back in a ~10 s fight
+        Assert.DoesNotContain("walks in", Attackers(strong: false, beyond: 150));  // a weaker one walking off stays off
+        Assert.DoesNotContain("walks in", Attackers(strong: true, beyond: 900));   // 30 s of walk: the fight is over by then
+    }
+
     /// <summary>Joiners are judged at the spot we fight from: a caster at its skill range is not seen by a mob standing
     /// beyond its target (L1Archer pulled nothing for 8 min with every target 'joined' by its neighbours, RouCos03 22:17-25).</summary>
     [Fact]
