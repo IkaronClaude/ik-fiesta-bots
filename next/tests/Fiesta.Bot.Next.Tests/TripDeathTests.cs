@@ -27,6 +27,30 @@ public class TripDeathTests
         Assert.Equal(1, t.Ctx.World.Economy.Mob(1).TripDeaths);
     }
 
+    /// <summary>A flight that sheds a trip's train cancels its TRAVEL; a death at the end of that flight is still a trip death.
+    /// Counted as off the trip, L1Archer's 84 deaths left every type at 0 trip deaths and its routes through lv-58 areas priced
+    /// no death (Urg 16:55:25, EldPri01 17:25:31).</summary>
+    [Fact]
+    public void A_death_in_a_flight_that_cancelled_the_trip_is_a_trip_death()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 50), y: (uint)py);
+        t.Tick();
+        var trip = t.Ctx.Actions.Begin(ActionKind.Travel, 50, 0, 0, 600000);
+        t.Clock.NowMs += 300; t.Tick();
+        t.Ev(InboundKind.Damage, h: 2000, h2: t.Ctx.World.Self.Handle, a: 50, b: 10);
+        t.Clock.NowMs += 300; t.Tick();
+        t.Ctx.Actions.Cancel(trip);   // the flight sheds the train
+        t.Clock.NowMs += 300; t.Tick();
+        t.Ev(InboundKind.Damage, h: 2000, h2: t.Ctx.World.Self.Handle, a: 50, b: 10);
+        t.Clock.NowMs += 300; t.Tick();
+        t.Ev(InboundKind.DeadMenu, a: 180);
+        t.Clock.NowMs += 300; t.Tick();
+        Assert.Equal(1, t.Ctx.World.Economy.Mob(1).TripDeaths);
+    }
+
     [Fact]
     public void A_death_off_a_trip_is_not_a_trip_death()
     {
@@ -40,6 +64,37 @@ public class TripDeathTests
         t.Ev(InboundKind.DeadMenu, a: 180);
         t.Clock.NowMs += 300; t.Tick();
         Assert.Equal(0, t.Ctx.World.Economy.Mob(1).TripDeaths);
+    }
+
+    /// <summary>A type above us never died to is priced by what our trips through types at least as far above did: L1Archer
+    /// (lv 51) rode through Urg's lv-63 OrcHunters at '0.00 deaths per pass' and died (16:55:25).</summary>
+    [Fact]
+    public void A_type_never_died_to_far_above_us_is_priced_by_the_trips_through_types_as_far_above()
+    {
+        const string res = "Z:/Client2026_Rebalanced/ressystem";   // client data is BYO: skipped without it
+        if (!Directory.Exists(res)) return;
+        var data = new ClientData(res);
+        using var t = new TestBot(data);
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Archer", 1, 1, 51);
+        var lv = t.Ctx.World.Self.Level;
+        // two client mob types well above us: the one never died to, and one at least as far above that killed us on trips
+        int unmet = -1, killer = -1;
+        for (var id = 1; id < 20000 && killer < 0; id++)
+        {
+            if (data.Mob(id) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } m || m.Level < lv + 5 || m.Level > lv + 15) continue;
+            if (unmet < 0) unmet = id;
+            else if (m.Level >= data.Mob(unmet)!.Level) killer = id;
+        }
+        Assert.True(unmet >= 0 && killer >= 0, "test data: two mob types 5-15 levels above the test bot");
+        var area = new SpawnArea(unmet, t.Ctx.World.Map.MapId, 5000, 5000, 200, 200);
+        Assert.Equal(0, TravelProcedure.TripDeathRate(t.Ctx, area));
+        var rec = new long[15]; rec[6] = 3000; rec[14] = 2;   // 2 trip deaths over 3,000 u walked in its areas
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [killer] = rec }), 0, 0);
+        t.Clock.NowMs += 50; t.Tick();
+        // the pool's rate carried over one prior stretch: (0 + pool * prior) / (0 + prior) = the pool's rate
+        var pool = 2.0 / (3000 + TravelProcedure.TripStretchPrior);
+        Assert.Equal(pool, TravelProcedure.TripDeathRate(t.Ctx, area), 9);
     }
 
     [Fact]

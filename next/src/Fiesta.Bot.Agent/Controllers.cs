@@ -1765,6 +1765,10 @@ public sealed class TripFightLearner
             _onTripAlive = false; _lastHit.Clear();
             EndFight(ctx); return;
         }
+        // ... and a fight or flight that began on a trip stays the trip's until it is over: the flight cancels the TRAVEL to
+        // shed the train, and a death at its end was no trip death - L1Archer's 84 deaths left every type at 0 trip deaths,
+        // routes through lv-58 areas priced '0.00 deaths per pass' and it died on them twice (Urg 16:55:25, EldPri01 17:25:31)
+        trip = trip || (_onTripAlive && w.Self.InCombat(now));
         _onTripAlive = trip;
         if (!trip) { _lastHit.Clear(); EndFight(ctx); return; }
         if (moved > 0)

@@ -186,6 +186,24 @@ public sealed class Economy
 
     /// <summary>A mob type's measured numbers (all 0 when never fought).</summary>
     public MobCost Mob(int mobId) => _mobs.GetValueOrDefault(mobId);
+    /// <summary>Trip deaths and the stretch walked, summed by how far above <paramref name="level"/> each type stands (its
+    /// level from <paramref name="levelOf"/>, -1 unknown and skipped): index g of the spans gets the types g or more levels
+    /// above (gaps past the spans' end count in the last).</summary>
+    public void TripsAbove(Func<int, int> levelOf, int level, Span<double> deaths, Span<double> stretch)
+    {
+        deaths.Clear(); stretch.Clear();
+        var n = Math.Min(deaths.Length, stretch.Length);
+        if (n <= 0) return;
+        foreach (var (id, c) in _mobs)
+        {
+            if (c.TripStretch <= 0 && c.TripDeaths <= 0) continue;
+            var ml = levelOf(id); if (ml < 0) continue;
+            var g = Math.Min(n - 1, ml - level);
+            if (g < 1) continue;
+            deaths[g] += c.TripDeaths; stretch[g] += c.TripStretch;
+        }
+        for (var g = n - 2; g >= 1; g--) { deaths[g] += deaths[g + 1]; stretch[g] += stretch[g + 1]; }
+    }
     /// <summary>Our measured fight seconds per mob HP point over every type we killed (-1 none measured).</summary>
     public double SecondsPerHp(Func<int, double> maxHp)
     {
