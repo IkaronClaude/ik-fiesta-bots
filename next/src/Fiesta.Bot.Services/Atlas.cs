@@ -435,9 +435,20 @@ public sealed class WorldAtlas
 
     private double Near(Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)> cells, int mapId, double x, double y, double r, long nowUnixMs)
     {
-        var n = (int)Math.Ceiling(r / PassCell);
-        int cx = (int)Math.Floor(x / PassCell), cy = (int)Math.Floor(y / PassCell);
+        if (double.IsNaN(r) || r <= 0 || double.IsNaN(x) || double.IsNaN(y)) return 0;
         double sum = 0;
+        // a wide circle - a map-wide zone's radius - reads the stored cells, not the square of cells round it: the square of a
+        // huge radius never ended and froze a tick worker with every bot on it (host b113, 04:14 and again at 04:20)
+        var nd = Math.Ceiling(r / PassCell);
+        if (nd > 64 || (2 * nd + 1) * (2 * nd + 1) > cells.Count)
+        {
+            lock (_gate)
+                foreach (var (k, p) in cells)
+                    if (k.Map == mapId && Dist((k.Cx + 0.5) * PassCell, (k.Cy + 0.5) * PassCell, x, y) <= r) sum += Faded(p.V, p.AtMs, nowUnixMs);
+            return sum;
+        }
+        var n = (int)nd;
+        int cx = (int)Math.Floor(x / PassCell), cy = (int)Math.Floor(y / PassCell);
         lock (_gate)
             for (var i = cx - n; i <= cx + n; i++)
                 for (var j = cy - n; j <= cy + n; j++)
