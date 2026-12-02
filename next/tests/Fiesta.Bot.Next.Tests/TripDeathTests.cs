@@ -51,6 +51,31 @@ public class TripDeathTests
         Assert.Equal(1, t.Ctx.World.Economy.Mob(1).TripDeaths);
     }
 
+    /// <summary>A flight that left the trip to shed a train costs the trip that time, charged to the types chasing us, though
+    /// none hit us: riding on past them was free and L1Cleric's CemDn01 corridor, trains of up to 14 and 4.5 min to get out,
+    /// read as a free road (18:35:35-18:40:13).</summary>
+    [Fact]
+    public void A_flight_shedding_a_train_off_a_trip_costs_the_trip_that_time()
+    {
+        using var t = new TestBot();
+        t.Ctx.World.Knowledge = t.Ctx.Knowledge;
+        t.Tick(2);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 400), y: (uint)py);
+        t.Tick();
+        var trip = t.Ctx.Actions.Begin(ActionKind.Travel, 50, 0, 0, 600000);
+        t.Clock.NowMs += 300; t.Tick();
+        t.Ev(InboundKind.EntityMoved, h: 2000, h2: 1, a: (long)(px + 400), b: (long)py, x: (uint)(px + 6), y: (uint)(py - 4), c: 138);   // it runs at us
+        t.Clock.NowMs += 300; t.Tick();
+        t.Ctx.Actions.Cancel(trip);   // the flight sheds the train
+        for (var i = 0; i < 6; i++)
+        {
+            t.Ev(InboundKind.EntityMoved, h: 2000, h2: 1, a: (long)(px + 200), b: (long)py, x: (uint)(px + 6), y: (uint)(py - 4), c: 138);
+            t.Clock.NowMs += 300; t.Tick();
+        }
+        Assert.True(t.Ctx.World.Economy.Mob(1).TripFightMs >= 1000, $"trip time lost to the train: {t.Ctx.World.Economy.Mob(1).TripFightMs} ms");
+    }
+
     [Fact]
     public void A_death_off_a_trip_is_not_a_trip_death()
     {
