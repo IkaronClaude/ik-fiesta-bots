@@ -96,6 +96,9 @@ public sealed class HostServices : IAsyncDisposable
         // the bot passes the marks are read against (map, cell x, cell y, count, unix ms; WorldAtlas.ExportPasses)
         var passes = Path.Combine(DataDir, "knowledge-passes.tsv");
         if (File.Exists(passes)) Console.WriteLine($"[atlas] {Atlas.ImportPasses(File.ReadAllText(passes))} pass cells loaded");
+        // ... and the work visits a spot's marks are read against (same format; WorldAtlas.ExportVisits)
+        var visits = Path.Combine(DataDir, "knowledge-visits.tsv");
+        if (File.Exists(visits)) Console.WriteLine($"[atlas] {Atlas.ImportVisits(File.ReadAllText(visits))} visit cells loaded");
         var pvp = Path.Combine(DataDir, "atlas-pvp-maps.txt");
         if (File.Exists(pvp)) foreach (var line in File.ReadAllLines(pvp)) if (int.TryParse(line, out var pm)) Atlas.LearnPvp(pm);
         Atlas.PvpLearned += m => { lock (Atlas) File.AppendAllText(pvp, m + Environment.NewLine); };
@@ -137,6 +140,7 @@ public sealed class HostServices : IAsyncDisposable
             File.WriteAllText(Path.Combine(DataDir, "knowledge-shops.json"), Knowledge.ExportShops());
             File.WriteAllText(Path.Combine(DataDir, "knowledge-mobs.tsv"), Knowledge.ExportMobs());
             File.WriteAllText(Path.Combine(DataDir, "knowledge-passes.tsv"), Atlas.ExportPasses(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+            File.WriteAllText(Path.Combine(DataDir, "knowledge-visits.tsv"), Atlas.ExportVisits(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
         }
         Knowledge.Survey.SaveAll();
     }

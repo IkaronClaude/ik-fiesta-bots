@@ -409,7 +409,31 @@ public sealed class WorldAtlas
         lock (_gate) _passes[k] = _passes.TryGetValue(k, out var p) ? (Faded(p.V, p.AtMs, nowUnixMs) + 1, nowUnixMs) : (1, nowUnixMs);
     }
     /// <summary>The passes (faded to now) of the cells whose centres lie within r of (x, y).</summary>
-    public double PassesNear(int mapId, double x, double y, double r, long nowUnixMs)
+    public double PassesNear(int mapId, double x, double y, double r, long nowUnixMs) => Near(_passes, mapId, x, y, r, nowUnixMs);
+    /// <summary>The pass cells as text (map, cell x, cell y, count, unix ms; one a line), those faded below a hundredth left out.</summary>
+    public string ExportPasses(long nowUnixMs) => ExportCells(_passes, nowUnixMs);
+    /// <summary>Load pass cells written by <see cref="ExportPasses"/>; returns how many.</summary>
+    public int ImportPasses(string text) => ImportCells(_passes, text);
+
+    // ---- visits: how often a bot's work (a hunt or grind pick) reached a spot - the denominator a SPOT's marks are read
+    // against. Read against nothing, every spot bots had ever died or nearly died at read 'a death per visit' (the planner's
+    // cap): NextA's, L1Mage's and L1Joker's picks all said 'spot 1.00' and the charge ranked nothing (2026-12-02 02:28).
+    private readonly Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)> _visits = new();
+    /// <summary>A bot's work reached the spot (x, y) on a map (counted once per pick by the caller).</summary>
+    public void AddVisit(int mapId, double x, double y, long nowUnixMs)
+    {
+        if (ReferenceEquals(this, Empty)) return;
+        var k = (mapId, (int)Math.Floor(x / PassCell), (int)Math.Floor(y / PassCell));
+        lock (_gate) _visits[k] = _visits.TryGetValue(k, out var p) ? (Faded(p.V, p.AtMs, nowUnixMs) + 1, nowUnixMs) : (1, nowUnixMs);
+    }
+    /// <summary>The visits (faded to now) of the cells whose centres lie within r of (x, y).</summary>
+    public double VisitsNear(int mapId, double x, double y, double r, long nowUnixMs) => Near(_visits, mapId, x, y, r, nowUnixMs);
+    /// <summary>The visit cells as text (as <see cref="ExportPasses"/>).</summary>
+    public string ExportVisits(long nowUnixMs) => ExportCells(_visits, nowUnixMs);
+    /// <summary>Load visit cells written by <see cref="ExportVisits"/>; returns how many.</summary>
+    public int ImportVisits(string text) => ImportCells(_visits, text);
+
+    private double Near(Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)> cells, int mapId, double x, double y, double r, long nowUnixMs)
     {
         var n = (int)Math.Ceiling(r / PassCell);
         int cx = (int)Math.Floor(x / PassCell), cy = (int)Math.Floor(y / PassCell);
@@ -418,33 +442,31 @@ public sealed class WorldAtlas
             for (var i = cx - n; i <= cx + n; i++)
                 for (var j = cy - n; j <= cy + n; j++)
                 {
-                    if (!_passes.TryGetValue((mapId, i, j), out var p)) continue;
+                    if (!cells.TryGetValue((mapId, i, j), out var p)) continue;
                     if (Dist((i + 0.5) * PassCell, (j + 0.5) * PassCell, x, y) > r) continue;
                     sum += Faded(p.V, p.AtMs, nowUnixMs);
                 }
         return sum;
     }
-    /// <summary>The pass cells as text (map, cell x, cell y, count, unix ms; one a line), those faded below a hundredth left out.</summary>
-    public string ExportPasses(long nowUnixMs)
+    private string ExportCells(Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)> cells, long nowUnixMs)
     {
         var sb = new System.Text.StringBuilder();
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         lock (_gate)
-            foreach (var (k, p) in _passes)
+            foreach (var (k, p) in cells)
                 if (Faded(p.V, p.AtMs, nowUnixMs) >= 0.01)
                     sb.Append(k.Map).Append('\t').Append(k.Cx).Append('\t').Append(k.Cy).Append('\t')
                       .Append(p.V.ToString("0.###", inv)).Append('\t').Append(p.AtMs).Append('\n');
         return sb.ToString();
     }
-    /// <summary>Load pass cells written by <see cref="ExportPasses"/>; returns how many.</summary>
-    public int ImportPasses(string text)
+    private int ImportCells(Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)> cells, string text)
     {
         var inv = System.Globalization.CultureInfo.InvariantCulture; var n = 0;
         lock (_gate)
             foreach (var line in text.Split('\n'))
                 if (line.Split('\t') is [var a, var b, var c, var d, var e] && int.TryParse(a, out var m) && int.TryParse(b, out var cx)
                     && int.TryParse(c, out var cy) && double.TryParse(d, System.Globalization.NumberStyles.Float, inv, out var v) && long.TryParse(e, out var at))
-                { _passes[(m, cx, cy)] = (v, at); n++; }
+                { cells[(m, cx, cy)] = (v, at); n++; }
         return n;
     }
 

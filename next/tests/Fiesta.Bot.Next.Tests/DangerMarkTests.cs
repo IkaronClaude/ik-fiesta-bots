@@ -96,6 +96,23 @@ public class SpotDangerTests
         Assert.Equal(Fiesta.Bot.Api.AtlasModule.MaxDangerPerPick, atlas.Danger(map.MapName, 5000, 5000, 300), 6);
         Assert.Equal(0, atlas.Danger(map.MapName, 20000, 20000, 300));   // far from them: none
     }
+
+    /// <summary>A spot's danger is read per work visit: one death mark over ten visits weighs a tenth (every dense pick read
+    /// 'spot 1.00' against no visits, 2026-12-02 02:28).</summary>
+    [Fact]
+    public void A_spots_marks_are_read_per_visit()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var map = t.Ctx.Data.Map(TestData.MapRow.MapName)!;
+        var lv = t.Ctx.World.Self.Level;
+        var atlas = new Fiesta.Bot.Api.AtlasModule(t.Ctx);
+        t.Ctx.Atlas.AddMark(new DangerMark(map.Id, 5000, 5000, lv + 3, 1, 0.3, false, lv, t.Ctx.World.Self.MaxHp, SystemClock.UnixMs(t.Ctx.Now)), quiet: true);
+        var once = atlas.Danger(map.MapName, 5000, 5000, 300);
+        Assert.InRange(once, 0.01, Fiesta.Bot.Api.AtlasModule.MaxDangerPerPick - 0.01);
+        for (var i = 0; i < 10; i++) atlas.Visit(map.MapName, 5000, 5000);
+        Assert.Equal(once / 10, atlas.Danger(map.MapName, 5000, 5000, 300), 6);
+    }
 }
 
 /// <summary>A route's deaths are read per pass: a mark on a road bots went by ten times weighs a tenth of one on a road
