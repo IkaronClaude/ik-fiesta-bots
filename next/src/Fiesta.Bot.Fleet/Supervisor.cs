@@ -682,7 +682,7 @@ public sealed class BotSupervisor
         Host = host;
         host.Ticks.TickFailed += (a, e) =>
         {
-            a.Context.Log.Text(LogCategory.Core, LogLevel.Crit, $"tick failed: {e.GetType().Name}: {e.Message}");
+            a.Context.Log.Text(LogCategory.Core, LogLevel.Crit, $"tick failed: {Errors.Brief(e)}");
             Alert?.Invoke(a.Context.BotId, "crit", e.Message);
         };
         foreach (var r in host.Fleet.All()) Add(r, r.Autostart);

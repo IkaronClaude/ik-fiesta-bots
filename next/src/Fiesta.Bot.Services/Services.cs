@@ -795,7 +795,7 @@ public sealed class ClientData : IClientData
     /// <inheritdoc/>
     public MapInfoRow? Map(int id) => _maps.Value.ById.GetValueOrDefault(id);
     /// <inheritdoc/>
-    public MapInfoRow? Map(string mapName) => _maps.Value.ByName.GetValueOrDefault(mapName);
+    public MapInfoRow? Map(string mapName) => mapName is null ? null : _maps.Value.ByName.GetValueOrDefault(mapName);
     /// <inheritdoc/>
     public QuestDef? Quest(int id) => _quests.Value.GetValueOrDefault(id);
     /// <inheritdoc/>
