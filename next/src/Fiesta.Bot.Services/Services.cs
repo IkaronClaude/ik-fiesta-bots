@@ -154,23 +154,28 @@ public sealed record QuestDef(int Id, string Name, int MinLevel, int MaxLevel, b
     /// <summary>The level the hand-in needs (QuestData EndLevel; 0 none): below it the hand-in NPC only says "come back
     /// when you're level N" (dialog 8941 for quest 121 at level 29).</summary>
     public int EndLevel { get; init; }
-    /// <summary>The scenario (instance) the quest's start script runs (`SCENARIO n` in [SCRIPT_START]), -1 none. Such
-    /// a quest is played inside that instance and entered again from its giver while it is active.</summary>
+    /// <summary>The scenario (instance) the quest is played in (`SCENARIO n` in its [SCRIPT_START], else in its
+    /// [SCRIPT_DOING] - the talk to its giver while it is active), -1 none. Such a quest is entered from its giver while
+    /// it is active. 'Over Time and Space 3' runs its instance from [SCRIPT_DOING] only: read from the start alone it had
+    /// none, its item from the instance read as one with no source and NextA went grinding (2026-12-02 22:43).</summary>
     public int Scenario => _scenario ??= ParseScenario();
     private int? _scenario;
     private int ParseScenario()
     {
+        var start = ScenarioIn("[SCRIPT_START]");
+        return start >= 0 ? start : ScenarioIn("[SCRIPT_DOING]");
+    }
+    private int ScenarioIn(string section)
+    {
+        var s = Script; var a = s.IndexOf(section, StringComparison.Ordinal);
+        if (a < 0) return -1;
+        var b = s.IndexOf("[SCRIPT_", a + section.Length, StringComparison.Ordinal); if (b < 0) b = s.Length;
+        foreach (var line in s[a..b].Split('\n'))
         {
-            var s = Script; var a = s.IndexOf("[SCRIPT_START]", StringComparison.Ordinal);
-            if (a < 0) return -1;
-            var b = s.IndexOf("[SCRIPT_", a + 14, StringComparison.Ordinal); if (b < 0) b = s.Length;
-            foreach (var line in s[a..b].Split('\n'))
-            {
-                var t = line.Trim();
-                if (t.StartsWith("SCENARIO ", StringComparison.Ordinal) && int.TryParse(t.AsSpan(9).Trim(), out var n)) return n;
-            }
-            return -1;
+            var t = line.Trim();
+            if (t.StartsWith("SCENARIO ", StringComparison.Ordinal) && int.TryParse(t.AsSpan(9).Trim(), out var n)) return n;
         }
+        return -1;
     }
 
     /// <summary>The server's counter (1-based) for objective i (0-based): its NPCMobList slot + 1. The server keeps one

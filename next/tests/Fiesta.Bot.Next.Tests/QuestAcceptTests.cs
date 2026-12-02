@@ -43,4 +43,15 @@ public class QuestAcceptTests
         Assert.True(q.ScenarioChain(60102));
         Assert.False(q.ScenarioChain(60105));
     }
+
+    [Fact]
+    public void A_quest_whose_talk_while_active_runs_an_instance_has_that_scenario()
+    {
+        // 'Over Time and Space 3' enters its instance from [SCRIPT_DOING] only (the start script has none)
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        Assert.Equal(12, d.Quest(60101)!.Scenario);
+        Assert.True(d.Quest(60102)!.Scenario >= 0);
+        Assert.Equal(-1, d.Quest(60100)!.Scenario);
+    }
 }
