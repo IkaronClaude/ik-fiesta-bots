@@ -109,6 +109,9 @@ public sealed class Economy
         public int Abandons;
         /// <summary>On trips: ms we spent fighting this type, and the distance walked inside its spawn areas.</summary>
         public long TripFightMs; public long TripStretch;
+        /// <summary>Deaths on trips with this type among what hit us: over <see cref="TripStretch"/> the deaths a walk through
+        /// its areas costs (the route search prices a leg by it - TravelProcedure).</summary>
+        public int TripDeaths;
         /// <summary>Kills and their exp at our level <see cref="ExpLevel"/> (the latest level we killed the type at): what a
         /// kill pays falls as we outlevel the type, and the all-time average kept paying for kills long worthless - NextA's
         /// 187 SilverySlime kills read 34 exp each while at level 41 its kills paid nothing for 20 min (RouTemDn01 08:17-08:37).</summary>
@@ -135,6 +138,8 @@ public sealed class Economy
     internal void TripWalked(int mobId, double units) { if (mobId < 0 || units <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripStretch += (long)units; _mobs[mobId] = c; }
     /// <summary>A trip lost <paramref name="ms"/> to a fight with this type.</summary>
     internal void TripFought(int mobId, long ms) { if (mobId < 0 || ms <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripFightMs += ms; _mobs[mobId] = c; }
+    /// <summary>We died on a trip with this type among what hit us.</summary>
+    internal void TripDied(int mobId) { if (mobId < 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripDeaths++; _mobs[mobId] = c; }
     private readonly Dictionary<int, MobCost> _mobs = new();
     private int _fightMob = -1; private long _fightStart = -1;
     private long _questExp;
@@ -315,7 +320,7 @@ public sealed class Economy
         for (var i = 0; i < Minutes; i++)
             if (_exp[i] != 0 || _earn[i] != 0 || _spend[i] != 0 || _stones[i] != 0 || _deaths[i] != 0)
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i], _oneOff[i]]);
-        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs });
+        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs, kv.Value.TripDeaths });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen,
             DisabledModelV);
@@ -341,7 +346,8 @@ public sealed class Economy
             if (v.Length >= 5) _mobs[id] = new MobCost { Kills = (int)v[0], FightMs = v[1], Stones = (int)v[2], Exp = v[3], Deaths = (int)v[4],
                 TripFightMs = v.Length >= 7 ? v[5] : 0, TripStretch = v.Length >= 7 ? v[6] : 0, Abandons = v.Length >= 8 ? (int)v[7] : 0,
                 ExpLevel = v.Length >= 11 ? (int)v[8] : 0, LvKills = v.Length >= 11 ? (int)v[9] : 0, LvExp = v.Length >= 11 ? v[10] : 0,
-                DisabledMs = v.Length >= 12 ? v[11] : 0, LvDeaths = v.Length >= 13 ? (int)v[12] : 0, FearMs = v.Length >= 14 ? v[13] : 0 };
+                DisabledMs = v.Length >= 12 ? v[11] : 0, LvDeaths = v.Length >= 13 ? (int)v[12] : 0, FearMs = v.Length >= 14 ? v[13] : 0,
+                TripDeaths = v.Length >= 15 ? (int)v[14] : 0 };
         if (s.DisabledV < DisabledModelV)
             foreach (var id in _mobs.Keys.ToList())
             {
