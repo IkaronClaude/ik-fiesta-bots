@@ -756,7 +756,7 @@ public class MovesUsTests
         t.Tick();
         Assert.False(Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1).Stronger);
         // and it held us disabled for 25 of those 50 fight seconds
-        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 50000, 0, 500, 0, 0, 0, 0, 0, 0, 0, 25000] }), 0, 0);
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 50000, 0, 500, 0, 0, 0, 0, 0, 0, 0, 25000] }, DisabledV: Economy.DisabledModelV), 0, 0);
         t.Tick();
         var j = Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1);
         Assert.True(j.Stronger, $"ttk {j.TtkS:0.0} s vs ttd {j.TtdS:0.0} s");

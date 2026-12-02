@@ -509,8 +509,10 @@ public sealed class BotRuntime
             var s = System.Text.Json.JsonSerializer.Deserialize<Economy.Saved>(File.ReadAllText(EconFile));
             if (s is null) return;
             var now = _h.Clock.NowMs;
-            ctx.World.Economy.Import(s, now, SystemClock.UnixMs(now));
+            var dropped = ctx.World.Economy.Import(s, now, SystemClock.UnixMs(now));
             Log.Text(LogCategory.Core, LogLevel.Info, $"economy ledger restored: {s.Buckets.Count} minutes, {s.Mobs.Count} mob types, quest exp {s.QuestExp}");
+            if (dropped > 0)
+                Log.Text(LogCategory.Core, LogLevel.Note, $"economy: the disabled time of {dropped} mob types was charged by the old model (spread over every type on us) - dropped; the stuns are charged to the type that brought them from now on");
         }
         catch (Exception e) { Log.Text(LogCategory.Core, LogLevel.Note, $"economy load failed: {e.Message}"); }
     }

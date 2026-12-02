@@ -396,6 +396,20 @@ public class StunLearnerTests
         Assert.Equal(0, t.Ctx.World.Economy.Mob(Bat).DisabledMs);
     }
 
+    /// <summary>Disabled time saved by the old spreading model is dropped on load; time saved by the new one is kept.</summary>
+    [Fact]
+    public void Disabled_time_from_the_old_model_is_dropped_on_load()
+    {
+        var saved = new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [ViVi] = [0, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6000] },
+            DisabledV: Economy.DisabledModelV);
+        var b = new Economy();
+        Assert.Equal(0, b.Import(saved, 1000, 1_000_000_000_000));
+        Assert.Equal(6000, b.Mob(ViVi).DisabledMs);
+        var c = new Economy();
+        Assert.Equal(1, c.Import(saved with { DisabledV = 0 }, 1000, 1_000_000_000_000));
+        Assert.Equal(0, c.Mob(ViVi).DisabledMs);
+    }
+
     [Fact]
     public void A_stun_with_no_hit_is_spread_over_every_type_on_us()
     {
