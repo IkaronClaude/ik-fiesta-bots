@@ -304,6 +304,39 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>How many of a band's types the plan may price (bot behaviour: each costs a walk and a kill estimate).</summary>
     public const int GrindTypesMax = 4;
 
+    /// <summary>Every type of the band by its best spot's score, best first, with the score's parts (density n, danger,
+    /// joiners j, walk): which types the plan never prices and why. NextA (lv 61) was sent to grind a dense lv-58 Pri spot
+    /// while Urg's band types (Orc, Pinky, OrcHunter) never reached the four priced (2026-12-02 23:05).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.LuaString)]
+    public string GrindReport(int minLv, int maxLv, int max = 12)
+    {
+        Grind(minLv, maxLv);
+        var sb = new System.Text.StringBuilder();
+        var k = 0;
+        foreach (var r in _grindAll.OrderByDescending(r => r.Score))
+        {
+            if (k++ >= max) break;
+            if (sb.Length > 0) sb.Append("; ");
+            sb.Append($"mob {r.Mob} on {r.Map} score {r.Score:0.00} (n {r.N}, danger {r.Danger:0.00}, joiners {r.Joiners}, walk {r.Walk:0})");
+        }
+        // ... and the types none of whose areas were scanned, with why (areas: map avoided / watched empty / no route)
+        foreach (var (mob, c) in _grindSkipped)
+        {
+            if (_grindAll.Exists(r => r.Mob == mob)) continue;
+            if (sb.Length > 0) sb.Append("; ");
+            sb.Append($"mob {mob} left out (areas: {c[0]} on an avoided map, {c[1]} watched empty, {c[2]} with no route)");
+        }
+        return sb.ToString();
+    }
+    private readonly List<(int Mob, string Map, double Score, int N, double Danger, int Joiners, double Walk)> _grindAll = new();
+    // spawn areas of the band left out of the scan, per type: [map avoided, watched empty, no route]
+    private readonly Dictionary<int, int[]> _grindSkipped = new();
+    private void Skip(int mob, int why)
+    {
+        if (!_grindSkipped.TryGetValue(mob, out var c)) _grindSkipped[mob] = c = new int[3];
+        c[why]++;
+    }
+
     // the band's scan, kept per (here, band, maps avoided) for 30 s
     private void Grind(int minLv, int maxLv)
     {
@@ -320,13 +353,15 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     {
         SpawnArea? best = null; var bestScore = double.NegativeInfinity;
         var byType = new Dictionary<int, (SpawnArea A, double Score)>();
+        var parts = new Dictionary<int, (int N, double Danger, int Joiners, double Walk)>();
         var hood = HoodOf(Ctx.Atlas, Ctx.Data);
+        _grindSkipped.Clear();
         foreach (var (a, n, i) in Candidates(minLv, maxLv))
         {
-            if (Ctx.Refused(a.MapId)) continue;
-            if (EmptyArea(a, a.MobId, typeWide: true)) continue;
+            if (Ctx.Refused(a.MapId)) { Skip(a.MobId, 0); continue; }
+            if (EmptyArea(a, a.MobId, typeWide: true)) { Skip(a.MobId, 1); continue; }
             var route = a.MapId == W.Map.MapId ? 0 : Ctx.Atlas.MapDistance(W.Map.MapId, a.MapId);
-            if (route < 0) continue;
+            if (route < 0) { Skip(a.MobId, 2); continue; }
             var walk = a.MapId == W.Map.MapId ? MoveController.Dist(W.Self.Pos.X, W.Self.Pos.Y, a.X, a.Y) : route;
             // the danger learned there (deaths / big HP losses to mobs above our level, weighed for us now - as a quest's spot
             // is priced): each expected death halves the spot's worth. Density alone sent L1Cleric to grind in ValDn01's
@@ -335,9 +370,20 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             // ... and what a lone pull there wakes: density counts the band's areas within 1500, and in a dungeon that
             // density is the packs - L1Cleric's band picked ValDn01 and it died ~30 times an hour there (1 % of lv 25 for
             // an hour) while L1Archer of the same band ground RouVal02's open field at 20-30k exp/h (06:30-07:35)
-            var score = n / (1 + danger) / (1 + Joiners(hood, i)) - walk / 4000.0;
+            var joiners = Joiners(hood, i);
+            var score = n / (1 + danger) / (1 + joiners) - walk / 4000.0;
             if (score > bestScore) { bestScore = score; best = a; }
-            if (!byType.TryGetValue(a.MobId, out var t) || score > t.Score) byType[a.MobId] = (a, score);
+            if (!byType.TryGetValue(a.MobId, out var t) || score > t.Score)
+            {
+                byType[a.MobId] = (a, score);
+                parts[a.MobId] = (n, danger, joiners, walk);
+            }
+        }
+        _grindAll.Clear();
+        foreach (var (mob, t) in byType)
+        {
+            var pp = parts[mob];
+            _grindAll.Add((mob, MapName(t.A.MapId), t.Score, pp.N, pp.Danger, pp.Joiners, pp.Walk));
         }
         _grindTypes.Clear();
         foreach (var (mob, t) in byType.OrderByDescending(kv => kv.Value.Score).Take(GrindTypesMax))
