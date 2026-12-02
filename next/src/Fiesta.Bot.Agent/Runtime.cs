@@ -543,6 +543,16 @@ public sealed class BotAgent
         {
             events++;
             Recorder?.Invoke(c.Tick, now, e);
+            // a death menu while we are in no world - between a zone handoff and the new zone's login ack - is not our death:
+            // the character left the zone it came from, and the new zone logs it in alive with its exp untouched. Taken as
+            // one, it logged 'DIED', left a danger mark at the gate and counted a death: NextA through the Collapsed Prison
+            // gate (EldPri01 10:34:06, handoff 0x180A, then 0x2411 / 0x104D / 0x2448 beside our MAP_LOGIN_REQ; logged in at
+            // 1851/1851 HP, exp unchanged), L1Cleric at the RouVal02 -> EldGbl02 gate (2026-12-01 16:41:45)
+            if (e.Kind == InboundKind.DeadMenu && !c.World.Self.InWorld)
+            {
+                c.Log.Log(LogCategory.Combat, LogLevel.Note, $"a death menu while in no world (a zone handoff under way) - not our death: dropped");
+                continue;
+            }
             if (e.Kind == InboundKind.LinkChanged) { _out.LinkUp = e.A == (long)Fiesta.Bot.Net.LinkState.Ready; if (!_out.LinkUp) _out.Clear(); }
             if (e.Kind == InboundKind.JobCompleted) c.Events.Raise(EventKind.JobDone, e.A, e.B);
             c.World.Apply(e, c.Events, now);
