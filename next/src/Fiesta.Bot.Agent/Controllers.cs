@@ -1868,12 +1868,15 @@ public sealed class LeashLearner : ILearner
         // ... and toward where it was first seen
         var (hx, hy) = en.SpawnPos(s);
         if (MoveController.Dist(e.X, e.Y, hx, hy) >= MoveController.Dist(e.A, e.B, hx, hy)) return;
-        // ... out of sight of us: a mob still on us steps about (a leg round us, toward home by chance) - those read as
-        // 15-71 u 'chases' of Bats and Spiders that were still fighting NextM (EldCem01 09:35-09:51)
+        // ... out of sight of us where the leg ENDS: a mob still on us steps about (a leg round us, toward home by chance) -
+        // those read as 15-71 u 'chases' of Bats and Spiders that were still fighting NextM (EldCem01 09:35-09:51). Judged by
+        // where it began, a Fox 260 u off running 1,800 u home was 'still on us' (L1Mage, EldCem01 13:14:21)
         var mob = en.MobId(s);
-        if (MoveController.Dist(e.A, e.B, px, py) < MobSight.Detect(ctx, mob)) return;
+        if (MoveController.Dist(e.X, e.Y, px, py) < MobSight.Detect(ctx, mob)) return;
         var chased = MoveController.Dist(en.ChaseFromX[s], en.ChaseFromY[s], e.A, e.B);
         en.ChaseFromX[s] = -1; en.ChaseFromY[s] = -1;
+        // it gave up on us: no longer on us (WorldState.KindOf), whatever its last hit says
+        en.GaveUpAt[s] = ctx.Now;
         // it chased at least this far: a lower bound (the largest one that is not an outlier is the chase distance), for
         // the type and pooled over all mobs (a type never shaken off yet chases like the others)
         ctx.Knowledge.ObserveAtLeast(mob, MobFact.ChaseDistance, chased);

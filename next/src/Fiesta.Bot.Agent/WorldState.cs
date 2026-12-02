@@ -237,6 +237,9 @@ public sealed class EntityTable
     /// <summary>How long a hit on us or a swing started at us keeps an entity "on us": a mob that gave up (leashed home,
     /// switched target) sends nothing, so its last target would otherwise count forever while it stays in view.</summary>
     public const long AggroWindowMs = 10000;
+    /// <summary>When the entity was seen giving up on us (a run leg home, away from us - LeashLearner), -1 never: a hit or a
+    /// target from before it no longer counts it on us.</summary>
+    internal readonly long[] GaveUpAt = new long[Cap];
     internal readonly double[] HitPosX = new double[Cap], HitPosY = new double[Cap], SpawnX = new double[Cap], SpawnY = new double[Cap];
     /// <summary>Where the entity was when its chase of us began (its first run leg at us, or its first hit), -1 none.</summary>
     internal readonly double[] ChaseFromX = new double[Cap], ChaseFromY = new double[Cap];
@@ -367,7 +370,7 @@ public sealed class EntityTable
             s = _free[--_freeN];
             _slotOf[handle] = (short)s;
             _livePos[s] = LiveN; Live[LiveN++] = s;
-            Handle[s] = handle; HpV[s] = -1; MaxHpV[s] = -1; Lvl[s] = -1; TargetH[s] = -1; TargetAt[s] = -1; HitUsAt[s] = -1; DamagedAt[s] = -1;
+            Handle[s] = handle; HpV[s] = -1; MaxHpV[s] = -1; Lvl[s] = -1; TargetH[s] = -1; TargetAt[s] = -1; HitUsAt[s] = -1; DamagedAt[s] = -1; GaveUpAt[s] = -1;
             HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; LastHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
             LastSwingAt[s] = -1; SwingStartAt[s] = -1; SkillStartAt[s] = -1; HitDist[s] = -1; AbN[s] = 0; EngagedH[s] = -1; EngagedAt[s] = -1;
         }
@@ -993,9 +996,13 @@ public sealed class WorldState
         // only the living are on us: a mob killed seconds after its last hit still read Aggro, the flee check picked it as
         // the nearest attacker, its burst said 'no target' (= not commit) and NextA ran at 43 % HP from a MasicStaff that
         // had died 8 s before - and died running (EldCem01 15:09:55-15:10:16)
+        // ... and only since it last gave up on us (a run home, away from us): its last hit kept it 'on us' for 10 s while it
+        // ran 1,800 u home, and L1Mage rode after a Fox and a SubFox into their pack on 'the fight with them is ours'
+        // (EldCem01 13:14:21-43)
+        var gave = Entities.GaveUpAt[slot];
         if (!Entities.Dead[slot]
-            && ((hit >= 0 && now - hit < EntityTable.AggroWindowMs)
-                || (Entities.TargetH[slot] == Self.Handle && Self.Handle >= 0 && tat >= 0 && now - tat < EntityTable.AggroWindowMs))) k |= EntityKind.Aggro;
+            && ((hit >= 0 && hit > gave && now - hit < EntityTable.AggroWindowMs)
+                || (Entities.TargetH[slot] == Self.Handle && Self.Handle >= 0 && tat >= 0 && tat > gave && now - tat < EntityTable.AggroWindowMs))) k |= EntityKind.Aggro;
         // busy with another player and not with us: it runs at them, away from us. L1Cleric chased SkelArchers and a
         // SkelWarrior that were fighting L1Joker - 'not closing' (529 -> 625 u while we ran 618 u), out of its zone, back,
         // 41 go <-> work rounds in 10 min (RouTemDn01 16:04-16:08)
