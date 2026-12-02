@@ -75,9 +75,20 @@ public static class Burst
         // measured interval stands in - unknown, the type read as 'not stronger', and NextA took the Giant Goblin King's own
         // quest at level 45 (8 hits of ~606 measured, 0 kills / 4 deaths at 44; EldGbl01 17:52)
         var ivMs = gap.Value > 0 ? gap.Value : IntervalPrior(ctx, mi.Level, mi.GradeType);
-        if (sph <= 0 || hit.Samples <= 0 || hit.Value <= 0 || ivMs <= 0) return (false, -1, -1);
-        var ivS = ivMs / 1000.0;
-        var dpsIn = hit.Value / ivS;
+        if (sph <= 0) return (false, -1, -1);
+        // ... and a type whose hits on us were never measured takes its level band's measured dps, of its grade where that
+        // was measured (LevelPrior, as the fight's own plan does for an unmeasured attacker): read 'not stronger' until met,
+        // PriDn01's D_KingCalls (lv 51, 8,285 HP, ~119 dps) priced NextA's quest-294 spot at 0.00 deaths, and it spent 30 min
+        // fleeing them (20:35-21:07)
+        var measured = hit.Samples > 0 && hit.Value > 0 && ivMs > 0;
+        double ivS, dpsIn, priorVar = 0;
+        if (measured) { ivS = ivMs / 1000.0; dpsIn = hit.Value / ivS; }
+        else
+        {
+            var (pd, pv) = LevelPrior(ctx, mi.Level, mi.GradeType);
+            if (pd <= 0) return (false, -1, -1);
+            ivS = ivMs > 0 ? ivMs / 1000.0 : 1; dpsIn = pd; priorVar = pv;
+        }
         // the abstates it puts on us (fear, stun): that share of the fight we deal nothing and use no stone, while it keeps
         // hitting (operator 2026-12-01). No kite or flight is credited either way: a boss often runs faster than we do
         var off = rec.DisabledShare;
@@ -93,7 +104,7 @@ public static class Burst
         // back three times and it died to it (EldCem01 19:30-19:38); NextA's Robo and WereBearFighter the same. One model
         // for both: the plan no longer picks what the fight then refuses.
         var sd = hit.Sd >= 0 ? hit.Sd : hit.Samples > 1 ? Math.Max(0, hit.High - hit.Value) : 0;
-        var dpsVar = sd * sd / ivS;
+        var dpsVar = measured ? sd * sd / ivS : priorVar;
         var fs = w.Fight;
         var stones = w.Self.HpStones;
         var stoneHeal = stones > 0 && fs.StoneHeal.N > 0 ? Math.Max(0, fs.StoneHeal.Mean - ConfidenceSd * fs.StoneHeal.Sd) : 0;
