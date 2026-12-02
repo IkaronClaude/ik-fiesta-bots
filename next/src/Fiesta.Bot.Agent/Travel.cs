@@ -111,15 +111,38 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     /// walked inside its areas, with the same fight-free prior stretch as <see cref="TripFightCost"/>), fading to 0 as we
     /// outlevel it by <see cref="GameRules.MobIgnoresLevelGap"/>. Priced by fights alone in seconds, a corridor of lv-61
     /// MiniJewelKeepers read as a slow road, not a deadly one: L1Sentinel (lv 62) died in it on the way to quest 439 (EldPriDn01
-    /// 11:01:38), five of its eight deaths since 08:31 in EldPriDn01.</summary>
+    /// 11:01:38), five of its eight deaths since 08:31 in EldPriDn01.
+    /// ... and the prior stretch of a type above us carries what our trips through types at least as far above us did (pooled
+    /// by level gap, <see cref="TripPool"/>), not 0 deaths: a type never died to priced none, however far above, and L1Archer
+    /// (lv 51) rode to npc 148 through Urg's lv-63 OrcHunters at '0.00 deaths per pass' and died (16:55:25).</summary>
     public static double TripDeathRate(AgentContext ctx, SpawnArea a)
     {
         if (ctx.Data.Mob(a.MobId) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi) return 0;
         var c = ctx.World.Economy.Mob(a.MobId);
-        if (c.TripDeaths <= 0) return 0;
         var lv = ctx.World.Self.Level;
+        var prior = mi.Level > lv ? TripPool(ctx, mi.Level - lv) : 0;
+        if (c.TripDeaths <= 0 && prior <= 0) return 0;
         var f = lv <= mi.Level ? 1.0 : Math.Max(0, 1 - (double)(lv - mi.Level) / GameRules.MobIgnoresLevelGap);
-        return f * c.TripDeaths / (c.TripStretch + TripStretchPrior);
+        return f * (c.TripDeaths + prior * TripStretchPrior) / (c.TripStretch + TripStretchPrior);
+    }
+
+    /// <summary>Level gaps the trip-death pool is kept for (a type further above us counts in the last; bot behaviour).</summary>
+    public const int TripPoolGaps = 30;
+    /// <summary>Deaths per unit our trips had through the types at least <paramref name="gap"/> levels above us (their trip
+    /// deaths over the stretch walked in their areas plus one fight-free prior stretch; 0 with none), worked out once a tick.</summary>
+    public static double TripPool(AgentContext ctx, int gap)
+    {
+        if (gap < 1) return 0;
+        var lv = ctx.World.Self.Level;
+        if (ctx.TripPoolTick != ctx.Now || ctx.TripPoolLevel != lv)
+        {
+            ctx.TripPoolTick = ctx.Now; ctx.TripPoolLevel = lv;
+            ctx.World.Economy.TripsAbove(id => ctx.Data.Mob(id) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } m ? m.Level : -1, lv,
+                ctx.TripPoolDeaths, ctx.TripPoolStretch);
+        }
+        var g = Math.Min(TripPoolGaps, gap);
+        var d = ctx.TripPoolDeaths[g];
+        return d > 0 ? d / (ctx.TripPoolStretch[g] + TripStretchPrior) : 0;
     }
     /// <summary>A danger mark's half-life (bot behaviour: the spot's mobs stay, but the fight that left the mark was an earlier
     /// build of the bot or another bot - what still kills us leaves fresh marks).</summary>

@@ -395,6 +395,13 @@ public sealed class AgentContext
     /// <summary>Our seconds per HP point at <see cref="OneOnOneTick"/>.</summary>
     public double OneOnOneSph = -1;
     public long SphTick = -1;
+    /// <summary>Per-tick memo of the pooled trip deaths and stretch by level gap (TravelProcedure.TripDeathRate's prior for a
+    /// type never died to): index g holds the sums over the types walked through that stand at least g levels above us.</summary>
+    public readonly double[] TripPoolDeaths = new double[TravelProcedure.TripPoolGaps + 1];
+    /// <summary>See <see cref="TripPoolDeaths"/>.</summary>
+    public readonly double[] TripPoolStretch = new double[TravelProcedure.TripPoolGaps + 1];
+    /// <summary>The tick and our level <see cref="TripPoolDeaths"/> holds.</summary>
+    public long TripPoolTick = long.MinValue; public int TripPoolLevel = -1;
 
     // the learned mob facts, read from the store once per tick: the fight math asks the same types' sight, reach, attack
     // interval and hits for every candidate it sizes up - each a dictionary lookup, a lock and an allocation in the store.
