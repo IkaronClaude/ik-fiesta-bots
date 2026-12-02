@@ -997,6 +997,14 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
         var slot = Mounts.FindMount(Ctx);
         return slot < 0 || (Ctx.Data as ClientData)?.Mount(Ctx.World.Bag.At(slot).ItemId) is not { } m ? -1 : m.CastMs;
     }
+    /// <summary>Our mount's cooldown after we get off it (ms, from its riding data: the game refuses a summon until it
+    /// passes), -1 no mount.</summary>
+    [LuaFn]
+    public double MountCoolMs()
+    {
+        var slot = Mounts.FindMount(Ctx);
+        return slot < 0 || (Ctx.Data as ClientData)?.Mount(Ctx.World.Bag.At(slot).ItemId) is not { } m ? -1 : m.CoolMs;
+    }
     /// <summary>Dismount (procedure).</summary>
     [LuaFn] public int Dismount() => Id(Ctx.Procedures.Start(new DismountProcedure(), ActionKind.Dismount, CallingLayer, Ctx));
     /// <summary>Use the item in a bag slot.</summary>
@@ -1791,6 +1799,20 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
     /// map change that leaves every chaser behind is moments away. The trip stands still there, and the fight read that
     /// as 'not riding': NextA stopped at Linkfield01's gate with four CemWolves behind it, committed to one, cancelled the
     /// trip and fought them to 38 % HP for 22 s (07:57:17-39).</summary>
+    /// <summary>What is left of this map's leg of the running trip: the straight distance to where it ends (a lower bound
+    /// of the walk) and whether it ends in a map change (a gate or portal: that takes us off the mount); -1 while no trip
+    /// leg is under way.</summary>
+    [LuaFn]
+    public (double Dist, bool Hop) LegLeft()
+    {
+        foreach (var p in Ctx.Procedures.Active)
+            if (p is TravelProcedure { LegEnd: { } e })
+            {
+                var (px, py) = W.Self.Pos;
+                return (MoveController.Dist(px, py, e.X, e.Y), e.Hop);
+            }
+        return (-1, false);
+    }
     [LuaFn]
     public bool AtGate()
     {

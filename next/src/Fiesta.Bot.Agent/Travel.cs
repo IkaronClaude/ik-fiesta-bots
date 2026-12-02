@@ -103,6 +103,14 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
 
     /// <summary>Target map name.</summary>
     public string TargetMap { get; } = targetMap;
+    /// <summary>Where this map's leg of the trip ends: the next gate or portal (Hop true: the map change takes us off the
+    /// mount) or the trip's spot on its own map; null while no leg is under way (planning, exploring, done).</summary>
+    public (double X, double Y, bool Hop)? LegEnd => Status != ProcedureStatus.Running ? null : Step switch
+    {
+        "walkGate" or "hop" => (_next.X, _next.Y, true),
+        "walkFinal" when !double.IsNaN(x) => (x, y, false),
+        _ => null,
+    };
     /// <summary>Its gate hop is at the gate (see <see cref="GateHopProcedure.AtGate"/>).</summary>
     public bool AtGate => Status == ProcedureStatus.Running && _hop is GateHopProcedure { AtGate: true };
     /// <inheritdoc/>
