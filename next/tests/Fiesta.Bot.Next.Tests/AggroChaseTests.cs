@@ -53,4 +53,29 @@ public class AggroChaseTests
         var (x, y) = t.Ctx.World.Self.Pos;
         Assert.True(t.Ctx.World.Grid.Nearest(x, y, 900, EntityKind.Mob | EntityKind.Aggro, t.Ctx.World, t.Ctx.Now) < 0);
     }
+
+    /// <summary>A mob that hit us and then runs home - a leg away from us, toward where it was first seen, ending out of its
+    /// sight of us - gave up: it is no longer on us, though its last hit is seconds old. Kept 'on us' for the hit's 10 s,
+    /// a Fox and a SubFox running 1,800 u home drew L1Mage after them into their pack on 'the fight with them is ours'
+    /// (EldCem01 13:14:21-43).</summary>
+    [Fact]
+    public void A_mob_that_runs_home_after_hitting_us_is_no_longer_on_us()
+    {
+        using var t = Near(3002, 6500, 5000);
+        t.Ctx.Learners.Add(new LeashLearner());   // (the host registers it; the test bot does not)
+        var (px, py) = t.Ctx.World.Self.Pos;
+        var me = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        t.Ev(InboundKind.EntityMoved, h: 3002, h2: 1, a: 6500, b: 5000, x: (uint)(px + 6), y: (uint)(py - 4), c: 138);   // it runs at us
+        t.Ev(InboundKind.Damage, h: 3002, h2: me, a: 5, b: 1);                                                        // and hits
+        t.Tick();
+        Assert.True(OnUs(t, 3002));
+        t.Clock.NowMs += 1000;
+        t.Ev(InboundKind.EntityMoved, h: 3002, h2: 1, a: (long)(px + 200), b: (long)py, x: 6500, y: 5000, c: 138);   // home, 1,500 u
+        t.Tick();
+        Assert.False(OnUs(t, 3002), "a mob running home is still counted on us");
+        t.Clock.NowMs += 1000;
+        t.Ev(InboundKind.EntityMoved, h: 3002, h2: 1, a: 6000, b: 5000, x: (uint)(px + 6), y: (uint)(py - 4), c: 138);   // and back at us
+        t.Tick();
+        Assert.True(OnUs(t, 3002), "a mob that comes back is not on us again");
+    }
 }
