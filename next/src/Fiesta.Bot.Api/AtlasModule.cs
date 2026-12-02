@@ -561,8 +561,12 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Travel to a map and optionally a spot on it (x &lt; 0 = anywhere on the map), across gates; an action.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Job)]
     public int TravelTo(string map, double x = -1, double y = -1, double within = 150, int maxMobLevel = -1)
-        => Ctx.Procedures.Start(new TravelProcedure(map, x < 0 ? double.NaN : x, x < 0 ? double.NaN : y, within, maxMobLevel < 0 ? int.MaxValue : maxMobLevel),
+    {
+        // a nil map is the caller's bug: an error with its traceback, not a trip (L1Archer's froze the bot, Eld 06:01:08)
+        if (string.IsNullOrEmpty(map)) { ApiScope.ArgError("atlas.travelTo", "map missing"); return -1; }
+        return Ctx.Procedures.Start(new TravelProcedure(map, x < 0 ? double.NaN : x, x < 0 ? double.NaN : y, within, maxMobLevel < 0 ? int.MaxValue : maxMobLevel),
             ActionKind.Travel, CallingLayer, Ctx, 900000).Value;
+    }
 
     /// <summary>The deaths the route from here to a spot is worth by the danger marks it passes (TravelProcedure.RouteDeaths);
     /// a large number when no route is known. Kept per destination cell and our map for RouteDangerCacheMs: the planner

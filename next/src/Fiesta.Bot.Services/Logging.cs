@@ -559,3 +559,30 @@ public sealed class PacketCapture : IDisposable
     /// <inheritdoc/>
     public void Dispose() => _ch.Writer.TryComplete();
 }
+
+/// <summary>An exception as one log line: type, message and the frames it was thrown from (a line without them left a bot
+/// frozen 10 min with "Value cannot be null" and nothing to say where).</summary>
+public static class Errors
+{
+    /// <summary>"Type: message at A.B < C.D < E.F" (the first <paramref name="frames"/> frames).</summary>
+    public static string Brief(Exception e, int frames = 4)
+    {
+        var sb = new StringBuilder(e.GetType().Name).Append(": ").Append(e.Message);
+        var st = e.StackTrace;
+        if (string.IsNullOrEmpty(st)) return sb.ToString();
+        var n = 0;
+        foreach (var raw in st.Split('\n'))
+        {
+            var line = raw.Trim();
+            if (!line.StartsWith("at ", StringComparison.Ordinal)) continue;
+            var paren = line.IndexOf('(');
+            var at = (paren > 3 ? line[3..paren] : line[3..]).Trim();
+            var inAt = line.LastIndexOf(" in ", StringComparison.Ordinal);
+            var where = inAt > 0 && line.LastIndexOf(":line ", StringComparison.Ordinal) is var li and > 0 ? line[(li + 1)..] : "";
+            sb.Append(n == 0 ? " at " : " < ").Append(at);
+            if (where.Length > 0) sb.Append(' ').Append(where);
+            if (++n >= frames) break;
+        }
+        return sb.ToString();
+    }
+}

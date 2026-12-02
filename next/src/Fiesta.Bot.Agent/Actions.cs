@@ -546,6 +546,8 @@ public interface IProcedure
     void Apply(in InboundEvent evt, AgentContext ctx);
     /// <summary>Abort.</summary>
     void Cancel();
+    /// <summary>Fail for an exception a step threw (the runner catches it).</summary>
+    void Fault(Exception e);
     /// <summary>The action this procedure resolves.</summary>
     ActionId Action { get; set; }
 }
@@ -588,6 +590,8 @@ public abstract class ProcedureBase : IProcedure
     protected byte OwnerLayer(AgentContext ctx) => Action.Value > 0 ? ctx.Actions.Get(Action).Layer : (byte)0;
     /// <summary>Fail the procedure with a reason.</summary>
     protected void Fail(string reason) { if (Status == ProcedureStatus.Running) { Status = ProcedureStatus.Failed; FailReason = reason; } }
+    /// <summary>Fail the procedure for an exception its step threw (the runner catches it: see ProcedureRunner.Run).</summary>
+    public void Fault(Exception e) => Fail($"{e.GetType().Name} in step {Step}: {e.Message}");
     /// <summary>Fail with the game's code (the action resolves with it).</summary>
     protected void Fail(string reason, int code) { if (Status == ProcedureStatus.Running) { FailCode = (ushort)code; Fail(reason); } }
     /// <summary>At an NPC or gate about to be clicked: get off the mount first (the mount item used again; a mounted
@@ -1407,9 +1411,26 @@ public sealed class ProcedureRunner
         if (id.Value < 0) return id;
         procedure.Action = id;
         _active.Add(procedure);
-        procedure.Advance(ctx);
+        Run(procedure, ctx, null);
         Settle(ctx);
         return id;
+    }
+
+    /// <summary>One step of a procedure (an event fed to it when <paramref name="evt"/> is set); an exception it throws fails
+    /// that procedure, logged with where it was thrown. Uncaught, it was thrown again on every tick before the brain ran -
+    /// nothing could cancel the procedure and the bot stood frozen: a trip started with no map threw in its plan step on
+    /// each of L1Archer's ticks for 10 min (Eld 06:01:08). Started from a brain call, it would end the host.</summary>
+    private static void Run(IProcedure p, AgentContext ctx, InboundEvent? evt)
+    {
+        try
+        {
+            if (evt is { } e) p.Apply(e, ctx); else p.Advance(ctx);
+        }
+        catch (Exception x)
+        {
+            ctx.Log.Text(LogCategory.Core, LogLevel.Crit, $"procedure {p.Kind} failed: {Errors.Brief(x)}");
+            p.Fault(x);
+        }
     }
 
     /// <summary>Advance all active procedures.</summary>
@@ -1418,7 +1439,7 @@ public sealed class ProcedureRunner
         for (var i = 0; i < _active.Count; i++)
         {
             var p = _active[i];
-            if (p.Status == ProcedureStatus.Running) p.Advance(ctx);
+            if (p.Status == ProcedureStatus.Running) Run(p, ctx, null);
         }
         Settle(ctx);
     }
@@ -1430,7 +1451,7 @@ public sealed class ProcedureRunner
         for (var i = 0; i < _active.Count; i++)
             if (_active[i].Status == ProcedureStatus.Running)
             {
-                _active[i].Apply(evt, ctx);
+                Run(_active[i], ctx, evt);
                 changed |= _active[i].Status != ProcedureStatus.Running;
             }
         // settle at once: the event that finishes a procedure (a map link) may be followed in the same tick by the
