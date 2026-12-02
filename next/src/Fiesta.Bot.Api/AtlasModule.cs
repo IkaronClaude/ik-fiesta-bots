@@ -379,7 +379,13 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         // ... and a stale answer stands for one more tick after a recompute (~4 ms cold, the upkeep's conditions allow 2):
         // a newly seen NPC staled every role at once and they recomputed on consecutive ticks - three slow ticks in a row
         // restarted L1Joker's and L1Cleric's upkeep layers (03:50:48, 03:02:05)
-        if (c.Spot.NpcId >= 0 && _svcRecomputedTick >= 0 && Ctx.Tick - _svcRecomputedTick < 2) return c.Spot;   // (a "none known" answer is cheap: never served stale)
+        if (_svcRecomputedTick >= 0 && Ctx.Tick - _svcRecomputedTick < 2)
+        {
+            if (c.Spot.NpcId >= 0) return c.Spot;   // (a "none known" answer is cheap: never served stale)
+            // ... and a role with no answer for this map yet (a map change: every role cold at once - L1Cleric's upkeep
+            // restarted after a revive on a new map, 05:02:10) waits a tick, not cached: the slow ticks never come three in a row
+            if (!_svc.ContainsKey(key)) return ("", -1, -1, -1);
+        }
         var spot = ServiceSpotScan(roleMask);
         _svc[key] = (spot, Ctx.Now, stamp);
         _svcRecomputedTick = Ctx.Tick;
