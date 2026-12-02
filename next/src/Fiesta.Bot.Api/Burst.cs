@@ -422,11 +422,11 @@ public static class Burst
         {
             if (ctx.Data.Skill(id) is not { } sk) continue;
             var (mean, sd, n) = f.Heal(id);
-            if (n <= 0)
-            {
-                if (sk.EffectType != HealEffectType || sk.SpecialIndexA != SpecialHealAmount || sk.SpecialValueA <= 0) continue;
-                mean = sk.SpecialValueA; sd = 0;
-            }
+            // (no prior from the data's heal amount: counted at every cooldown from now it out-healed a pack on paper - 610 HP
+            // every 3 s against ~220 dps read 'COMMIT ... ttd inf' and L1Cleric died 1.5 s later, its HP 75 % -> 9 % in 0.8 s
+            // between two heal chances (EldCem01 05:19:09-10); 5 deaths in the 35 min with it against 2 in the 50 before. The bot
+            // heals below its heal line, not on cooldown, and spikes skip the chance - the model must follow that first)
+            if (n <= 0) continue;
             if (mean <= 0) continue;
             var cd = sk.CooldownMs(w.Skills.Empower(id).Cd) / 1000.0;
             if (cd <= 0) continue;

@@ -271,10 +271,10 @@ public class BurstTests
         Assert.True(with > none, $"the heal skill holds us longer: ttd {none} -> {with}");
     }
 
-    /// <summary>A heal skill never measured counts at its client-data heal amount (SS_HEALAMOUNT), as far as our SP pays: a
-    /// heal is learned only when cast, and L1Cleric backed off at full HP so none was ever measured (EldCem01 04:29).</summary>
+    /// <summary>A heal skill is counted only once measured: its client-data amount at every cooldown out-healed packs on paper
+    /// and L1Cleric died under four it read 'ttd inf' against (EldCem01 05:19).</summary>
     [Fact]
-    public void A_heal_skill_not_yet_measured_counts_at_its_data_amount_and_our_sp()
+    public void A_heal_skill_counts_only_once_measured_and_as_far_as_our_sp_pays()
     {
         var row = new ActiveSkillRow(1, "Heal", "Heal", 1, 600, 0, 1, 0, 3000, 0, 0, 50, 0, true, 180, 0, 0, Burst.HealEffectType, 0, 0, 0, 0, 0,
             "", "-", "-", "-", "-") { SpecialIndexA = Burst.SpecialHealAmount, SpecialValueA = 200 };
@@ -282,11 +282,7 @@ public class BurstTests
         t.Ev(InboundKind.SkillLearned, a: 1);
         t.Ev(InboundKind.SelfSp, a: 100);   // two casts' worth
         t.Tick(2);
-        var hs = Burst.HealSkills(t.Ctx);
-        Assert.Single(hs);
-        Assert.Equal(200, hs[0].Mean, 6);
-        Assert.Equal(2, hs[0].MaxCasts);
-        Assert.Equal(400, Burst.Healed(hs, 600), 6);   // capped by SP, not 200 casts
+        Assert.Empty(Burst.HealSkills(t.Ctx));   // never measured: not counted (the data amount at every cooldown out-healed packs)
     }
 
     /// <summary>A bag of soul stones heals through a long pack fight, one a cooldown, as the one-on-one judgement counts
