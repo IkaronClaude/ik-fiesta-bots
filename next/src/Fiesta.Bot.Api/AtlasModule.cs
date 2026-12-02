@@ -599,7 +599,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     }
 
     /// <summary>NPCs whose role nobody has learned (no window opened at them yet) standing in towns (maps without a
-    /// hostile spawn), nearest by route first; each once. A player looking for a service none of the known NPCs offers
+    /// hostile spawn) or on the map we stand on (a town among fields, as Uruga), nearest by route first; each once. A player looking for a service none of the known NPCs offers
     /// (the new class's skill master after a promotion) walks the towns and asks the NPCs it has not asked yet.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.Iterator)]
     public LuaIter UnprobedNpcs()
@@ -619,7 +619,10 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             if (Ctx.Knowledge.NpcProbed(id)) continue;   // a role learned, or probed by any bot with no shop
             if (!town.TryGetValue(spot.MapId, out var hop))
                 town[spot.MapId] = hop = Ctx.Refused(spot.MapId) || Ctx.Atlas.EasiestMobLevel(spot.MapId, Hostile) >= 0 ? double.NaN : HopCost(spot.MapId);
-            if (double.IsNaN(hop)) continue;
+            // ... and the NPCs of the map we stand on, a town among fields or not: Uruga's town shares its map (Urg) with fields
+            // of Orcs and Pinkies, so none of its NPCs counted, and NextA (Warrior since 23:01) stood in Uruga without asking
+            // anyone while the only seller of its class's books stood there (23:49-23:52)
+            if (double.IsNaN(hop) && (spot.MapId != W.Map.MapId || Ctx.Refused(spot.MapId))) continue;
             if (Ctx.Data.Mob(id) is { IsNpc: false }) continue;
             var c = spot.MapId == W.Map.MapId ? CostTo(spot.MapId, spot.X, spot.Y) : hop;
             if (double.IsFinite(c) && (!best.TryGetValue(id, out var o) || c < o)) best[id] = c;
