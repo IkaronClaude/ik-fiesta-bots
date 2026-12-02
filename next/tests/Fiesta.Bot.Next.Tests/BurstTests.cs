@@ -680,6 +680,29 @@ public class BurstTests
         var p = Burst.Decide(t.Ctx, 2000, swings: false);
         Assert.True(p.Steps > 2);
     }
+
+    /// <summary>A mob's attack interval is the time between its hits on us of any kind: a caster whose hits are spells, one
+    /// every 4 s, learns 4 s - sampled from swing to swing alone, MasicStaff's spells (1,403 of its readings) were paired with
+    /// 89 swing pairs at 2.49 s and read 84 dps on L1Joker, which fled it at 100 % HP (EldCem01 13:00:48).</summary>
+    [Fact]
+    public void A_casters_attack_interval_counts_its_spell_hits()
+    {
+        using var t = Fight(mobHp: 5000, attackers: [2000]);
+        t.Ctx.World.Knowledge = (Fiesta.Bot.Services.IKnowledgeStore)t.Ctx.Knowledge;   // (the host wires it; the test bot does not)
+        var me = t.Ctx.World.Self.Handle;
+        var id = t.Ctx.World.Entities.MobId(t.Ctx.World.Entities.SlotOf(2000));
+        var before = t.Ctx.Knowledge.Mob(id, MobFact.AttackInterval).Samples;
+        for (var i = 0; i < 4; i++)
+        {
+            var hp = (long)t.Ctx.World.Self.Hp;
+            t.Ev(InboundKind.SkillDamage, h: 2000, h2: me, a: 20, b: hp - 20, c: 1);
+            t.Tick();
+            t.Clock.NowMs += 4000;
+        }
+        var iv = t.Ctx.Knowledge.Mob(id, MobFact.AttackInterval);
+        Assert.Equal(before + 3, iv.Samples);
+        Assert.True(iv.Value > 2000, $"the learned interval {iv.Value:0} ms after spell hits 4 s apart");
+    }
 }
 
 /// <summary>Test data with two given skills (ids 0 and 1) over the plain test data.</summary>

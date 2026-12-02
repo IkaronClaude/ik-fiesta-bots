@@ -1309,14 +1309,20 @@ public sealed class WorldState
                     }
                     else if (s >= 0)
                     {
-                        var first = Entities.HitUsAt[s] < 0 || now - Entities.HitUsAt[s] > 15000;
+                        var prevHit = Entities.HitUsAt[s];
+                        var first = prevHit < 0 || now - prevHit > 15000;
                         Entities.HitUsAt[s] = now; Entities.TargetH[s] = me; Entities.TargetAt[s] = now;
                         var (mx, my) = Entities.Pos(s, now);
                         var d = Math.Sqrt((mx - Self.Pos.X) * (mx - Self.Pos.X) + (my - Self.Pos.Y) * (my - Self.Pos.Y));
                         Entities.HitDist[s] = d;
-                        if (Entities.LastSwingAt[s] > 0 && e.Kind == InboundKind.Damage && Knowledge is { } k && Entities.Mob[s] >= 0)
+                        // the time between its hits on us of ANY kind, a swing or a spell: the fight math pairs it with the
+                        // mean of all its hits (HitOn samples both). Sampled from swing to swing alone, a caster's spells
+                        // (its hits nearly all) were counted at its swing rate: MasicStaff read 268 a hit every 2.49 s (89
+                        // swing pairs against 1,403 spell readings) - 84 dps on L1Joker, which fled it at 100 % HP while
+                        // its won fights with one lost ~16 dps (EldCem01 13:00:48)
+                        if (prevHit > 0 && Knowledge is { } k && Entities.Mob[s] >= 0)
                         {
-                            var iv = now - Entities.LastSwingAt[s];
+                            var iv = now - prevHit;
                             if (iv is > 300 and < 6000) k.Sample(Entities.Mob[s], MobFact.AttackInterval, iv);
                         }
                         if (e.Kind == InboundKind.Damage) Entities.LastSwingAt[s] = now;
