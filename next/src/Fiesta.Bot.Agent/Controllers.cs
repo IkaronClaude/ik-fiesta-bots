@@ -1733,6 +1733,11 @@ public sealed class TripFightLearner
     private long _at = -1; private int _map = -1; private double _x, _y;
     private bool _fighting; private long _foughtMs;
     private readonly HashSet<int> _types = new();
+    // the types that hit us on a trip in the last sample, and whether we were alive on one: a death that follows is a trip
+    // death of each (Economy.TripDied - routes price a walk through their areas by it). L1Sentinel died 3,745 u short of its
+    // quest spot under six lv-61 MiniJewelKeepers in EldPriDn01's corridor; the route priced its fights in seconds only
+    private readonly HashSet<int> _lastHit = new();
+    private bool _onTripAlive;
 
     /// <summary>Per tick.</summary>
     public void Tick(AgentContext ctx, long now)
@@ -1743,7 +1748,18 @@ public sealed class TripFightLearner
         var moved = _map == w.Map.MapId && _at >= 0 ? Math.Min(1000, Math.Sqrt((x - _x) * (x - _x) + (y - _y) * (y - _y))) : 0;
         _at = now; _map = w.Map.MapId; _x = x; _y = y;
         var trip = ctx.Actions.Pending(ActionKind.Travel).Value > 0 || ctx.Actions.Pending(ActionKind.Gate).Value > 0;
-        if (!trip || w.Self.Dead) { EndFight(ctx); return; }
+        if (w.Self.Dead)
+        {
+            if (_onTripAlive && _lastHit.Count > 0)
+            {
+                foreach (var t in _lastHit) w.Economy.TripDied(t);
+                ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"trip: died on the way on {w.Map.MapName} - a trip death for {_lastHit.Count} type(s) that hit us; routes through their areas cost more");
+            }
+            _onTripAlive = false; _lastHit.Clear();
+            EndFight(ctx); return;
+        }
+        _onTripAlive = trip;
+        if (!trip) { _lastHit.Clear(); EndFight(ctx); return; }
         if (moved > 0)
         {
             _types.Clear();
@@ -1753,6 +1769,14 @@ public sealed class TripFightLearner
                 if ((a.X - x) * (a.X - x) + (a.Y - y) * (a.Y - y) <= r * r && _types.Add(a.MobId)) w.Economy.TripWalked(a.MobId, moved);
             }
         }
+        // who is hitting us, riding or not (a death that follows is theirs)
+        _lastHit.Clear();
+        if (w.Self.InCombat(now))
+            for (var i = 0; i < w.Entities.Count; i++)
+            {
+                var sl = w.Entities.LiveSlot(i); var at = w.Entities.HitUsAt[sl];
+                if (at >= 0 && now - at < WorldState.CombatWindowMs && w.Entities.Mob[sl] >= 0) _lastHit.Add(w.Entities.Mob[sl]);
+            }
         // standing to fight (riding on past a mob costs the trip nothing)
         if (dt > 0 && w.Self.InCombat(now) && !(w.Self.Mounted && ctx.Move.Moving))
         {

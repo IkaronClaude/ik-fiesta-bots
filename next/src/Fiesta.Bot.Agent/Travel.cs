@@ -86,7 +86,8 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         var (avoid, hazard, marks) = Pricing(ctx);
         var now = SystemClock.UnixMs(ctx.Now);
         var route = ctx.Atlas.Route(w.Map.MapId, px, py, toMap, x, y, avoid, null, w.Self.Level, hazard, marks,
-            m => marks(m) / MarkCost / 2 / Math.Max(1, ctx.Atlas.PassesNear(m.MapId, m.X, m.Y, WorldAtlas.MarkRadius, now)));
+            m => marks(m) / MarkCost / 2 / Math.Max(1, ctx.Atlas.PassesNear(m.MapId, m.X, m.Y, WorldAtlas.MarkRadius, now)),
+            a => TripDeathRate(ctx, a));
         return route?.Deaths ?? double.PositiveInfinity;
     }
 
@@ -96,11 +97,29 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         var w = ctx.World;
         var lv = w.Self.Level; var maxHp = w.Self.MaxHp; var speed = w.Self.RunSpeed;
         var econ = w.Economy;
+        // a death on the way as walking distance: what a death costs us in time (measured) at our speed
+        var deathUnits = econ.DeathCostS() is var ds and > 0 ? ds * speed : 0;
         return (m => ctx.Refused(m),
             a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi
                 ? (mi.Level > lv ? RouteAboveCost * (mi.Level - lv) * (mi.Level - lv) : 0) + TripFightCost(econ.Mob(a.MobId), mi.Level, lv, speed)
+                  + TripDeathRate(ctx, a) * deathUnits
                 : 0,
             m => MarkWeight(m, lv, maxHp, speed, SystemClock.UnixMs(ctx.Now)));
+    }
+
+    /// <summary>Deaths per unit walked through a spawn area of this type on our trips (Economy.TripDeaths over the stretch
+    /// walked inside its areas, with the same fight-free prior stretch as <see cref="TripFightCost"/>), fading to 0 as we
+    /// outlevel it by <see cref="GameRules.MobIgnoresLevelGap"/>. Priced by fights alone in seconds, a corridor of lv-61
+    /// MiniJewelKeepers read as a slow road, not a deadly one: L1Sentinel (lv 62) died in it on the way to quest 439 (EldPriDn01
+    /// 11:01:38), five of its eight deaths since 08:31 in EldPriDn01.</summary>
+    public static double TripDeathRate(AgentContext ctx, SpawnArea a)
+    {
+        if (ctx.Data.Mob(a.MobId) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi) return 0;
+        var c = ctx.World.Economy.Mob(a.MobId);
+        if (c.TripDeaths <= 0) return 0;
+        var lv = ctx.World.Self.Level;
+        var f = lv <= mi.Level ? 1.0 : Math.Max(0, 1 - (double)(lv - mi.Level) / GameRules.MobIgnoresLevelGap);
+        return f * c.TripDeaths / (c.TripStretch + TripStretchPrior);
     }
     /// <summary>A danger mark's half-life (bot behaviour: the spot's mobs stay, but the fight that left the mark was an earlier
     /// build of the bot or another bot - what still kills us leaves fresh marks).</summary>

@@ -344,9 +344,9 @@ public sealed class WorldAtlas
     /// wolves and HobBs to Moonlight Tomb instead of Eld > Moonlight Tomb, 4 deaths in an hour).</param>
     public WorldRoute? Route(int fromMap, double fx, double fy, int toMap, double tx = double.NaN, double ty = double.NaN, Func<int, bool>? avoid = null,
         Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null, Func<DangerMark, double>? markWeight = null,
-        Func<DangerMark, double>? markDeaths = null)
+        Func<DangerMark, double>? markDeaths = null, Func<SpawnArea, double>? areaDeaths = null)
     {
-        lock (_gate) return RouteLocked(fromMap, fx, fy, toMap, tx, ty, avoid, dangerous, level, hazard, markWeight, markDeaths);
+        lock (_gate) return RouteLocked(fromMap, fx, fy, toMap, tx, ty, avoid, dangerous, level, hazard, markWeight, markDeaths, areaDeaths);
     }
 
     // the marks within MarkRadius of a straight walk, added to seen (each counts once on a route)
@@ -563,13 +563,15 @@ public sealed class WorldAtlas
 
     private WorldRoute? RouteLocked(int fromMap, double fx, double fy, int toMap, double tx, double ty, Func<int, bool>? avoid = null,
         Func<SpawnArea, bool>? dangerous = null, int level = AnyLevel, Func<SpawnArea, double>? hazard = null, Func<DangerMark, double>? markWeight = null,
-        Func<DangerMark, double>? markDeaths = null)
+        Func<DangerMark, double>? markDeaths = null, Func<SpawnArea, double>? areaDeaths = null)
     {
         if (fromMap == toMap)
         {
             var here = new HashSet<DangerMark>();
             if (markDeaths is not null && !double.IsNaN(tx)) MarksNear(fromMap, fx, fy, tx, ty, here);
-            return new WorldRoute([], double.IsNaN(tx) ? 0 : Dist(fx, fy, tx, ty), markDeaths is null ? 0 : Deaths(here, markDeaths));
+            var d0 = (markDeaths is null ? 0 : Deaths(here, markDeaths))
+                + (areaDeaths is null || double.IsNaN(tx) ? 0 : SegmentHazard(fromMap, fx, fy, tx, ty, areaDeaths));
+            return new WorldRoute([], double.IsNaN(tx) ? 0 : Dist(fx, fy, tx, ty), d0);
         }
         if (!_nodesByMap.TryGetValue(fromMap, out var starts) || !_nodesByMap.ContainsKey(toMap)) return null;
         var n = _nodes.Count;
@@ -615,20 +617,32 @@ public sealed class WorldAtlas
         }
         hops.Reverse();
         // the marks the walks pass: from us to the first node, each walk inside a map along the path, the last node to the spot
+        // ... and the deaths the walks' spawn areas are worth (areaDeaths: deaths per unit walked inside an area, measured per
+        // type on trips), along the same walks
         var passed = 0.0;
-        if (markDeaths is not null)
+        if (markDeaths is not null || areaDeaths is not null)
         {
             var seen = new HashSet<DangerMark>();
+            var areas = 0.0;
             var first = best;
             for (var v = best; prev[v] >= 0; v = prev[v])
             {
                 var u = prev[v];
-                if (_nodes[u].Map == _nodes[v].Map) MarksNear(_nodes[u].Map, _nodes[u].X, _nodes[u].Y, _nodes[v].X, _nodes[v].Y, seen);
+                if (_nodes[u].Map == _nodes[v].Map)
+                {
+                    if (markDeaths is not null) MarksNear(_nodes[u].Map, _nodes[u].X, _nodes[u].Y, _nodes[v].X, _nodes[v].Y, seen);
+                    if (areaDeaths is not null) areas += SegmentHazard(_nodes[u].Map, _nodes[u].X, _nodes[u].Y, _nodes[v].X, _nodes[v].Y, areaDeaths);
+                }
                 first = u;
             }
-            MarksNear(fromMap, fx, fy, _nodes[first].X, _nodes[first].Y, seen);
-            if (!double.IsNaN(tx)) MarksNear(toMap, _nodes[best].X, _nodes[best].Y, tx, ty, seen);
-            passed = Deaths(seen, markDeaths);
+            if (markDeaths is not null) MarksNear(fromMap, fx, fy, _nodes[first].X, _nodes[first].Y, seen);
+            if (areaDeaths is not null) areas += SegmentHazard(fromMap, fx, fy, _nodes[first].X, _nodes[first].Y, areaDeaths);
+            if (!double.IsNaN(tx))
+            {
+                if (markDeaths is not null) MarksNear(toMap, _nodes[best].X, _nodes[best].Y, tx, ty, seen);
+                if (areaDeaths is not null) areas += SegmentHazard(toMap, _nodes[best].X, _nodes[best].Y, tx, ty, areaDeaths);
+            }
+            passed = (markDeaths is null ? 0 : Deaths(seen, markDeaths)) + areas;
         }
         return new WorldRoute(hops, bestCost, passed);
     }
