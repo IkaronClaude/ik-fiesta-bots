@@ -362,3 +362,62 @@ public class AbstateTests
         Assert.True(t.Ctx.World.Economy.LossFraction(t.Ctx.World.Self.Level) != 0);
     }
 }
+
+/// <summary>A stun is charged to the type whose hit came with it (same frame), not spread over every type on us: a
+/// LightingViVi's swing brought StaMob3Stun on NextA beside two VampireBats (EldPri01 02:53:21). Client data is BYO:
+/// skipped without it.</summary>
+public class StunLearnerTests
+{
+    private const string Res = "Z:/Client2026_Rebalanced/ressystem";
+    private const int ViVi = 322, Bat = 54, MobStun = 158;
+
+    [Fact]
+    public void A_stun_goes_to_the_type_whose_hit_came_with_it()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new Fiesta.Bot.Services.ClientData(Res);
+        if (!d.IsNoActState(MobStun)) return;
+        using var t = new TestBot(d);
+        t.Ctx.Learners.Add(new StunLearner());
+        t.Tick(2);
+        var me = t.Ctx.World.Self.Handle;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: ViVi, x: 5050, y: 5000);
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: Bat, x: 5060, y: 5000);
+        t.Ev(InboundKind.Damage, h: 2000, h2: me, a: 50, b: (long)t.Ctx.World.Self.Hp - 50);
+        t.Ev(InboundKind.Damage, h: 2001, h2: me, a: 50, b: (long)t.Ctx.World.Self.Hp - 100);
+        t.Tick();
+        t.Clock.NowMs += 1000;
+        // the state first, the ViVi's swing in the same frame (the order the game sent them)
+        t.Ev(InboundKind.SelfAbstate, a: MobStun, b: 1, c: 6000);
+        t.Ev(InboundKind.Damage, h: 2000, h2: me, a: 300, b: (long)t.Ctx.World.Self.Hp - 300);
+        t.Tick();
+        t.Clock.NowMs += 1000; t.Tick();
+        Assert.Equal(6000, t.Ctx.World.Economy.Mob(ViVi).DisabledMs);
+        Assert.Equal(0, t.Ctx.World.Economy.Mob(Bat).DisabledMs);
+    }
+
+    [Fact]
+    public void A_stun_with_no_hit_is_spread_over_every_type_on_us()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new Fiesta.Bot.Services.ClientData(Res);
+        if (!d.IsNoActState(MobStun)) return;
+        using var t = new TestBot(d);
+        t.Ctx.Learners.Add(new StunLearner());
+        t.Tick(2);
+        var me = t.Ctx.World.Self.Handle;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: ViVi, x: 5050, y: 5000);
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: Bat, x: 5060, y: 5000);
+        t.Ev(InboundKind.Damage, h: 2000, h2: me, a: 50, b: (long)t.Ctx.World.Self.Hp - 50);
+        t.Ev(InboundKind.Damage, h: 2001, h2: me, a: 50, b: (long)t.Ctx.World.Self.Hp - 100);
+        t.Tick();
+        t.Clock.NowMs += 1000;
+        t.Ev(InboundKind.SelfAbstate, a: MobStun, b: 1, c: 6000);
+        t.Tick();
+        t.Clock.NowMs += 1000;
+        t.Ev(InboundKind.Damage, h: 2001, h2: me, a: 10, b: (long)t.Ctx.World.Self.Hp - 10);   // a hit well after it
+        t.Tick();
+        Assert.Equal(6000, t.Ctx.World.Economy.Mob(ViVi).DisabledMs);
+        Assert.Equal(6000, t.Ctx.World.Economy.Mob(Bat).DisabledMs);
+    }
+}

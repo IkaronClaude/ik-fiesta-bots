@@ -375,6 +375,7 @@ public sealed class BotRuntime
         ctx.Learners.Add(new QuestKillLog());
         ctx.Learners.Add(new LeashLearner());
         ctx.Learners.Add(new DangerLearner());
+        ctx.Learners.Add(new StunLearner());
         ctx.Learners.Add(new AtlasLearner());
         ctx.Learners.Add(new SurveyLearner());
         ctx.Learners.Add(new ShopLearner());

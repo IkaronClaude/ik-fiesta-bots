@@ -1266,21 +1266,7 @@ public sealed class WorldState
                     if (e.B == 1 && e.C > 0 && Self.ReviveGuardState < 0 && Self.RevivedAt >= 0 && now - Self.RevivedAt <= ReviveGuardWindowMs)
                         Self.ReviveGuardState = (int)e.A;
                     if (e.B == 1 && e.C > 0 && Data is ClientData hcd && hcd.IsHotState((int)e.A)) Fight.HotStarted(e.C);
-                    // a no-act abstate (fear, stun) on us: its time counts against every type on us now (the wire does not
-                    // name the caster; fights without it dilute the share of a type that never casts it)
-                    if (e.B == 1 && e.C > 0 && Data is ClientData cd && cd.IsNoActState((int)e.A))
-                    {
-                        Span<int> seen = stackalloc int[16]; var ns = 0;
-                        for (var i = 0; i < Entities.Count && ns < seen.Length; i++)
-                        {
-                            var sl = Entities.LiveSlot(i);
-                            if ((KindOf(sl, now) & EntityKind.Aggro) == 0) continue;
-                            var mt = Entities.Mob[sl]; if (mt < 0) continue;
-                            var dup = false; for (var k = 0; k < ns; k++) if (seen[k] == mt) { dup = true; break; }
-                            if (dup) continue;
-                            seen[ns++] = mt; Economy.Disabled(mt, e.C, cd.IsFearState((int)e.A));
-                        }
-                    }
+                    // (a no-act abstate - stun, fear - is charged to the type that brought it by the StunLearner)
                 }
                 else if (Entities.SlotOf(e.Handle) is var es and >= 0 && !Entities.Dead[es]) { Entities.SetAbstate(es, (int)e.A, e.B == 1, e.C > 0 ? now + e.C : long.MaxValue); Bump(WorldComponent.Entities); }
                 break;
