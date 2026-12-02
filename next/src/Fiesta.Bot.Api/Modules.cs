@@ -721,15 +721,20 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
 public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
 {
     private WorldState W => Ctx.World;
-    /// <summary>Are we clearly faster than h (its run speed from MobInfo over ours below MobSight.OutrunRatio)? A rider
-    /// passes such a mob: it may see us, it cannot catch us.</summary>
+    /// <summary>Are we clearly faster than h (its run speed from MobInfo over ours below MobSight.OutrunRatio) and out of
+    /// its reach (its learned swing or spell reach, MobSight.Reach)? A rider passes such a mob: it may see us, it cannot
+    /// catch us. Speed alone said so of a D_GoblinMage (reach 552 u, hits ~600) at 246 u: L1Cleric rode on past it and its
+    /// hits (450, 494, ...) killed it in 5 s (GblDn01 23:34:16-21).</summary>
     [LuaFn]
     public bool Outruns(int h)
     {
         var s = W.Entities.SlotOf(h); if (s < 0) return false;
         var vb = W.Self.RunSpeed;
-        var vm = Ctx.Data.Mob(W.Entities.MobId(s)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
-        return vb > 0 && vm > 0 && vm / vb < MobSight.OutrunRatio;
+        var mob = W.Entities.MobId(s);
+        var vm = Ctx.Data.Mob(mob) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
+        if (!(vb > 0 && vm > 0 && vm / vb < MobSight.OutrunRatio)) return false;
+        var (px, py) = W.Self.Pos; var (mx, my) = W.Entities.Pos(s, Ctx.Now);
+        return MoveController.Dist(px, py, mx, my) > MobSight.Reach(Ctx, mob) + GameRules.PlayerBody;
     }
     /// <summary>Does h keep pace with us (its run speed from MobInfo at least ours)? Such a mob stays on us through a run
     /// on foot - an EarthSpider (133 against our 120) hit L1Cleric at full rate through a 45 s flight (EldCem02 11:42:38).</summary>

@@ -18,6 +18,23 @@ public class AggroChaseTests
 
     private static bool OnUs(TestBot t, int h) => (t.Ctx.World.KindOf(t.Ctx.World.Entities.SlotOf(h), t.Ctx.Now) & EntityKind.Aggro) != 0;
 
+    /// <summary>Outrunning is speed AND reach: a slower mob whose learned reach covers us still hits us as we ride past -
+    /// L1Cleric rode past a D_GoblinMage (reach 552 u) at 246 u, 'it cannot catch us', and died to its hits (GblDn01 23:34).</summary>
+    [Fact]
+    public void A_slower_mob_whose_reach_covers_us_is_not_outrun()
+    {
+        using var t = Near(3020, 5246, 5000);
+        t.Ctx.World.Knowledge = t.Ctx.Knowledge;
+        t.Ev(InboundKind.Mount, h: 9000, a: 1);
+        t.Ev(InboundKind.MountSpeed, h: 9000, a: 38, b: 355);
+        t.Tick();
+        var c = new Fiesta.Bot.Api.CombatModule(t.Ctx);
+        Assert.True(c.Outruns(3020));                       // melee reach (none learned yet): 246 u off, it cannot reach us
+        var mob = t.Ctx.World.Entities.MobId(t.Ctx.World.Entities.SlotOf(3020));
+        t.Ctx.Knowledge.ObserveAtLeast(mob, Fiesta.Bot.Services.MobFact.Reach, 552); t.Tick();   // (facts are read once a tick)
+        Assert.False(c.Outruns(3020));                      // a 552 u reach covers us
+    }
+
     [Fact]
     public void A_run_ending_on_our_position_makes_the_mob_aggro_before_any_hit()
     {
