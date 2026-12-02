@@ -30,6 +30,9 @@ public sealed record LayerTrace(string Name, int Priority, IReadOnlyList<string>
     public double MaxUs { get; init; }
     /// <summary>The state path of that slowest run.</summary>
     public string? MaxAt { get; init; }
+    /// <summary>Halted after repeated budget restarts (runs again only on a resume): visible here, a halt read only from the
+    /// log could not be told from one resumed - NextA rode 10 min flagged HALTED by the watcher after its resume (21:47)</summary>
+    public bool Halted { get; init; }
 }
 
 /// <summary>Action row for the debugger.</summary>
@@ -824,7 +827,15 @@ public sealed class BrainInstance : IBrainTicker, IDisposable
             }
             case ControlKind.Resume:
                 _suspended = false;
-                foreach (var l in _layers) { l.BudgetStrikes = 0; l.Restarts = 0; l.FirstRestartAt = -1; if (l.Halted) { l.Halted = false; RestartLayer(l); } }
+                foreach (var l in _layers)
+                {
+                    l.BudgetStrikes = 0; l.Restarts = 0; l.FirstRestartAt = -1;
+                    if (l.Halted)
+                    {
+                        l.Halted = false; RestartLayer(l);
+                        _ctx.Log.Text(LogCategory.Brain, LogLevel.Note, $"layer {l.Name} resumed: restarted from its initial state");
+                    }
+                }
                 return null;
         }
         return null;
@@ -917,7 +928,7 @@ public sealed class BrainInstance : IBrainTicker, IDisposable
                 withProgress is null || double.IsNegativeInfinity(withProgress.Best) ? null : withProgress.Best,
                 withProgress is null ? null : SystemClock.ToUtc(withProgress.BestAt), leaf?.BudgetMs ?? 0,
                 Enum.GetValues<Resource>().Where(r => r is not Resource.None and not Resource.All && (lr.Claims & r) != 0).Select(r => r.ToString()).ToList(),
-                lr.Traces.ToList()) { MaxUs = Math.Round(lr.MaxUs, 1), MaxAt = lr.MaxState });
+                lr.Traces.ToList()) { MaxUs = Math.Round(lr.MaxUs, 1), MaxAt = lr.MaxState, Halted = lr.Halted });
         }
         var actions = ctx.Actions.Recent(20).Select(a => new ActionTrace(a.Id, LuaConstants.Upper(a.Kind.ToString()), a.State.ToString().ToLowerInvariant(), a.Code,
             ErrorCodes.Describe(a.Code), SystemClock.ToUtc(a.SentAt == 0 ? a.QueuedAt : a.SentAt), a.Pending ? null : SystemClock.ToUtc(a.ResolvedAt),
