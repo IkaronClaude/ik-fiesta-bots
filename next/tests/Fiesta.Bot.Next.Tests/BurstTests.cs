@@ -11,8 +11,12 @@ public sealed class BurstData : IClientData
 {
     private readonly TestData _t = new();
     public static readonly ActiveSkillRow S1 = new(1, "TestBolt01", "Test Bolt", 1, 300, 0, 1, 0, 3000, 0, 0, 5, 0, false, 0, 2, 0, 0, 0, 0, 0, 20, 30, "TestBolt", "-", "-", "-", "-");
+    private readonly ActiveSkillRow _s1 = S1;
+    public BurstData() { }
+    /// <summary>With another skill 1 (a heal, ...).</summary>
+    public BurstData(ActiveSkillRow s1) { _s1 = s1; }
     public MobInfoRow? Mob(int id) => _t.Mob(id);
-    public ActiveSkillRow? Skill(int id) => id == 1 ? S1 : _t.Skill(id);
+    public ActiveSkillRow? Skill(int id) => id == 1 ? _s1 : _t.Skill(id);
     public ItemInfoRow? Item(int id) => _t.Item(id);
     public MapInfoRow? Map(int id) => _t.Map(id);
     public MapInfoRow? Map(string mapName) => _t.Map(mapName);
@@ -265,6 +269,24 @@ public class BurstTests
         var with = Burst.Decide(t.Ctx, 2000, swings: false).TtdS;
         Assert.False(double.IsPositiveInfinity(none));
         Assert.True(with > none, $"the heal skill holds us longer: ttd {none} -> {with}");
+    }
+
+    /// <summary>A heal skill never measured counts at its client-data heal amount (SS_HEALAMOUNT), as far as our SP pays: a
+    /// heal is learned only when cast, and L1Cleric backed off at full HP so none was ever measured (EldCem01 04:29).</summary>
+    [Fact]
+    public void A_heal_skill_not_yet_measured_counts_at_its_data_amount_and_our_sp()
+    {
+        var row = new ActiveSkillRow(1, "Heal", "Heal", 1, 600, 0, 1, 0, 3000, 0, 0, 50, 0, true, 180, 0, 0, Burst.HealEffectType, 0, 0, 0, 0, 0,
+            "", "-", "-", "-", "-") { SpecialIndexA = Burst.SpecialHealAmount, SpecialValueA = 200 };
+        using var t = new TestBot(new BurstData(row));
+        t.Ev(InboundKind.SkillLearned, a: 1);
+        t.Ev(InboundKind.SelfSp, a: 100);   // two casts' worth
+        t.Tick(2);
+        var hs = Burst.HealSkills(t.Ctx);
+        Assert.Single(hs);
+        Assert.Equal(200, hs[0].Mean, 6);
+        Assert.Equal(2, hs[0].MaxCasts);
+        Assert.Equal(400, Burst.Healed(hs, 600), 6);   // capped by SP, not 200 casts
     }
 
     /// <summary>A bag of soul stones heals through a long pack fight, one a cooldown, as the one-on-one judgement counts
