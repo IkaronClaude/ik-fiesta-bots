@@ -276,7 +276,11 @@ public static class Burst
         var readyNow = w.Self.HpStones > 0 && fs.StoneHeal.N > 0 && (fs.LastStoneAt < 0 || fs.StoneGap < 0 || ctx.Now - fs.LastStoneAt >= fs.StoneGap);
         var laterStones = w.Self.HpStones - (readyNow ? 1 : 0);
         var nextStoneAt = readyNow ? gapS : fs.LastStoneAt < 0 ? 0 : Math.Max(0, gapS - (ctx.Now - fs.LastStoneAt) / 1000.0);
-        var healOff = 1 - w.Economy.Mob(w.Entities.MobId(slot)).DisabledShare;
+        // ... by the type in the pack that keeps us disabled longest, not the target's alone: the stun that killed NextA came
+        // with a LightingViVi's swing while it fought beside it (EldPri01 02:53:21)
+        var disabled = w.Economy.Mob(w.Entities.MobId(slot)).DisabledShare;
+        for (var i = 0; i < pn; i++) disabled = Math.Max(disabled, w.Economy.Mob(w.Entities.MobId(pSlot[i])).DisabledShare);
+        var healOff = 1 - disabled;
         // ... the heal over time only for what is left of one running on us now (HotLeftS): credited for the whole fight it
         // turned L1Sentinel's pull of a Pinky with five Pixies joining (~470 dps) into a COMMIT - the real fight took 1655 -> 88
         // HP in 6 s on one stone (Linkfield02 17:32:09-15, dead in the flight)

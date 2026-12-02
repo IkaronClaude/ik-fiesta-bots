@@ -1616,6 +1616,69 @@ public sealed class DangerLearner : ILearner
     }
 }
 
+/// <summary>Who disables us: a no-act state (stun, fear) landing on us is charged to the mob type whose hit on us arrives
+/// in the same frame (the game sends the state with the swing or skill hit that brings it - before or after it), else, no
+/// hit within <see cref="PairMs"/> either side, to every type on us. A LightingViVi's swing brought StaMob3Stun (6 s) on
+/// NextA in one frame (EldPri01 02:53:21.881); spread over every type on us, the VampireBats beside it took the same share
+/// and the ViVi's read low - the burst committed 5 s before the stun that killed NextA.</summary>
+public sealed class StunLearner : ILearner
+{
+    /// <summary>How far apart a state and a hit may land and still be one (ms; a frame, bot behaviour).</summary>
+    public const long PairMs = 100;
+    private long _hitAt = -1;
+    private int _hitMob = -1, _hitH = -1;
+    private int _state = -1;
+    private long _stateMs, _stateAt;
+    private bool _fear;
+
+    /// <inheritdoc/>
+    public void Observe(in InboundEvent e, AgentContext ctx)
+    {
+        var w = ctx.World; var me = w.Self.Handle; var now = ctx.Now;
+        if (_state >= 0 && now - _stateAt > PairMs) { Spread(ctx); _state = -1; }
+        if (e.Kind is InboundKind.Damage or InboundKind.SkillDamage && me >= 0 && e.Handle2 == me)
+        {
+            var s = w.Entities.SlotOf(e.Handle);
+            if (s < 0 || w.Entities.Mob[s] < 0) return;
+            _hitAt = now; _hitMob = w.Entities.Mob[s]; _hitH = e.Handle;
+            if (_state >= 0) { Charge(ctx, _hitMob, _hitH, "the hit after it"); _state = -1; }
+            return;
+        }
+        if (e.Kind != InboundKind.SelfAbstate || !(e.Handle < 0 || e.Handle == me || me < 0) || e.B != 1 || e.C <= 0) return;
+        if (ctx.Data is not ClientData cd || !cd.IsNoActState((int)e.A)) return;
+        _state = (int)e.A; _stateMs = e.C; _stateAt = now; _fear = cd.IsFearState((int)e.A);
+        if (_hitAt >= 0 && now - _hitAt <= PairMs && _hitMob >= 0) { Charge(ctx, _hitMob, _hitH, "the hit before it"); _state = -1; }
+    }
+
+    private string StateName(AgentContext ctx) => (ctx.Data as ClientData)?.AbStateName(_state) ?? _state.ToString();
+
+    private void Charge(AgentContext ctx, int mob, int h, string how)
+    {
+        var ec = ctx.World.Economy;
+        ec.Disabled(mob, _stateMs, _fear);
+        ctx.Log.Log(LogCategory.Combat, LogLevel.Note,
+            $"STUN: {StateName(ctx)} ({_state}) for {_stateMs} ms came with {ctx.Data.Mob(mob)?.Name ?? mob.ToString()}'s hit ({h}, {how}) - " +
+            $"its type keeps us disabled {ec.Mob(mob).DisabledShare * 100:0} % of a fight now");
+    }
+
+    private void Spread(AgentContext ctx)
+    {
+        var w = ctx.World; var now = ctx.Now;
+        Span<int> seen = stackalloc int[16]; var ns = 0;
+        for (var i = 0; i < w.Entities.Count && ns < seen.Length; i++)
+        {
+            var sl = w.Entities.LiveSlot(i);
+            if ((w.KindOf(sl, now) & EntityKind.Aggro) == 0) continue;
+            var mt = w.Entities.Mob[sl]; if (mt < 0) continue;
+            var dup = false; for (var k = 0; k < ns; k++) if (seen[k] == mt) { dup = true; break; }
+            if (dup) continue;
+            seen[ns++] = mt; w.Economy.Disabled(mt, _stateMs, _fear);
+        }
+        ctx.Log.Log(LogCategory.Combat, LogLevel.Note,
+            $"STUN: {StateName(ctx)} ({_state}) for {_stateMs} ms came with no hit on us - charged to every type on us ({ns})");
+    }
+}
+
 /// <summary>Logs each quest kill the game credits (NC_QUEST_NOTIFY_MOB_KILL_CMD) with the count it now stands at, or that
 /// none of our kill objectives names that mob - a credited kill that does not count was invisible (quest 83, 2026-11-30).</summary>
 public sealed class QuestKillLog : ILearner
