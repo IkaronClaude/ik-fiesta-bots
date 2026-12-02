@@ -1705,6 +1705,16 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.On, Alloc = Alloc.Iterator)]
     public LuaIter Acceptable()
     {
+        var a = AcceptableIds();
+        var n = Math.Min(a.Length, 256);
+        return ApiScope.Iter(a.AsSpan(0, n));
+    }
+    /// <summary>The quests we could take now, the job change chain (<see cref="ScenarioChain"/>) first, then by reward exp.
+    /// By reward exp alone the level-60 job change (60100, 0 exp) sorted behind 158 paying quests, the planner scores only
+    /// the first few (judge.ACCEPT_SCAN), and NextA reached 61 without ever being offered it - its chain bonus never
+    /// applied (2026-12-02).</summary>
+    public int[] AcceptableIds()
+    {
         // the scan over every quest runs again only when the level, the map or the quest log changed
         var key = (Ctx.World.Self.Level, Ctx.World.Version(WorldComponent.Quests), Ctx.World.Map.MapId, Q.Active.Count);
         if (_acceptKey != key)
@@ -1712,11 +1722,15 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
             _acceptKey = key;
             var list = new List<int>();
             foreach (var d in Ctx.Data.Quests) if (CanAccept(d.Id)) list.Add(d.Id);
-            list.Sort((a, b) => (Ctx.Data.Quest(b)?.Exp ?? 0).CompareTo(Ctx.Data.Quest(a)?.Exp ?? 0));
+            list.Sort((a, b) =>
+            {
+                bool ca = ScenarioChain(a), cb = ScenarioChain(b);
+                if (ca != cb) return ca ? -1 : 1;
+                return (Ctx.Data.Quest(b)?.Exp ?? 0).CompareTo(Ctx.Data.Quest(a)?.Exp ?? 0);
+            });
             _accept = list.ToArray();
         }
-        var n = Math.Min(_accept.Length, 256);
-        return ApiScope.Iter(_accept.AsSpan(0, n));
+        return _accept;
     }
     private (int, int, int, int) _acceptKey = (-1, -1, -1, -1);
     private int[] _accept = [];
