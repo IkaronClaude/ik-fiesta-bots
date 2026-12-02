@@ -1,0 +1,28 @@
+using Fiesta.Bot.Agent;
+using Fiesta.Bot.Services;
+using Xunit;
+
+namespace Fiesta.Bot.Next.Tests;
+
+/// <summary>The quests on offer are compared by value only for the first few (the planner's scan): the job change chain must
+/// come first, whatever its reward exp. Sorted by exp alone, the level-60 job change (60100, 0 exp) sat behind 158 paying
+/// quests and NextA reached 61 without ever being offered it (client data is BYO: skipped without it).</summary>
+public class QuestAcceptTests
+{
+    private const string Res = "Z:/Client2026_Rebalanced/ressystem";
+
+    [Fact]
+    public void The_job_change_chain_comes_first_among_acceptable_quests()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        var a = new WorldAtlas(Res, n => d.Map(n)?.Id ?? -1, d.Maps.Select(m => (m.Id, (double)m.RegenX, (double)m.RegenY)));
+        using var t = new TestBot(d, a);
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Fighter", 2, 1, 61);   // CleverFighter (class 2) at level 61
+        a.LearnNpc(143, d.Map("RouVal01")!.Id, 5000, 5000);   // its class master seen
+        var ids = new Fiesta.Bot.Api.QuestsModule(t.Ctx).AcceptableIds();
+        Assert.Contains(60100, ids);
+        Assert.Equal(60100, ids[0]);
+    }
+}
