@@ -238,6 +238,26 @@ public static class Burst
             var v = d.Mob(w.Entities.MobId(ms)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
             pStart[i] = (gap > 0 && v > 0 ? gap / v : 0) + pDelay[i];   // (+ a walker's time to walk into sight)
         }
+        // each measured attacker's hits as hits, not as a rate: its mean hit every attack interval from its first, which is
+        // when the one it began at us lands plus an interval (a spell in the air is in hpEff already), one interval after
+        // its last hit on us, else as it reaches us - one that has not struck yet strikes on arrival. As a rate the opening
+        // volley read as a trickle: NextA under two GoblinMages and two GoblinCaptains (~300 dps) read 'ttd 9.9 s' and lost
+        // 811 HP in 0.5 s to hits of 391, 230 and 190 - dead 3.1 s later (EldGbl01 07:15:37-41). Unmeasured ones keep the
+        // rate (their prior).
+        Span<double> pHit = stackalloc double[MaxPack], pIv = stackalloc double[MaxPack], pFirst = stackalloc double[MaxPack];
+        for (var i = 0; i < pn; i++)
+        {
+            var ms = pSlot[i]; var id = w.Entities.MobId(ms);
+            var hitI = ctx.Hits.Of(ctx, id); var ivI = ctx.Fact(id, MobFact.AttackInterval);
+            if (hitI.Samples == 0 || ivI.Samples == 0 || ivI.Value <= 0 || pDps[i] <= 0) { pHit[i] = 0; pIv[i] = 0; pFirst[i] = 0; continue; }
+            pHit[i] = hitI.Value; pIv[i] = ivI.Value / 1000.0;
+            var firstHit = pStart[i];
+            var last = w.Entities.LastHitUsAt(ms);
+            if (last >= 0 && ctx.Now - last < ivI.Value) firstHit = Math.Max(firstHit, (last + ivI.Value - ctx.Now) / 1000.0);
+            var cast = w.Entities.SkillAtUsStartedAt(ms);
+            if (cast >= 0 && cast > last && ctx.Now - cast < ivI.Value) firstHit = Math.Max(firstHit, (cast + ivI.Value - ctx.Now) / 1000.0);
+            pFirst[i] = firstHit;
+        }
 
         // the fight is won when everything on us (and what joins it) is dead, not the target alone: NextA committed on a
         // Ghost at 'ttk 10.0 s vs ttd 10.0 s' with a Fox and two Ghosts joining, killed it in 18 s on two stones and its
@@ -294,7 +314,8 @@ public static class Burst
                 hh += Math.Min(laterStones, 1 + Math.Floor((at - nextStoneAt) / gapS)) * stoneHeal;
             return hh * healOff;
         }
-        double Damage(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win)
+        double Damage(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win,
+            Span<double> hit, Span<double> iv, Span<double> first)
         {
             double sum = restDps * at - Healed(at), v = restVar * at;
             for (var i = 0; i < count; i++)
@@ -304,7 +325,18 @@ public static class Burst
                 if (tt > 0 && win[4 * i + 1] > win[4 * i]) tt -= Math.Max(0, Math.Min(to, win[4 * i + 1]) - Math.Max(from, win[4 * i]));
                 if (tt > 0 && win[4 * i + 3] > win[4 * i + 2]) tt -= Math.Max(0, Math.Min(to, win[4 * i + 3]) - Math.Max(from, win[4 * i + 2]));
                 tt = Math.Max(0, tt);
-                sum += dps[i] * tt; v += var[i] * tt;
+                v += var[i] * tt;
+                if (hit[i] > 0 && iv[i] > 0)
+                {
+                    // its hits that land by 'at' and before it dies (not at the moment it dies), less those inside the stun
+                    // windows we land on it
+                    var f0 = Math.Max(first[i], from);
+                    var end = dead[i] <= at ? dead[i] - 1e-6 : at;
+                    var n = HitsIn(f0, iv[i], f0, end) - HitsIn(f0, iv[i], win[4 * i], Math.Min(end, win[4 * i + 1]))
+                        - HitsIn(f0, iv[i], win[4 * i + 2], Math.Min(end, win[4 * i + 3]));
+                    sum += hit[i] * Math.Max(0, n);
+                }
+                else sum += dps[i] * tt;
             }
             return sum + ConfidenceSd * Math.Sqrt(Math.Max(0, v));
         }
@@ -370,14 +402,14 @@ public static class Burst
                 if (cur >= on) { allDeadAt = t; break; }
                 left = pHp[order[cur]];   // the next of the pack (they stand on us: no walk)
             }
-            if (Damage(t, pDps, pVar, pDead, pStart, pn, sw) >= hpEff) break;   // dead by now: the answer is already no
+            if (Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpEff) break;   // dead by now: the answer is already no
         }
         if (on == 0 && left <= 0) allDeadAt = killedAt;
-        var commit = !double.IsPositiveInfinity(allDeadAt) && Damage(allDeadAt, pDps, pVar, pDead, pStart, pn, sw) < hpEff;
+        var commit = !double.IsPositiveInfinity(allDeadAt) && Damage(allDeadAt, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpEff;
         var why = commit ? "we kill first"
             : k == 0 && swingDmg <= 0 ? "no damage source"
             : !double.IsPositiveInfinity(killedAt) && on > 1 ? "the rest of the pack kills us"
-            : left > 0 && Damage(t, pDps, pVar, pDead, pStart, pn, sw) < hpEff ? "runs out of SP / actions"
+            : left > 0 && Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpEff ? "runs out of SP / actions"
             : "it kills us first";
         // the time to die the decision used (the damage with each attacker's run-in and its death), not the all-at-once
         // rate: a 'COMMIT: ttk 10.2 s vs ttd 7.0 s' line read as a contradiction (L1Mage 23:27:57). The FIRST time the damage
@@ -396,12 +428,12 @@ public static class Burst
                 if (landS <= grid) { probe = Math.Max(prev, landS - 1e-3); landS = --landsLeft > 0 ? landS + gapS : double.PositiveInfinity; }
                 else { probe = grid; grid += TtdGridS; }
                 probe = Math.Min(probe, EffectiveTtdMaxS);
-                if (Damage(probe, pDps, pVar, pDead, pStart, pn, sw) >= hpEff) { lo = prev; hi = probe; break; }
+                if (Damage(probe, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpEff) { lo = prev; hi = probe; break; }
                 if (probe >= EffectiveTtdMaxS) break;
                 prev = probe;
             }
             if (!double.IsPositiveInfinity(hi))
-                for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid, pDps, pVar, pDead, pStart, pn, sw) >= hpEff) hi = mid; else lo = mid; }
+                for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpEff) hi = mid; else lo = mid; }
         }
         return new(commit, killedAt, hi, first, steps, why, unknown);
     }
@@ -477,6 +509,15 @@ public static class Burst
     /// it came straight in made a lv-39 Robo (17k HP, a horizon of minutes) read six Procks, an EarthSpider and the
     /// BoneImps as joiners (NextA, EldCem02 18:48), and those walkers were in 9 of NextA's 9 BACK OFFs and 21 of
     /// L1Archer's 24 (18:43-19:08).</summary>
+    /// <summary>Hits of a train that lands at first, first + iv, ... falling in [a, b] (0 when the span is empty).</summary>
+    internal static int HitsIn(double first, double iv, double a, double b)
+    {
+        if (iv <= 0 || b < a || b < first) return 0;
+        var lo = Math.Max(0, Math.Ceiling((a - first) / iv - 1e-9));
+        var hi = Math.Floor((b - first) / iv + 1e-9);
+        return hi < lo ? 0 : (int)(hi - lo + 1);
+    }
+
     internal static double WalksIntoSight(AgentContext ctx, int slot, double cx, double cy, double r, double tx, double ty, double horizon)
     {
         var e = ctx.World.Entities;

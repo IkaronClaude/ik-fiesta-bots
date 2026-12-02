@@ -143,6 +143,33 @@ public class BurstTests
         Assert.False(p3.Commit, $"three: {p3.Why} ttk {p3.TtkS} ttd {p3.TtdS}");
     }
 
+    /// <summary>A measured attacker's hits land as hits on its interval, not as a rate: one that just hit us strikes again
+    /// one interval later, one that has not struck yet strikes at once (NextA lost 811 HP in 0.5 s to the opening hits of
+    /// a ~300 dps pack read as 'ttd 9.9 s', EldGbl01 07:15:37-41).</summary>
+    [Fact]
+    public void Hits_land_on_the_attackers_interval_from_its_last_hit_or_at_once()
+    {
+        double Ttd(bool justHit)
+        {
+            using var t = new TestBot(new BurstData());
+            t.Ev(InboundKind.SkillLearned, a: 1);
+            t.Tick(2);
+            t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5050, y: 5000);
+            t.Ev(InboundKind.EntityHp, h: 2000, a: 500, b: 500);
+            t.Tick();
+            // 250 a hit every 3 s (~83 dps); 400 HP: two hits kill us
+            for (var i = 0; i < 4; i++) { t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, 250); t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 3000); }
+            if (justHit) t.Ev(InboundKind.Damage, h: 2000, h2: t.Ctx.World.Self.Handle, a: 250, b: 400);
+            t.Ev(InboundKind.SelfHp, a: 400);
+            t.Tick();
+            return Burst.Decide(t.Ctx, 2000, swings: false).TtdS;
+        }
+        var fresh = Ttd(justHit: false);   // hits at 0 and 3 s: dead at the second
+        var after = Ttd(justHit: true);    // hits at 3 and 6 s
+        Assert.InRange(fresh, 2.8, 3.1);
+        Assert.InRange(after, 5.8, 6.1);   // as a rate: 400 / 83 = 4.8 s for both
+    }
+
     /// <summary>The fight is won when everything on us is dead, not the target alone: a quick target with two strong
     /// mobs on us is a back-off, the same target with two weak ones a commit.</summary>
     [Fact]
