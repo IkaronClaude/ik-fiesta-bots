@@ -418,20 +418,71 @@ public sealed class WorldAtlas
     // ---- visits: how often a bot's work (a hunt or grind pick) reached a spot - the denominator a SPOT's marks are read
     // against. Read against nothing, every spot bots had ever died or nearly died at read 'a death per visit' (the planner's
     // cap): NextA's, L1Mage's and L1Joker's picks all said 'spot 1.00' and the charge ranked nothing (2026-12-02 02:28).
-    private readonly Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)> _visits = new();
-    /// <summary>A bot's work reached the spot (x, y) on a map (counted once per pick by the caller).</summary>
-    public void AddVisit(int mapId, double x, double y, long nowUnixMs)
+    // ... kept per visitor level: a visit is evidence that the spot is safe only for a bot it was as dangerous to - one at
+    // the visitor's level or above. Counted level-blind, NextA (57) and L1Archer (50) working GblDn01 read as safe visits for
+    // L1Cleric (41): its quests there priced 'spot 0.19-0.33' and it died three times in 12 min (14:29-14:41)
+    private readonly Dictionary<int, Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)>> _visits = new();
+    /// <summary>The level a reader asks with when it has none (every visit counts for it).</summary>
+    public const int UnknownVisitLevel = int.MaxValue;
+    /// <summary>The level visits from before the visitor's level was kept load at: 0, so they count for every reader as they
+    /// did - dropped, every spot with a mark read the per-pick cap until new visits came in (the 02:28 'spot 1.00' state) -
+    /// and fade out with the rest (<see cref="DangerHalfLifeMs"/>).</summary>
+    public const int LegacyVisitLevel = 0;
+    /// <summary>A bot's work reached the spot (x, y) on a map (counted once per pick by the caller), the bot at that level.</summary>
+    public void AddVisit(int mapId, double x, double y, long nowUnixMs, int level = 0)
     {
         if (ReferenceEquals(this, Empty)) return;
         var k = (mapId, (int)Math.Floor(x / PassCell), (int)Math.Floor(y / PassCell));
-        lock (_gate) _visits[k] = _visits.TryGetValue(k, out var p) ? (Faded(p.V, p.AtMs, nowUnixMs) + 1, nowUnixMs) : (1, nowUnixMs);
+        lock (_gate)
+        {
+            if (!_visits.TryGetValue(level, out var cells)) _visits[level] = cells = new();
+            cells[k] = cells.TryGetValue(k, out var p) ? (Faded(p.V, p.AtMs, nowUnixMs) + 1, nowUnixMs) : (1, nowUnixMs);
+        }
     }
-    /// <summary>The visits (faded to now) of the cells whose centres lie within r of (x, y).</summary>
-    public double VisitsNear(int mapId, double x, double y, double r, long nowUnixMs) => Near(_visits, mapId, x, y, r, nowUnixMs);
-    /// <summary>The visit cells as text (as <see cref="ExportPasses"/>).</summary>
-    public string ExportVisits(long nowUnixMs) => ExportCells(_visits, nowUnixMs);
-    /// <summary>Load visit cells written by <see cref="ExportVisits"/>; returns how many.</summary>
-    public int ImportVisits(string text) => ImportCells(_visits, text);
+    /// <summary>The visits (faded to now) of the cells whose centres lie within r of (x, y), by bots at or below
+    /// <paramref name="maxLevel"/> (the reader's level).</summary>
+    public double VisitsNear(int mapId, double x, double y, double r, long nowUnixMs, int maxLevel = UnknownVisitLevel)
+    {
+        double sum = 0;
+        List<Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)>> sets;
+        lock (_gate) sets = _visits.Where(kv => kv.Key <= maxLevel).Select(kv => kv.Value).ToList();
+        foreach (var cells in sets) sum += Near(cells, mapId, x, y, r, nowUnixMs);
+        return sum;
+    }
+    /// <summary>The visit cells as text (as <see cref="ExportPasses"/>), each level's block under a '#lv N' line.</summary>
+    public string ExportVisits(long nowUnixMs)
+    {
+        var sb = new System.Text.StringBuilder();
+        List<(int Lv, Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)> Cells)> sets;
+        lock (_gate) sets = _visits.Select(kv => (kv.Key, kv.Value)).ToList();
+        foreach (var (lv, cells) in sets) sb.Append("#lv ").Append(lv).Append('\n').Append(ExportCells(cells, nowUnixMs));
+        return sb.ToString();
+    }
+    /// <summary>Load visit cells written by <see cref="ExportVisits"/>; returns how many. Lines before any '#lv' line (a file
+    /// from before the levels were kept) load at <see cref="LegacyVisitLevel"/>.</summary>
+    public int ImportVisits(string text)
+    {
+        var n = 0; var lv = LegacyVisitLevel; var block = new System.Text.StringBuilder();
+        void Flush()
+        {
+            if (block.Length == 0) return;
+            Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)> cells;
+            lock (_gate) { if (!_visits.TryGetValue(lv, out cells!)) _visits[lv] = cells = new(); }
+            n += ImportCells(cells, block.ToString());
+            block.Clear();
+        }
+        foreach (var line in text.Split('\n'))
+        {
+            if (line.StartsWith("#lv ", StringComparison.Ordinal))
+            {
+                Flush();
+                lv = int.TryParse(line.AsSpan(4).Trim(), out var v) ? v : LegacyVisitLevel;
+            }
+            else if (line.Length > 0) block.Append(line).Append('\n');
+        }
+        Flush();
+        return n;
+    }
 
     private double Near(Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)> cells, int mapId, double x, double y, double r, long nowUnixMs)
     {
