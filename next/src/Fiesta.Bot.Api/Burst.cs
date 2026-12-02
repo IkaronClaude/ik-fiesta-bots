@@ -120,6 +120,10 @@ public static class Burst
             for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid) >= hpEff) hi = mid; else lo = mid; }
             ttd = hi;
         }
+        // one of its hits has taken our whole max HP (a killing hit is read as the HP it took): it kills us from full in one
+        // hit, whatever its mean says. A WereBearFighter (mean 477, sd 252 over 94 hits) read '115 dps, ttd 6 s' while one
+        // hit of 852 killed L1Cleric at 100 % twice in 10 min (EldGbl01 17:32:59, 17:41:34)
+        if (hit.Samples >= HitModel.OwnMin && hit.High >= w.Self.MaxHp) return (true, ttk, Math.Min(ttd, ivS));
         return (ttk > ttd, ttk, ttd);
     }
 

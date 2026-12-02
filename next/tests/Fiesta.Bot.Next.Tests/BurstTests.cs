@@ -873,6 +873,27 @@ public class MovesUsTests
         Assert.True(strong.TtdS < strong.TtkS);
     }
 
+    /// <summary>A type one of whose hits took our whole max HP beats us, whatever its mean: a WereBearFighter (mean 477) read
+    /// '115 dps, ttd 6 s' while one hit of 852 killed L1Cleric at 100 % twice (EldGbl01 17:32:59, 17:41:34).</summary>
+    [Fact]
+    public void A_type_whose_hit_took_our_whole_max_hp_beats_us()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Knight", 1, 1, 42);
+        t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 50000, 0, 500, 0] }), 0, 0);
+        for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 4000);
+        for (var i = 0; i < 6; i++) t.Ctx.Knowledge.SampleHitOn(1, "Knight", 100);   // 25 a second: beatable by its mean
+        t.Tick();
+        Assert.False(Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1).Stronger);
+        t.Ctx.Knowledge.SampleHitOn(1, "Knight", 1000);                                // one hit took all of our 1,000 HP
+        t.Tick();
+        var r = Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1);
+        Assert.True(r.Stronger, $"ttk {r.TtkS:0.0} s vs ttd {r.TtdS:0.0} s");
+        Assert.True(r.TtdS <= 4.0);
+    }
+
     /// <summary>A type whose hits are measured and its interval not (it never swung twice before we died or fled) takes the
     /// band's measured interval: unknown, it read 'not stronger' and NextA took the Giant Goblin King's own quest (17:52).</summary>
     [Fact]
