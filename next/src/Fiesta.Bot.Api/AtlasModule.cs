@@ -701,19 +701,24 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     /// and the walk; ("", -1, -1, -1) none known. Maps the bot refuses are left out. A flight in the saddle from a train it
     /// outruns rides out through it: in PriDn01 L1Cleric's flight steps stayed inside ~1,000 u among nine mobs for 34 s - no
     /// gate in view, every step 'away (no clear spot)' - until one led into six of them, dead from full HP (05:57:45).
-    /// (Kept for the map and a 250 u cell: a flight asks at every step.)</summary>
+    /// (Kept for the map and a 250 u cell: a flight asks at every step.)
+    /// <paramref name="maxLevel"/>: maps whose easiest hostile mob is above it are no way out (-1 any); <paramref name="notTo"/>:
+    /// a map not to leave for (the one we just fled). The nearest exit of EldPriDn01 led on into EldPriDn02, above L1Sentinel3's
+    /// band, and the flight gave the ride out up instead of taking the next one (09:47:12).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.LuaString)]
-    public (string Map, double X, double Y, double Walk) ExitGate()
+    public (string Map, double X, double Y, double Walk) ExitGate(int maxLevel = -1, string? notTo = null)
     {
         var (px, py) = W.Self.Pos;
-        var key = (W.Map.MapId, (int)(px / 250), (int)(py / 250));
+        var notId = notTo is { Length: > 0 } && Ctx.Data.Map(notTo) is { } nm ? nm.Id : -1;
+        var key = (W.Map.MapId, (int)(px / 250), (int)(py / 250), maxLevel, notId);
         if (_exitKey == key) return _exit;
         _exitKey = key;
-        var hop = Ctx.Atlas.ExitHop(W.Map.MapId, px, py, Ctx.Refused);
+        var hop = Ctx.Atlas.ExitHop(W.Map.MapId, px, py,
+            m => Ctx.Refused(m) || m == notId || (maxLevel >= 0 && Ctx.Atlas.EasiestMobLevel(m, Hostile) > maxLevel));
         _exit = hop is { } e && Ctx.Data.Map(e.To) is { } m ? (m.MapName, e.X, e.Y, e.Walk) : ("", -1, -1, -1);
         return _exit;
     }
-    private (int, int, int) _exitKey = (-1, 0, 0);
+    private (int, int, int, int, int) _exitKey = (-1, 0, 0, 0, 0);
     private (string, double, double, double) _exit = ("", -1, -1, -1);
 
     /// <summary>Route cost (world units) from here to a map (-1 no known route).</summary>
