@@ -1428,6 +1428,19 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
 
     /// <summary>Buy price.</summary>
     [LuaFn] public int BuyPrice(int itemId) => Ctx.Data.Item(itemId)?.BuyPrice ?? -1;
+    /// <summary>Is the item sold for a coin currency (client ItemMoney) whose coins our bag does not hold enough of? Such
+    /// an offer is not ours to buy whatever cen we have: the shop answers 0x020F 'You cannot trade due to lack of coins.'
+    /// (the client's text) - L1Cleric went back to RouVal01 for Safety Boots (3 Iyzel coins) at each level-up, and
+    /// L1Sentinel3's gear visit asked for four 7-day pets priced in attendance tokens (Eld 04:30).</summary>
+    [LuaFn]
+    public bool CoinPriced(int itemId)
+    {
+        var (coin, lot) = Ctx.Data.CoinPrice(itemId);
+        if (lot <= 0) return false;
+        return coin < 0 || B.Count(coin) < lot;
+    }
+    /// <summary>The coin an item is sold for (client ItemMoney): its item id (-1 unknown) and how many; (-1, 0) cen.</summary>
+    [LuaFn] public (int Coin, int Lot) CoinPrice(int itemId) => Ctx.Data.CoinPrice(itemId);
     /// <summary>Fame price (client ItemInfo BuyFame; 0 = none, -1 unknown item). Vitality [01] costs 1,200 fame and
     /// no cen: bought with too little fame it is refused BUY_ACK 0x020C.</summary>
     [LuaFn] public int BuyFame(int itemId) => Ctx.Data.Item(itemId) is { } it ? it.BuyFame : -1;
@@ -1520,7 +1533,7 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
         var best = int.MaxValue;
         foreach (var it in ks.ShopItemsOf(npcId))
         {
-            if (EquipSlot(it) <= 0 || Count(it) > 0 || !IsUpgrade(it)) continue;
+            if (EquipSlot(it) <= 0 || Count(it) > 0 || !IsUpgrade(it) || CoinPriced(it)) continue;
             var p = BuyPrice(it);
             if (p > 0 && p < best) best = p;
         }

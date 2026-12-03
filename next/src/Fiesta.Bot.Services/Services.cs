@@ -253,6 +253,9 @@ public interface IClientData
     /// <summary>The stats an item grants beyond its ItemInfo numbers (the client's GradeItemOption by InxName: the five
     /// stat points and the flat weapon / magic bonus) - where rings, necklaces and earrings keep theirs; 0 none.</summary>
     double ItemStatBonus(string inxName) => 0;
+    /// <summary>An item sold for a coin currency instead of cen (the client's ItemMoney: the item, the coin item, how many):
+    /// the coin's item id (-1 when its row names no item we know) and the count; (-1, 0) when the item is sold for cen.</summary>
+    (int Coin, int Lot) CoinPrice(int itemId) => (-1, 0);
     /// <summary>ItemInfo by id.</summary>
     ItemInfoRow? Item(int id);
     /// <summary>MapInfo by id.</summary>
@@ -302,6 +305,7 @@ public sealed class ClientData : IClientData
         _classes = new(LoadClasses);
         _useClass = new(() => T("UseClassTypeInfo"));
         _gradeOption = new(LoadGradeOptions);
+        _coinPrice = new(LoadCoinPrices);
         _mountItems = new(LoadMountItems);
         _mountRows = new(LoadMountRows);
         _produce = new(LoadProduce);
@@ -503,6 +507,28 @@ public sealed class ClientData : IClientData
     private readonly Lazy<Dictionary<string, double>> _gradeOption;
     /// <inheritdoc/>
     public double ItemStatBonus(string inxName) => _gradeOption.Value.GetValueOrDefault(inxName);
+    /// <inheritdoc/>
+    public (int Coin, int Lot) CoinPrice(int itemId) => _coinPrice.Value.TryGetValue(itemId, out var c) ? c : (-1, 0);
+    private readonly Lazy<Dictionary<int, (int, int)>> _coinPrice;
+    // ItemMoney: IM_ItemIDX (the item's InxName), IM_MoneyIDX (the coin item's InxName), IM_MoneyLot (how many). Safety Boots
+    // carry a cen price in ItemInfo (31,500) and are sold for 3 Iyzel coins here: the shop refused L1Cleric's cen at every
+    // level-up, 0x020F 'You cannot trade due to lack of coins.' (RouVal01 04:49, 05:38)
+    private Dictionary<int, (int, int)> LoadCoinPrices()
+    {
+        var d = new Dictionary<int, (int, int)>();
+        if (T("ItemMoney") is not { } t) return d;
+        int item = t.Col("IM_ItemIDX"), coin = t.Col("IM_MoneyIDX"), lot = t.Col("IM_MoneyLot");
+        if (item < 0 || coin < 0 || lot < 0) return d;
+        var byInx = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var i in _items.Value.Values) if (!string.IsNullOrEmpty(i.InxName)) byInx.TryAdd(i.InxName, i.Id);
+        for (var r = 0; r < t.RowCount; r++)
+        {
+            if (t.Str(r, item) is not { Length: > 0 } inx || !byInx.TryGetValue(inx, out var id)) continue;
+            var c = t.Str(r, coin) is { Length: > 0 } ci && byInx.TryGetValue(ci, out var cid) ? cid : -1;
+            d.TryAdd(id, (c, (int)t.Num(r, lot)));
+        }
+        return d;
+    }
     private Dictionary<string, double> LoadGradeOptions()
     {
         var d = new Dictionary<string, double>(StringComparer.Ordinal);

@@ -99,6 +99,8 @@ public sealed class TestData : IClientData
     public ActiveSkillRow? SkillByInx(string inxName) => inxName == S.InxName ? S : null;
     public Dictionary<string, double> StatBonus { get; } = new();
     public double ItemStatBonus(string inxName) => StatBonus.GetValueOrDefault(inxName);
+    public Dictionary<int, (int, int)> Coins { get; } = new();
+    public (int Coin, int Lot) CoinPrice(int itemId) => Coins.TryGetValue(itemId, out var c) ? c : (-1, 0);
     public readonly Dictionary<int, ItemInfoRow> Items = new();
     public ItemInfoRow? Item(int id) => Items.GetValueOrDefault(id);
     public readonly List<(string Inx, int Effect, int Value)> Charged = new();
