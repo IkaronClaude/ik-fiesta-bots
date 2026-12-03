@@ -425,6 +425,16 @@ public sealed class MoveController
                 if (_order is not null) Plan(ctx);
                 break;
             }
+            // our own skill moved us (a dash): we stand at its end now. The leg we were running started elsewhere; an order
+            // still running plans again from here
+            case InboundKind.SkillWarp when evt.Handle == ctx.World.Self.Handle && ctx.World.Self.Handle >= 0:
+            {
+                ctx.World.Self.Pos = (evt.X, evt.Y); ctx.World.Self.ServerPos = ((uint)evt.X, (uint)evt.Y);
+                if (ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Info))
+                    ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: skill {evt.C} warped us ({evt.A},{evt.B}) -> ({evt.X},{evt.Y}), {Dist(evt.A, evt.B, evt.X, evt.Y):0} u{(Moving || _order is not null ? " - re-planning from there" : "")}");
+                if (Moving || _order is not null) { _leg = -1; _path.Clear(); if (_order is not null) Plan(ctx); }
+                break;
+            }
             case InboundKind.MoveFail:
             {
                 MoveFails++; LastMoveFailAt = ctx.Now;
