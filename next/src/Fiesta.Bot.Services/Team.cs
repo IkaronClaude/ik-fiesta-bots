@@ -31,7 +31,7 @@ public sealed class TeamBoard
     /// <summary>Say that a mob type has disabled this character (stunned, rooted, feared).</summary>
     public void Disables(string name, int mob) { if (mob >= 0) _disablers[mob] = name; }
     /// <summary>Has a mob type disabled any of us? One bot's lesson is every bot's: L1Cleric rode past a Nox in EldPriDn01 -
-    /// rooted 6 s among 14 chasers, dead (22:38:31-34) - that had held NextA in the same dungeon hours before (17:55).</summary>
+    /// rooted 6 s among 14 chasers, dead (22:38:31-34) - a type that had rooted L1Archer twice that day (06:04, 20:45).</summary>
     public bool IsDisabler(int mob) => mob >= 0 && _disablers.ContainsKey(mob);
     /// <summary>Say (or refresh) what a character measured against a mob type at a level: its kills and deaths there, when
     /// the last death to the type was (unix ms, 0 unknown), and the exp a second of fighting it paid (0 unknown).</summary>
