@@ -642,8 +642,29 @@ public static class PathSearch
     /// <summary>Region connectivity.</summary>
     public static bool Reachable(NavMesh mesh, int sx, int sy, int gx, int gy)
     {
-        int a = mesh.RegionAt(sx, sy), b = mesh.RegionAt(gx, gy);
+        int a = RegionNear(mesh, sx, sy), b = RegionNear(mesh, gx, gy);
         return a >= 0 && b >= 0 && mesh.Component[a] == mesh.Component[b];
+    }
+    /// <summary>Tiles round a blocked tile searched for the region it stands beside (bot behaviour: a few tiles, well inside a
+    /// melee reach).</summary>
+    public const int RegionSnapTiles = 4;
+    /// <summary>The region of a tile, or of the nearest walkable tile within <see cref="RegionSnapTiles"/> when the tile
+    /// itself is blocked (-1 none): a mob at a cliff edge, or we mid-step across a corner the game lets us cut, stand on a
+    /// blocked tile beside walkable ground. Read as the tile alone, NextA's pull of an ArchonJuinor it had judged reachable
+    /// was dropped 6 s later as 'on ground we cannot walk to' and re-picked four times in 5 min (Linkfield02 16:10:40-16:14:56).</summary>
+    public static int RegionNear(NavMesh mesh, int tx, int ty)
+    {
+        var r = mesh.RegionAt(tx, ty);
+        if (r >= 0) return r;
+        for (var d = 1; d <= RegionSnapTiles; d++)
+            for (var dy = -d; dy <= d; dy++)
+                for (var dx = -d; dx <= d; dx++)
+                {
+                    if (Math.Abs(dx) != d && Math.Abs(dy) != d) continue;   // the ring at distance d
+                    r = mesh.RegionAt(tx + dx, ty + dy);
+                    if (r >= 0) return r;
+                }
+        return -1;
     }
 }
 
