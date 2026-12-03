@@ -176,8 +176,10 @@ public class GearTests
         t.Tick(2);
         var items = new Fiesta.Bot.Api.ItemsModule(t.Ctx);
         Assert.Equal(0, items.UpgradeGain(12));       // nothing in ItemInfo: score 0 - the buy wants a gain above 0
+        Assert.False(items.IsUpgrade(12));            // ... and so it is no upgrade either (a smith trip for nothing, 04:36)
         d.StatBonus["StrBronzeRing"] = 1;             // STR +1
         Assert.Equal(1, items.UpgradeGain(12));
+        Assert.True(items.IsUpgrade(12));
         Assert.Equal(1, items.GearScore(12));
     }
 
