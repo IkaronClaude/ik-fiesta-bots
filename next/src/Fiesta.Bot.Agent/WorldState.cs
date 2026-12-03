@@ -111,25 +111,35 @@ public sealed class SelfState
     public int StatPoints { get; internal set; }
     /// <summary>Last time we were hit (ms), -1 never.</summary>
     public long LastHitAt { get; internal set; } = -1;
-    // damage over time ticking on us (a DOTDAMAGE with no attacker), per abstate: its last tick, the gap between its ticks
-    // (0 until two were seen) and the damage of a tick
-    private readonly Dictionary<int, (long At, long Gap, long Dmg)> _dots = new();
+    // damage over time ticking on us (a DOTDAMAGE with no attacker), per abstate: its current run of ticks - the first tick's
+    // time, the last's, the damage of the ticks after the first and how many ticks. Its rate is the run's damage over the
+    // run's time. Each hit of a poisoning mob applies the state again with a tick of its own, so ticks come in bursts as
+    // well as on the state's period: read from the gap between two ticks (and a later gap more than 3x the shortest
+    // rejected), two DiaTrumpys' hits 0.1-1 s apart set the gap, and a poison ticking 200 every 3 s read as several hundred
+    // dps for the minute it lasted - NextA backed off single Pixies and ArchonJuinors at 'ttd 2.6 s' with 1,236 HP and
+    // ~176 dps on it, 3 kills in 10 min (Urg / Linkfield02 19:23-19:32)
+    private readonly Dictionary<int, (long First, long Last, long Sum, int N)> _dots = new();
     internal void DotTick(int abstate, long dmg, long now)
     {
-        var gap = _dots.TryGetValue(abstate, out var d) && now - d.At is > 0 and var g && (d.Gap <= 0 || g <= d.Gap * 3) ? now - d.At : 0;
-        _dots[abstate] = (now, gap > 0 ? gap : d.Gap, dmg);
+        // a tick within 3 of the run's mean gaps after the last (or the run's second tick, which sets the first gap) continues
+        // the run; a later one starts a new run - the state ran out and came back, or its pace changed
+        if (_dots.TryGetValue(abstate, out var d) && now > d.Last && (d.N < 2 || now - d.Last <= 3 * (d.Last - d.First) / (d.N - 1)))
+            _dots[abstate] = (d.First, now, d.Sum + dmg, d.N + 1);
+        else _dots[abstate] = (now, now, 0, 1);
     }
-    /// <summary>Damage per second of the damage over time ticking on us now: each abstate whose gap between ticks was seen
-    /// and whose last tick came within 1.5 gaps (measured only - a first tick counts once the second shows its gap). A dead
-    /// Wd_Prock's DoT (~30 dps) ticked through L1Mage's next fight uncounted; it lost it with the mob at 82 HP (WindyCave
-    /// 02:49:13-29).</summary>
+    /// <summary>Damage per second of the damage over time ticking on us now: each abstate's current run of ticks (two at
+    /// least: a first tick counts once the second shows the pace), its damage after the first tick over the run's time,
+    /// while its last tick came within 1.5 of the run's mean gap. A dead Wd_Prock's DoT (~30 dps) ticked through L1Mage's next
+    /// fight uncounted; it lost it with the mob at 82 HP (WindyCave 02:49:13-29).</summary>
     public double DotDps(long now)
     {
         double s = 0;
         foreach (var kv in _dots)
         {
-            var (at, gap, dmg) = kv.Value;
-            if (gap > 0 && now - at <= gap * 3 / 2) s += dmg * 1000.0 / gap;
+            var (first, last, sum, n) = kv.Value;
+            if (n < 2 || last <= first) continue;
+            var gap = (last - first) / (double)(n - 1);
+            if (now - last <= gap * 1.5) s += sum * 1000.0 / (last - first);
         }
         return s;
     }

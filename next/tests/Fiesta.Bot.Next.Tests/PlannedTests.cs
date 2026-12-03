@@ -1001,6 +1001,21 @@ public class ActionTests
         Assert.Equal(0, t.Ctx.World.Self.DotDps(t.Clock.NowMs));             // it stopped ticking
     }
 
+    /// <summary>Ticks of a poison re-applied by each hit come in bursts as well as on its period: the rate is the run's damage
+    /// over its time, so a burst of ticks 0.1 s apart does not set it for the rest of the run - NextA read a 200-every-3-s
+    /// DiaTrumpy poison as several hundred dps for a minute and backed off single mobs (19:23-19:32).</summary>
+    [Fact]
+    public void A_burst_of_poison_ticks_does_not_pin_its_rate()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var me = t.Ctx.World.Self.Handle;
+        void tick() { t.Ev(InboundKind.Damage, h: -1, h2: me, a: 200, b: 1000, c: 179); t.Tick(); }
+        tick(); t.Clock.NowMs += 100; tick();                                // two hits re-apply it 0.1 s apart
+        for (var i = 0; i < 6; i++) { t.Clock.NowMs += 3000; tick(); }       // then its period: 200 every 3 s
+        Assert.InRange(t.Ctx.World.Self.DotDps(t.Clock.NowMs), 55, 80);       // ~67 (it read 2,000 a second)
+    }
+
     /// <summary>A ride takes us out of battle mode: the first cast after a dismount was refused 0x0FC0 (73 of 77 such refusals
     /// followed a ride since our last CHANGEMODE, 2026-12-03 02:00-03:07).</summary>
     [Fact]
