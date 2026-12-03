@@ -903,6 +903,7 @@ public sealed class QuestDialogueProcedure(int npcHandle, int questId, int rewar
                 ctx.Log.Log(LogCategory.Quest, LogLevel.Note, $"talk: quest {Q(ctx, quest)} answered with its in-progress page {dialog}: what the talk asks for is not done - not ready until the quest changes");
             }
             ctx.Actions.Send(IntentEncoder.QuestScriptAck((ushort)quest, (byte)cmd, answer, Action.Value));
+            ctx.World.Quests.LastScriptAnswerAt = ctx.Now;
             Pages++;
             if (ctx.Log.IsEnabled(LogCategory.Quest, LogLevel.Info))
                 ctx.Log.Log(LogCategory.Quest, LogLevel.Info, $"talk: quest {Q(ctx, quest)} page {dialog} answered {answer}");
@@ -911,6 +912,7 @@ public sealed class QuestDialogueProcedure(int npcHandle, int questId, int rewar
         else
         {
             ctx.Actions.Send(IntentEncoder.QuestScriptAck((ushort)quest, (byte)cmd, 1, Action.Value));
+            ctx.World.Quests.LastScriptAnswerAt = ctx.Now;
             Go("awaitPage", ctx, 3000);
         }
     }

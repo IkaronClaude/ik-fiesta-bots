@@ -1301,6 +1301,10 @@ public static class MobSight
 
 public static class GameRules
 {
+    /// <summary>A quest give-up is refused (QUEST_GIVE_UP_ACK 0x0B49) for this long after our last quest dialogue answer
+    /// (QUEST_SCRIPT_CMD_ACK); taken after it (game rule: L1Archer's and L1Cleric's board prunes asked 0.25 s after an
+    /// accept talk and were refused, L1Archer's retry 2.5 min later was taken; 2026-12-03).</summary>
+    public const long GiveUpAfterTalkMs = 10_000;
     /// <summary>A mob ignores a player more than this many levels above it (observed: lv-17 mobs never turn on a lv-29).</summary>
     public const int MobIgnoresLevelGap = 10;
     /// <summary>A player's body size.</summary>

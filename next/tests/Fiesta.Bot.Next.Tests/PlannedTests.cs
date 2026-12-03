@@ -1137,6 +1137,29 @@ public class ActionTests
         Assert.True(i >= 0 && i < t.Sent.IndexOf(IntentEncoder.OpQuestScriptAck), string.Join(",", t.Sent.Select(x => x.ToString("X4"))));
     }
 
+    /// <summary>A give-up waits out the window after our last quest dialogue answer: L1Archer's and L1Cleric's board
+    /// prunes asked 0.25 s after an accept talk and were refused (0x0B49, 2026-12-03).</summary>
+    [Fact]
+    public void A_give_up_waits_after_a_quest_dialogue_answer()
+    {
+        using var t = new TestBot();
+        t.Tick(5);
+        Assert.Equal(0, t.Ctx.World.Quests.GiveUpWaitMs(t.Clock.NowMs));          // no talk yet: at once
+        t.Ev(InboundKind.QuestDialog, a: 8, b: 6);
+        t.Ev(InboundKind.EntityAppeared, h: 3000, a: (long)EntityKind.Npc, b: 1, x: 5020, y: 5000);
+        t.Tick();
+        t.Ctx.Procedures.Start(new QuestDialogueProcedure(3000, 8, -1), ActionKind.Talk, 1, t.Ctx);
+        t.Tick();
+        var page = InboundEvent.Of(InboundKind.QuestDialog, 0x4401, t.Clock.NowMs); page.A = 8; page.B = 2; page.C = 714; page.Handle2 = 88;
+        t.In.TryWrite(page);
+        t.Tick();
+        Assert.Contains(IntentEncoder.OpQuestScriptAck, t.Sent);
+        var wait = t.Ctx.World.Quests.GiveUpWaitMs(t.Clock.NowMs);
+        Assert.InRange(wait, GameRules.GiveUpAfterTalkMs - 500, GameRules.GiveUpAfterTalkMs);
+        t.Clock.NowMs += GameRules.GiveUpAfterTalkMs;
+        Assert.Equal(0, t.Ctx.World.Quests.GiveUpWaitMs(t.Clock.NowMs));
+    }
+
     [Fact]
     public void A_quest_the_NPC_chains_on_after_our_done_gets_its_pages_answered()
     {
