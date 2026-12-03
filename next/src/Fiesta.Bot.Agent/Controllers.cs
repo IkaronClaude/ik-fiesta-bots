@@ -314,6 +314,19 @@ public sealed class MoveController
         StartLeg(ctx);
     }
 
+    /// <summary>A live mob is on us (WorldState.KindOf Aggro). Not 'in combat' (a hit within 8 s): the hits that killed us
+    /// counted after the revive, far from their mobs.</summary>
+    private static bool UnderAttack(AgentContext ctx)
+    {
+        var w = ctx.World;
+        for (var i = 0; i < w.Entities.Count; i++)
+        {
+            var k = w.KindOf(w.Entities.LiveSlot(i), ctx.Now);
+            if ((k & EntityKind.Mob) != 0 && (k & EntityKind.Aggro) != 0) return true;
+        }
+        return false;
+    }
+
     private void StartLeg(AgentContext ctx)
     {
         var self = ctx.World.Self;
@@ -335,8 +348,11 @@ public sealed class MoveController
         // ... unless the move is a higher layer's: a flee ordered while the ride layer summoned stood still under three
         // mobs until the summon timed out and died (NextA, EldCem01 21:06:14-21:06:22). It preempts the summon as the
         // arbiter does any lower claim: the move goes and cancels the cast bar.
+        // ... and only when we are under attack: an unhurried walk of a higher layer waits the summon out like any other. A rest
+        // walk clear of the revive point's NPCs cancelled L1Cleric's summon five times running at 29 % HP with nothing near,
+        // and it walked 1,500 u on foot into the KingCall brothers' pack it had died to 37 s before (EldPri01 10:49:21-53)
         var mount = ctx.Actions.Pending(ActionKind.Mount);
-        if (mount.Value > 0 && _action.Value > 0 && ctx.Actions.Get(_action).Layer < ctx.Actions.Get(mount).Layer)
+        if (mount.Value > 0 && _action.Value > 0 && ctx.Actions.Get(_action).Layer < ctx.Actions.Get(mount).Layer && UnderAttack(ctx))
         {
             ctx.Actions.Resolve(mount, ActionState.Cancelled, (ushort)LocalRefusal.Preempted);
             ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"move: a higher layer's move cancels the mount summon (move {ctx.Actions.Get(_action).Kind} {_action.Value} layer {ctx.Actions.Get(_action).Layer}, mount layer {ctx.Actions.Get(mount).Layer})");
