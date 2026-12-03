@@ -1153,7 +1153,24 @@ public sealed class WorldState
                         if (r > 0) chaseTol += r;
                     }
                     var dFrom = Math.Sqrt((e.A - Self.Pos.X) * (e.A - Self.Pos.X) + (e.B - Self.Pos.Y) * (e.B - Self.Pos.Y));
-                    if (dSelf <= GameRules.PlayerBody || (dSelf <= chaseTol && dSelf < dFrom))
+                    // ... or aimed at us, ending within the farthest reach the type has shown: the run's line passes through
+                    // us (within our body) and stops short of us. The reach estimate sits below some of its readings (a
+                    // WereBear's at 49 u, readings up to 70): its leg from 165 u ending 63 u off L1Mage, on a line through
+                    // it, was not read as aggro, the flight 'held - nothing after us within 400 u', and its first hit stunned
+                    // the mage in the saddle (EldGbl01 20:30:12.28-13.68, dead at 16.7)
+                    var aimed = false;
+                    if (dSelf < dFrom && Knowledge is { } kh)
+                    {
+                        double lx = (double)e.X - e.A, ly = (double)e.Y - e.B, len = Math.Sqrt(lx * lx + ly * ly);
+                        double ux = Self.Pos.X - e.A, uy = Self.Pos.Y - e.B;
+                        if (len > 1 && (ux * lx + uy * ly) / len >= len && Math.Abs(ux * ly - uy * lx) / len <= GameRules.PlayerBody)
+                        {
+                            var sw = kh.Mob(Entities.Mob[s], MobFact.Reach); var sp = kh.Mob(Entities.Mob[s], MobFact.SpellReach);
+                            var far = Math.Max(sw.Samples > 0 && !double.IsNaN(sw.High) ? sw.High : 0, sp.Samples > 0 && !double.IsNaN(sp.High) ? sp.High : 0);
+                            aimed = dSelf <= GameRules.PlayerBody + far;
+                        }
+                    }
+                    if (dSelf <= GameRules.PlayerBody || (dSelf <= chaseTol && dSelf < dFrom) || aimed)
                     {
                         var wasOnUs = (KindOf(s, now) & EntityKind.Aggro) != 0;
                         Entities.TargetH[s] = me; Entities.TargetAt[s] = now;

@@ -56,6 +56,31 @@ public class AggroChaseTests
         melee.Dispose();
     }
 
+    /// <summary>A run leg aimed at us is aggro when it ends within the farthest reach its type has shown: its line passes
+    /// through us and it stops short of us. A WereBear's leg ending 63 u off L1Mage on a line through it was missed (reach
+    /// estimate 49 u, readings up to 70), and its first hit stunned the mage (EldGbl01 20:30:12-13). A leg that passes
+    /// beside us is not.</summary>
+    [Fact]
+    public void A_run_aimed_through_us_is_aggro_within_the_farthest_reach_seen()
+    {
+        using var t = Near(3040, 5300, 5000);
+        t.Ctx.World.Knowledge = t.Ctx.Knowledge;
+        var mob = t.Ctx.World.Entities.MobId(t.Ctx.World.Entities.SlotOf(3040));
+        foreach (var r in new[] { 10.0, 14, 20, 70 }) t.Ctx.Knowledge.Sample(mob, Fiesta.Bot.Services.MobFact.Reach, r);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityMoved, h: 3040, h2: 1, a: (uint)(px + 165), b: (uint)py, x: (uint)(px + 63), y: (uint)py, c: 110);
+        t.Tick();
+        Assert.True(OnUs(t, 3040));                         // 63 u off, on a line through us
+        using var b = Near(3041, 5300, 5060);
+        b.Ctx.World.Knowledge = b.Ctx.Knowledge;
+        var mob2 = b.Ctx.World.Entities.MobId(b.Ctx.World.Entities.SlotOf(3041));
+        foreach (var r in new[] { 10.0, 14, 20, 70 }) b.Ctx.Knowledge.Sample(mob2, Fiesta.Bot.Services.MobFact.Reach, r);
+        var (qx, qy) = b.Ctx.World.Self.Pos;
+        b.Ev(InboundKind.EntityMoved, h: 3041, h2: 1, a: (uint)(qx + 165), b: (uint)(qy + 60), x: (uint)(qx + 63), y: (uint)(qy + 60), c: 110);
+        b.Tick();
+        Assert.False(OnUs(b, 3041));                        // its line passes 60 u beside us
+    }
+
     /// <summary>A chaser that runs off out of its sight of us has given up, whichever way its home lies: a D_BoneImp that left
     /// view and came back mid-chase (its 'first seen' on the chase) ran home and stayed 'on us', and L1Cleric walked 20 s
     /// after it into its pack (GblDn01 23:37:20).</summary>
