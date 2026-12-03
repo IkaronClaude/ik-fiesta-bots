@@ -679,6 +679,25 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         return Ctx.Atlas.Route(W.Map.MapId, px, py, m.Id) is { } r ? r.Hops.Count : -1;
     }
 
+    /// <summary>The way out of this map nearest by walking (WorldAtlas.ExitHop): the map its gate leads to, the gate's spot
+    /// and the walk; ("", -1, -1, -1) none known. Maps the bot refuses are left out. A flight in the saddle from a train it
+    /// outruns rides out through it: in PriDn01 L1Cleric's flight steps stayed inside ~1,000 u among nine mobs for 34 s - no
+    /// gate in view, every step 'away (no clear spot)' - until one led into six of them, dead from full HP (05:57:45).
+    /// (Kept for the map and a 250 u cell: a flight asks at every step.)</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached, Alloc = Alloc.LuaString)]
+    public (string Map, double X, double Y, double Walk) ExitGate()
+    {
+        var (px, py) = W.Self.Pos;
+        var key = (W.Map.MapId, (int)(px / 250), (int)(py / 250));
+        if (_exitKey == key) return _exit;
+        _exitKey = key;
+        var hop = Ctx.Atlas.ExitHop(W.Map.MapId, px, py, Ctx.Refused);
+        _exit = hop is { } e && Ctx.Data.Map(e.To) is { } m ? (m.MapName, e.X, e.Y, e.Walk) : ("", -1, -1, -1);
+        return _exit;
+    }
+    private (int, int, int) _exitKey = (-1, 0, 0);
+    private (string, double, double, double) _exit = ("", -1, -1, -1);
+
     /// <summary>Route cost (world units) from here to a map (-1 no known route).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)]
     public double Cost(string map) => Ctx.Data.Map(map) is { } m ? Ctx.Atlas.MapDistance(W.Map.MapId, m.Id) : -1;

@@ -132,6 +132,24 @@ public class ReplanTests
         Assert.True(pass > 75, $"the step ({x - px:0},{y - py:0}) runs through the mob on us 150 u east (passes at {pass:0} u)");
     }
 
+    /// <summary>A map's nearest way out by walking is found from the gates the atlas knows, whether or not one is in view (a
+    /// flight in the saddle rides out through it: L1Cleric's steps stayed inside ~1,000 u of PriDn01 among nine mobs, 05:57).
+    /// An avoided map is not a way out.</summary>
+    [Fact]
+    public void The_nearest_known_way_out_of_a_map_is_found()
+    {
+        var a = Fiesta.Bot.Services.WorldAtlas.CreateEmpty();
+        Assert.Null(a.ExitHop(1, 500, 500));
+        a.LearnGate(1, 100, 100, 2);
+        a.LearnGate(1, 3000, 3000, 3);
+        var near = a.ExitHop(1, 2600, 2600);
+        Assert.NotNull(near);
+        Assert.Equal(3, near!.Value.To);
+        Assert.Equal(3000, near.Value.X);
+        var other = a.ExitHop(1, 2600, 2600, m => m == 3);
+        Assert.Equal(2, other!.Value.To);
+    }
+
     /// <summary>A flight holds its heading: the next step a moment later does not run back the way it came for nothing (each
     /// re-aim started from nothing: L1Sentinel3 ran 240 u south, north, north under KaraTemplers and died, EldPri01 04:05:48).
     /// With the chaser gone from view, every direction scores alike and the first one (east) is a reversal.</summary>

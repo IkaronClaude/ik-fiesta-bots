@@ -288,6 +288,40 @@ public sealed class WorldAtlas
         return n;
     }
 
+    /// <summary>The way out of a map nearest by walking from (fx, fy): the gate (not a town portal: that takes an NPC's
+    /// menu) at the end of the shortest walk to any other map the graph knows - its spot on this map, the map it leads to,
+    /// and the walk; null when no way out is known. <paramref name="avoid"/>: maps not to leave for.</summary>
+    public (double X, double Y, int To, double Walk)? ExitHop(int fromMap, double fx, double fy, Func<int, bool>? avoid = null)
+    {
+        lock (_gate)
+        {
+            if (!_nodesByMap.TryGetValue(fromMap, out var starts)) return null;
+            var n = _nodes.Count;
+            var dist = new double[n];
+            Array.Fill(dist, double.PositiveInfinity);
+            var pq = new PriorityQueue<int, double>();
+            foreach (var s in starts) { dist[s] = Dist(fx, fy, _nodes[s].X, _nodes[s].Y); pq.Enqueue(s, dist[s]); }
+            while (pq.TryDequeue(out var u, out var du))
+            {
+                if (du > dist[u]) continue;
+                // (in walk order: the first node with a gate out is the nearest way out)
+                foreach (var (v, _, gate) in _adj[u])
+                {
+                    var vm = _nodes[v].Map;
+                    if (vm == fromMap || !gate || _portalLinks.ContainsKey((u, v)) || (avoid is not null && avoid(vm))) continue;
+                    return (_nodes[u].X, _nodes[u].Y, vm, du);
+                }
+                foreach (var (v, c, gate) in _adj[u])
+                {
+                    if (gate || _nodes[v].Map != fromMap) continue;
+                    var nd = du + c;
+                    if (nd < dist[v]) { dist[v] = nd; pq.Enqueue(v, nd); }
+                }
+            }
+            return null;
+        }
+    }
+
     /// <summary>Learn a gate seen in the world (its destination is on the gate itself). It lands on the destination
     /// map's regen point until a hop teaches the real arrival (<see cref="LearnArrival"/>). True when new.</summary>
     public bool LearnGate(int mapId, double x, double y, int toMap)
