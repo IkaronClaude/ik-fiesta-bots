@@ -22,6 +22,15 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
         return c.Kills == 0 ? (0, -1, -1, -1, c.Deaths) : (c.Kills, c.KillMs, (double)c.Stones / c.Kills, c.ExpPerKillAt(Ctx.World.Self.Level), c.Deaths);
     }
 
+    /// <summary>Our fights with a mob type at the latest level we fought it: kills, deaths and that level (the record from
+    /// MobCost.ExpLevel on; the all-level counts are in <see cref="Mob"/>).</summary>
+    [LuaFn]
+    public (int Kills, int Deaths, int Level) MobAtLevel(int mobId)
+    {
+        var c = Ctx.World.Economy.Mob(mobId);
+        return (c.LvKills, c.LvDeaths, c.ExpLevel);
+    }
+
     /// <summary>Count the death just suffered against a mob type that did not hit us - the target we died hunting - so its
     /// measured death risk prices what keeps killing us there (a boss whose adds kill us: their hits name the adds only).
     /// Once per death; false when it was counted already.</summary>
