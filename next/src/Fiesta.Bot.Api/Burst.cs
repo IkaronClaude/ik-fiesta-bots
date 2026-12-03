@@ -775,6 +775,10 @@ public static class Burst
         for (var i = 0; i < pn; i++)
             if (pUnknown[i]) { pDps[i] = byPrior ? pPrior[i] : strongest; pVar[i] = byPrior ? pPriorVar[i] : strongestVar; }
         if (restUnknown > 0) { restDps += byPrior ? restPrior : restUnknown * strongest; restVar += byPrior ? restPriorVar : restUnknown * strongestVar; }
+        // ... and the damage over time ticking on us (no attacker: a DoT a mob left, still running, SelfState.DotDps) - a dead
+        // Wd_Prock's ~30 dps ticked through L1Mage's next fight uncounted (WindyCave 02:49:13-29)
+        var dot = w.Self.DotDps(ctx.Now);
+        if (dot > 0) { dps += dot; restDps += dot; }
         double hp = w.Self.Hp;
         var stoneReady = w.Self.HpStones > 0 && f.StoneHeal.N > 0 && (f.LastStoneAt < 0 || f.StoneGap < 0 || ctx.Now - f.LastStoneAt >= f.StoneGap);
         if (stoneReady) hp += Math.Max(0, f.StoneHeal.Mean - ConfidenceSd * f.StoneHeal.Sd);

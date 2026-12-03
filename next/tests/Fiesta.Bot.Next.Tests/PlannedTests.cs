@@ -882,6 +882,22 @@ public class ActionTests
     /// <summary>The distance covered along a leg is summed tick by tick at that tick's speed: a speed change mid-leg (a
     /// dismount, 335 -> 120 u/s) must not rewrite the leg at the new speed and snap our belief back toward its start - 291 u
     /// short of the game's position after L1Sentinel's dismount (EldPri01 04:52:59).</summary>
+    /// <summary>Damage over time ticking on us is counted as incoming once its gap between ticks is seen, and only while it
+    /// still ticks: a dead Wd_Prock's DoT (89 every 3 s) ran through L1Mage's next fight uncounted (WindyCave 02:49:13-29).</summary>
+    [Fact]
+    public void A_dot_ticking_on_us_is_incoming_damage_while_it_ticks()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var me = t.Ctx.World.Self.Handle;
+        t.Ev(InboundKind.Damage, h: -1, h2: me, a: 89, b: 600, c: 89); t.Tick();
+        Assert.Equal(0, t.Ctx.World.Self.DotDps(t.Clock.NowMs));             // one tick: its gap is not known yet
+        t.Clock.NowMs += 3000; t.Ev(InboundKind.Damage, h: -1, h2: me, a: 89, b: 511, c: 89); t.Tick();
+        Assert.InRange(t.Ctx.World.Self.DotDps(t.Clock.NowMs), 28, 31);       // 89 a tick, ~3 s apart
+        t.Clock.NowMs += 5000; t.Tick();
+        Assert.Equal(0, t.Ctx.World.Self.DotDps(t.Clock.NowMs));             // it stopped ticking
+    }
+
     /// <summary>A ride takes us out of battle mode: the first cast after a dismount was refused 0x0FC0 (73 of 77 such refusals
     /// followed a ride since our last CHANGEMODE, 2026-12-03 02:00-03:07).</summary>
     [Fact]

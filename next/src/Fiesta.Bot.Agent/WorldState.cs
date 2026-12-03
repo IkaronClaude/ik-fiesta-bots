@@ -111,6 +111,28 @@ public sealed class SelfState
     public int StatPoints { get; internal set; }
     /// <summary>Last time we were hit (ms), -1 never.</summary>
     public long LastHitAt { get; internal set; } = -1;
+    // damage over time ticking on us (a DOTDAMAGE with no attacker), per abstate: its last tick, the gap between its ticks
+    // (0 until two were seen) and the damage of a tick
+    private readonly Dictionary<int, (long At, long Gap, long Dmg)> _dots = new();
+    internal void DotTick(int abstate, long dmg, long now)
+    {
+        var gap = _dots.TryGetValue(abstate, out var d) && now - d.At is > 0 and var g && (d.Gap <= 0 || g <= d.Gap * 3) ? now - d.At : 0;
+        _dots[abstate] = (now, gap > 0 ? gap : d.Gap, dmg);
+    }
+    /// <summary>Damage per second of the damage over time ticking on us now: each abstate whose gap between ticks was seen
+    /// and whose last tick came within 1.5 gaps (measured only - a first tick counts once the second shows its gap). A dead
+    /// Wd_Prock's DoT (~30 dps) ticked through L1Mage's next fight uncounted; it lost it with the mob at 82 HP (WindyCave
+    /// 02:49:13-29).</summary>
+    public double DotDps(long now)
+    {
+        double s = 0;
+        foreach (var kv in _dots)
+        {
+            var (at, gap, dmg) = kv.Value;
+            if (gap > 0 && now - at <= gap * 3 / 2) s += dmg * 1000.0 / gap;
+        }
+        return s;
+    }
     /// <summary>Last time we hit something (ms), -1 never.</summary>
     public long LastHitOutAt { get; internal set; } = -1;
     /// <summary>Resting in the tent (pitched, acked by the server): HP and SP come back; the character cannot act.</summary>
@@ -1322,6 +1344,8 @@ public sealed class WorldState
                 {
                     Self.LastHitAt = now;
                     var dmg = e.A >= 0 ? e.A : Math.Max(0, (long)Self.Hp - e.B);
+                    // a tick of damage over time (DOTDAMAGE: no attacker, its abstate)
+                    if (e.Kind == InboundKind.Damage && e.Handle < 0 && e.C > 0) Self.DotTick((int)e.C, dmg, now);
                     if (e.B >= 0) { Self.Hp = e.B; ev.Raise(EventKind.HpChanged, e.B, (long)Self.MaxHp); }
                     var s = Entities.SlotOf(e.Handle);
                     // a swing begun before our last spawn (a revive, a map entry) was aimed at where we were then: the game
