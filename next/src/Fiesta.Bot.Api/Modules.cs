@@ -2043,6 +2043,11 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
             if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) == 0 || W.Entities.ChaseFrom(s[i]) is not { } c0) continue;
             ax[na] = c0.X; ay[na] = c0.Y; a0[na] = MoveController.Dist(c0.X, c0.Y, px, py); na++;
         }
+        // the flight's heading so far (the last step, a moment ago, this map): a step back along it pays its share of the
+        // step - a reversal runs back over ground the chasers hold. Each re-aim started from nothing and L1Sentinel3's steps
+        // went (7436,10264) -> (7436,10024) -> (7436,10264) -> (7436,10294) under KaraTemplers that never lost reach, dead
+        // from 85 % (EldPri01 04:05:44-56). A chaser in the way still turns it (its pass is worth more than the charge).
+        var holds = _fleeAt >= 0 && Ctx.Now - _fleeAt <= FleeHeadingMs && _fleeMap == W.Map.MapId;
         for (var scale = 1.0; scale >= 0.25; scale /= 2)
         {
             double bx = -1, by = -1, best = double.NegativeInfinity;
@@ -2083,12 +2088,25 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
                     for (var j = 0; j < na; j++) gain = Math.Min(gain, MoveController.Dist(ax[j], ay[j], x, y) - a0[j]);
                     score += gain;
                 }
+                if (holds)
+                {
+                    var dot = Math.Cos(a) * _fleeHx + Math.Sin(a) * _fleeHy;
+                    if (dot < 0) score += dot * d;
+                }
                 if (score > best) { best = score; bx = x; by = y; }
             }
-            if (bx >= 0) return (bx, by);
+            if (bx >= 0)
+            {
+                var len = Math.Max(1e-6, MoveController.Dist(px, py, bx, by));
+                _fleeHx = (bx - px) / len; _fleeHy = (by - py) / len; _fleeAt = Ctx.Now; _fleeMap = W.Map.MapId;
+                return (bx, by);
+            }
         }
         return (-1, -1);
     }
+    private double _fleeHx, _fleeHy; private long _fleeAt = -1; private int _fleeMap = -1;
+    /// <summary>How long a flight's heading holds between its steps (bot behaviour: a few re-aims).</summary>
+    public const long FleeHeadingMs = 5000;
     /// <summary>Directions fleeStep tries (bot behaviour).</summary>
     public const int FleeDirections = 16;
     // the closest a straight run from (ax,ay) to (bx,by) comes to (mx,my)

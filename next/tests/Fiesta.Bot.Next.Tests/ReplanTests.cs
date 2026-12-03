@@ -132,6 +132,30 @@ public class ReplanTests
         Assert.True(pass > 75, $"the step ({x - px:0},{y - py:0}) runs through the mob on us 150 u east (passes at {pass:0} u)");
     }
 
+    /// <summary>A flight holds its heading: the next step a moment later does not run back the way it came for nothing (each
+    /// re-aim started from nothing: L1Sentinel3 ran 240 u south, north, north under KaraTemplers and died, EldPri01 04:05:48).
+    /// With the chaser gone from view, every direction scores alike and the first one (east) is a reversal.</summary>
+    [Fact]
+    public void A_flee_step_holds_the_flights_heading()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        var me = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)(px + 150), y: (uint)py);   // on us, east
+        t.Ev(InboundKind.Damage, h: 2001, h2: me, a: 5, b: 1);
+        t.Tick(2);
+        var nav = new Fiesta.Bot.Api.NavModule(t.Ctx);
+        var (x1, _) = nav.FleeStep(240);
+        Assert.True(x1 < px, "the first step leads away from the chaser east");
+        t.Ev(InboundKind.EntityLeft, h: 2001);
+        t.Clock.NowMs += 1000; t.Tick();
+        var (x2, y2) = nav.FleeStep(240);
+        Assert.True(x2 >= 0, "no step");
+        Assert.True(x2 - px <= 0, $"the next step ({x2 - px:0},{y2 - py:0}) runs back east the way it came");
+    }
+
     /// <summary>A flee step that would cross the sight of a mob not on us yet is priced by that crossing, not only by where it
     /// ends: a step ending outside two KingSpiders' sight ran through it, they joined, 4 on L1Sentinel3 became 6, dead
     /// (EldPriDn01 03:51:35-03:52:15).</summary>
