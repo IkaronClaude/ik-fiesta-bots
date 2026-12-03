@@ -502,22 +502,27 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>A spot for a rest: as <see cref="SafeSpot"/>, and clear of the spawn areas of every hostile type that would
     /// notice us, by its sight (any facing) - mobs respawn there, and a tent in their sight is broken off: L1Joker's rest at
     /// 52 % on EldPri02 ended 22 s in when a MiniLips came from 118 u (21:42:27-49). -1,-1 none.</summary>
+    /// <remarks>Clear: the spot is also outside every hostile spawn area's sight (false: only the live mobs are cleared - the
+    /// farther fallback). A walk for the respawns' sight alone is worth it only to a clear one: L1Mage walked to three
+    /// live-clear spots in EldCem02's Ghost spawn and pitched in its sight anyway (22:22:42-54).</remarks>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
-    public (double X, double Y) RestSpot(double r)
+    public (double X, double Y, bool Clear) RestSpot(double r)
     {
         var (qx, qy) = W.Self.Pos;
         if (r == _restR && W.Map.MapId == _restMap && Ctx.Now - _restAt < SafeSpotCacheMs && MoveController.Dist(qx, qy, _restQx, _restQy) < SafeSpotCacheMove)
-            return _rest;
+            return (_rest.X, _rest.Y, _restClear);
         // ... and farther when nothing near is clear: in a dense grind no spot within r cleared even the live mobs, the tent
         // went up in a watcher's sight and folded seconds later (NextA 21:52:39, an ArchonJuinor 89 u later; L1Joker 21:52:18).
         // Twice the reach, clear of the respawns first, else of the live mobs only (each search bounded by SafeSpotSearches)
         _rest = SafeSpotNow(r, spawns: true);
         if (_rest.X < 0) _rest = SafeSpotNow(2 * r, spawns: true);
+        _restClear = _rest.X >= 0;
         if (_rest.X < 0) _rest = SafeSpotNow(2 * r);
         _restR = r; _restMap = W.Map.MapId; _restAt = Ctx.Now; _restQx = qx; _restQy = qy;
-        return _rest;
+        return (_rest.X, _rest.Y, _restClear);
     }
     private (double X, double Y) _rest = (-1, -1); private double _restR = -1, _restQx, _restQy; private int _restMap = -1; private long _restAt = long.MinValue / 2;
+    private bool _restClear;
     // the spawn areas of this map whose type would notice us, each with its sight round it (any facing), for one search
     private readonly List<(double X, double Y, double HalfW, double HalfH, double Sight)> _respawn = new();
     private void FillRespawn()
