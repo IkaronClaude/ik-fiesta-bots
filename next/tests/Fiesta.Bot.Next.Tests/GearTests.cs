@@ -165,6 +165,26 @@ public class GearTests
         Assert.Equal(t.Ctx.Data.Item(GoodSword)!.BuyPrice, items.ShopUpgradePrice(901));
     }
 
+    /// <summary>A piece sold for coins (the client's ItemMoney) is no upgrade to buy while the bag lacks them, whatever its
+    /// cen price: L1Cleric went back to RouVal01 at each level-up for Safety Boots sold for 3 Iyzel coins, refused 0x020F
+    /// 'You cannot trade due to lack of coins.' (04:49, 05:38).</summary>
+    [Fact]
+    public void A_shop_piece_sold_for_coins_we_lack_is_not_an_upgrade_to_buy()
+    {
+        using var t = Bot();
+        t.Tick(2);
+        if (t.Ctx.Knowledge is not KnowledgeStore ks || t.Ctx.Data is not TestData d) return;
+        var items = new Fiesta.Bot.Api.ItemsModule(t.Ctx);
+        ks.ShopOpened(902, "TestMap", 0, 0);
+        ks.ShopSells(902, GoodSword);                                     // nothing in the main hand: an upgrade
+        Assert.Equal(t.Ctx.Data.Item(GoodSword)!.BuyPrice, items.ShopUpgradePrice(902));
+        d.Coins[GoodSword] = (Boots, 3);                                  // ... sold for three of an item we do not hold
+        var fresh = new Fiesta.Bot.Api.ItemsModule(t.Ctx);
+        Assert.True(fresh.CoinPriced(GoodSword));
+        Assert.Equal(0, fresh.ShopUpgradePrice(902));                     // the list holds nothing for us
+        Assert.False(fresh.CoinPriced(Boots));                            // a cen-priced piece stays one
+    }
+
     /// <summary>A ring's worth is the stats it grants (GradeItemOption), not its empty ItemInfo numbers: scored 0, no ring or
     /// earring was ever an upgrade and L1Sentinel's slots stayed empty at level 61.</summary>
     [Fact]
