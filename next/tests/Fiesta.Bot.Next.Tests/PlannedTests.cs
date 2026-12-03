@@ -90,6 +90,25 @@ public sealed class TestBot : IDisposable
 }
 
 /// <summary>Client data stand-in: one mob (body 50), one damage skill (range 100, 1 s cooldown, 5 SP).</summary>
+public sealed class TeamFightsTests
+{
+    /// <summary>The team's fights with a mob type count where the teammate's level lies near ours, never our own twice:
+    /// one death in 23 fights priced a type L1Sentinel3's teammates had killed 306 times without a death as a loss.</summary>
+    [Fact]
+    public void Teammates_fights_near_our_level_are_pooled()
+    {
+        var b = new Fiesta.Bot.Services.TeamBoard();
+        b.Fought("NextA", 331, 63, 273, 0);
+        b.Fought("L1Archer", 331, 62, 33, 0);
+        b.Fought("L1Mage", 331, 41, 5, 2);          // far below our level: not counted
+        b.Fought("L1Sentinel3", 331, 62, 2, 1);     // our own: not counted
+        Assert.Equal((306, 0), b.TeamFights("L1Sentinel3", 331, 63, 3));
+        Assert.Equal((0, 0), b.TeamFights("L1Sentinel3", 52, 63, 3));
+        b.Fought("NextA", 331, 63, 274, 1);         // a refresh replaces the record
+        Assert.Equal((307, 1), b.TeamFights("L1Sentinel3", 331, 63, 3));
+    }
+}
+
 public sealed class TestData : IClientData
 {
     public static readonly MobInfoRow M = new(1, "TestMob", "Test Mob", 10, 500, 30, 100, false, 1000, 1, 0, 1, false);

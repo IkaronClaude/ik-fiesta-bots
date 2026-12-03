@@ -23,6 +23,27 @@ public sealed class TeamBoard
     public void WorkAt(string name, string map, double x, double y, double r, int mob, long now) =>
         _work[name] = new TeamWork(name, map, x, y, r, mob, now);
 
+    // what each character measured against a mob type at its level (kills, deaths), per type: the team's evidence on it
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, System.Collections.Concurrent.ConcurrentDictionary<string, (int Level, int Kills, int Deaths)>> _fights = new();
+
+    /// <summary>Say (or refresh) what a character measured against a mob type at a level: its kills and deaths there.</summary>
+    public void Fought(string name, int mob, int level, int kills, int deaths) =>
+        _fights.GetOrAdd(mob, _ => new(StringComparer.Ordinal))[name] = (level, kills, deaths);
+
+    /// <summary>The other characters' kills and deaths against a mob type, each counted where its level lies within
+    /// <paramref name="span"/> of <paramref name="level"/>.</summary>
+    public (int Kills, int Deaths) TeamFights(string me, int mob, int level, int span)
+    {
+        int k = 0, d = 0;
+        if (!_fights.TryGetValue(mob, out var by)) return (0, 0);
+        foreach (var kv in by)
+        {
+            if (kv.Key == me || Math.Abs(kv.Value.Level - level) > span) continue;
+            k += kv.Value.Kills; d += kv.Value.Deaths;
+        }
+        return (k, d);
+    }
+
     /// <summary>A character's work is over.</summary>
     public void WorkDone(string name) => _work.TryRemove(name, out _);
 
