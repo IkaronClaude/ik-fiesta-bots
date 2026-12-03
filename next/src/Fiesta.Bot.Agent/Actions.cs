@@ -504,6 +504,7 @@ public static class ErrorCodes
         0x0A84 => "tent: not on this map",
         0x0A85 => "tent: no mini-house skin",
         0x0A86 => "tent: not while feared",
+        0x0701 => "not usable now: an abnormal state is on us (\"Cannot use the item due to an Abnormal State.\" - seen: a mount summon 10 s into a goblin fight)",
         0x070B => "the skill is learned already (seen: a second book of a skill just learned)",
         0x0717 => "the recipe's production field is not chosen (seen: read after choosing the field)",
         0x0B01 => "made / chosen",
