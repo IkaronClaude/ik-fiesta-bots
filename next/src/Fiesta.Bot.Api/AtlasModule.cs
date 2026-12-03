@@ -108,7 +108,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             if (EmptyArea(a, mobId)) continue;
             var c = CostTo(a.MapId, a.X, a.Y); if (c < bc) { bc = c; best = a; }
         }
-        return best is { } b ? (MapName(b.MapId), b.X, b.Y, Math.Max(100, Math.Min(b.HalfW, b.HalfH))) : ("", -1, -1, -1);
+        return best is { } b ? (MapName(b.MapId), b.X, b.Y, Math.Max(100, b.Extent)) : ("", -1, -1, -1);
     }
     private readonly HashSet<(int, string)> _saidConflict = new();
 
@@ -384,7 +384,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             // the danger learned there (deaths / big HP losses to mobs above our level, weighed for us now - as a quest's spot
             // is priced): each expected death halves the spot's worth. Density alone sent L1Cleric to grind in ValDn01's
             // dungeon, where it died at once (03:18:55 -> 03:20:21) and before (02:45)
-            var danger = MapName(a.MapId) is { Length: > 0 } mn ? Danger(mn, a.X, a.Y, Math.Max(150, Math.Min(a.HalfW, a.HalfH))) : 0;
+            var danger = MapName(a.MapId) is { Length: > 0 } mn ? Danger(mn, a.X, a.Y, Math.Max(150, a.Extent)) : 0;
             // ... and what a lone pull there wakes: density counts the band's areas within 1500, and in a dungeon that
             // density is the packs - L1Cleric's band picked ValDn01 and it died ~30 times an hour there (1 % of lv 25 for
             // an hour) while L1Archer of the same band ground RouVal02's open field at 20-30k exp/h (06:30-07:35)
@@ -405,8 +405,8 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         }
         _grindTypes.Clear();
         foreach (var (mob, t) in byType.OrderByDescending(kv => kv.Value.Score).Take(GrindTypesMax))
-            _grindTypes.Add((mob, (MapName(t.A.MapId), t.A.X, t.A.Y, Math.Max(150, Math.Min(t.A.HalfW, t.A.HalfH)), t.A.MobId)));
-        return best is { } b ? (MapName(b.MapId), b.X, b.Y, Math.Max(150, Math.Min(b.HalfW, b.HalfH)), b.MobId) : ("", -1, -1, -1, -1);
+            _grindTypes.Add((mob, (MapName(t.A.MapId), t.A.X, t.A.Y, Math.Max(150, t.A.Extent), t.A.MobId)));
+        return best is { } b ? (MapName(b.MapId), b.X, b.Y, Math.Max(150, b.Extent), b.MobId) : ("", -1, -1, -1, -1);
     }
 
     // how many spawn areas round area i would join a pull at its centre: types that notice us (not a gather object, their

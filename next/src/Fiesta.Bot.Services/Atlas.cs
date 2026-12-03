@@ -4,7 +4,13 @@ namespace Fiesta.Bot.Services;
 public readonly record struct MapSpot(int MapId, double X, double Y);
 
 /// <summary>A mob spawn region (MobCoordinate): centre and half extents.</summary>
-public readonly record struct SpawnArea(int MobId, int MapId, double X, double Y, double HalfW, double HalfH);
+public readonly record struct SpawnArea(int MobId, int MapId, double X, double Y, double HalfW, double HalfH)
+{
+    /// <summary>How far from the centre its mobs spawn: the longer half-side (a circle's radius). A work zone sized by the
+    /// shorter one covered a strip's middle only - GoldCave's Wd_Pinky area is 212 x 1027 u, its zone was r 150, and NextA
+    /// read every fight 300-500 u up the strip as 'far from the zone' and rode back to its empty centre (10:11-10:12).</summary>
+    public double Extent => Math.Max(HalfW, HalfH);
+}
 
 /// <summary>One map change of a route: leave <see cref="From"/> through the gate at (X, Y) into <see cref="To"/>, or - when
 /// <see cref="Portal"/> is not -1 - through the town portal standing at (X, Y), asking it for that portal index.</summary>
