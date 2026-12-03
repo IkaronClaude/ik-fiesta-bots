@@ -316,8 +316,9 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     public (string Map, double X, double Y, double R, int MobId) GrindSpotFor(int minLv, int maxLv, int mobId)
     {
         Grind(minLv, maxLv);
-        foreach (var (mob, spot) in _grindTypes) if (mob == mobId) return spot;
-        return ("", -1, -1, -1, -1);
+        // (every type of the band, not only the four GrindTypes ranks: the plan also prices the types it has worked - Urg's
+        // mob 331, a kill every 12 s for NextA, fell out of its lv-54-60 band's four and was never priced, 12:52)
+        return _grindSpots.TryGetValue(mobId, out var spot) ? spot : ("", -1, -1, -1, -1);
     }
     /// <summary>How many of a band's types the plan may price (bot behaviour: each costs a walk and a kill estimate).</summary>
     public const int GrindTypesMax = 4;
@@ -363,6 +364,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         _grind = GrindSpotScan(minLv, maxLv);
     }
     private readonly List<(int Mob, (string Map, double X, double Y, double R, int MobId) Spot)> _grindTypes = new();
+    private readonly Dictionary<int, (string Map, double X, double Y, double R, int MobId)> _grindSpots = new();
     private (int, int, int, int) _grindKey = (-1, -1, -1, -1);   // (here, band, maps avoided)
     private long _grindAt = long.MinValue / 2;
     private (string Map, double X, double Y, double R, int MobId) _grind;
@@ -397,11 +399,12 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
                 parts[a.MobId] = (n, danger, joiners, walk);
             }
         }
-        _grindAll.Clear();
+        _grindAll.Clear(); _grindSpots.Clear();
         foreach (var (mob, t) in byType)
         {
             var pp = parts[mob];
             _grindAll.Add((mob, MapName(t.A.MapId), t.Score, pp.N, pp.Danger, pp.Joiners, pp.Walk));
+            _grindSpots[mob] = (MapName(t.A.MapId), t.A.X, t.A.Y, Math.Max(150, t.A.Extent), t.A.MobId);
         }
         _grindTypes.Clear();
         foreach (var (mob, t) in byType.OrderByDescending(kv => kv.Value.Score).Take(GrindTypesMax))
