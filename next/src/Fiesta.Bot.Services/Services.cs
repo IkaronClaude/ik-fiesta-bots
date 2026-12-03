@@ -160,6 +160,26 @@ public sealed record QuestDef(int Id, string Name, int MinLevel, int MaxLevel, b
     /// none, its item from the instance read as one with no source and NextA went grinding (2026-12-02 22:43).</summary>
     public int Scenario => _scenario ??= ParseScenario();
     private int? _scenario;
+    /// <summary>The items the quest's own scripts hand over while it runs (CREATE_ITEM in its [SCRIPT_START] or
+    /// [SCRIPT_DOING]; its [SCRIPT_END] ones are rewards): Milk Delivery 5's three bottles come with the accept.</summary>
+    public IReadOnlySet<int> ScriptItems => _scriptItems ??= ParseScriptItems();
+    private HashSet<int>? _scriptItems;
+    private HashSet<int> ParseScriptItems()
+    {
+        var set = new HashSet<int>();
+        foreach (var section in new[] { "[SCRIPT_START]", "[SCRIPT_DOING]" })
+        {
+            var s = Script; var a = s.IndexOf(section, StringComparison.Ordinal);
+            if (a < 0) continue;
+            var b = s.IndexOf("[SCRIPT_", a + section.Length, StringComparison.Ordinal); if (b < 0) b = s.Length;
+            foreach (var line in s[a..b].Split('\n'))
+            {
+                var t = line.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+                if (t.Length >= 2 && t[0] == "CREATE_ITEM" && int.TryParse(t[1], out var id)) set.Add(id);
+            }
+        }
+        return set;
+    }
     private int ParseScenario()
     {
         var start = ScenarioIn("[SCRIPT_START]");

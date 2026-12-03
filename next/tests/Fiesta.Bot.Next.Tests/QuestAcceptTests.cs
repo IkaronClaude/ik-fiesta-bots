@@ -44,6 +44,26 @@ public class QuestAcceptTests
         Assert.False(q.ScenarioChain(60105));
     }
 
+    /// <summary>A quest needing an item that no mob drops and no script of the quest hands over cannot be finished by
+    /// hunting: L1Sentinel3 hunted mob 2022 for Fragrance Grass of Obey 2 (its one mob item had dropped) at '975 exp/s'
+    /// while four field items stood open (2026-12-03 02:08-02:12). Milk Delivery 5's bottles come from its start script.</summary>
+    [Fact]
+    public void A_quest_item_no_mob_drops_and_no_script_gives_is_unsourced()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        Assert.Contains(3239, d.Quest(332)!.ScriptItems);              // CREATE_ITEM 3239 3 in its [SCRIPT_START]
+        using var t = new TestBot(d);
+        t.Tick(2);
+        var q = new Fiesta.Bot.Api.QuestsModule(t.Ctx);
+        Assert.Equal(0, q.Unsourced(332, true));                        // the giver hands the bottles over
+        Assert.Equal(4, q.Unsourced(460, true));                        // 2600, 2601, 2602, 2619: no mob, no script
+        var scenarios = 0;
+        foreach (var jc in new[] { 60101, 60102, 60104, 60105 })          // the job change's instance quests: their instance
+            if (d.Quest(jc) is { Scenario: >= 0 }) { scenarios++; Assert.Equal(0, q.Unsourced(jc, true)); }
+        Assert.True(scenarios > 0);
+    }
+
     /// <summary>A quest give-up's answer is logged, a refusal said so: L1Archer's board prune said 'giving up quest 118'
     /// while the drop was refused (code 0x0B49) and the quest stayed in its log (2026-12-03 01:14:53).</summary>
     [Fact]

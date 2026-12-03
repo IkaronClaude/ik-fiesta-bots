@@ -907,7 +907,9 @@ public sealed partial class SkillsModule(AgentContext ctx) : ApiModule(ctx)
                 var haveStep = have >= 0 ? D.Skill(have)?.Step ?? 0 : 0;
                 if (sk.Step > haveStep) { n++; parts.Add($"{sk.Name} {haveStep}->{sk.Step}"); }
             }
-            Ctx.Log.Text(LogCategory.Script, LogLevel.Info, $"skills behind at level {lv}: {n} [{string.Join(", ", parts)}]", CallingLayer);
+            // (a Note: it is worked out once per level / skill learned / class / fame, and it is what sends a bot touring
+            // masters - L1Sentinel3 asked every NPC of Eld for 'our books' at 61 and nothing in the tail said which, 02:00)
+            Ctx.Log.Text(LogCategory.Script, LogLevel.Note, $"skills behind at level {lv}: {n} [{string.Join(", ", parts)}]", CallingLayer);
         }
         _behindLv = lv; _behindKnown = known; _behindClass = cls; _behindFame = fame; _behind = n;
         return n;
@@ -1629,6 +1631,25 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>Objective count.</summary>
     [LuaFn] public int Objectives(int q) => Ctx.Data.Quest(q)?.Objectives.Count ?? -1;
+    /// <summary>Open item objectives that nothing we do supplies: no mob drops the item (no mob on the objective) and no
+    /// script of the quest hands it over (QuestDef.ScriptItems); <paramref name="fresh"/> counts as from an accept (nothing
+    /// in the bag yet). Such a quest is not finished by hunting - L1Sentinel3 hunted mob 2022 for Fragrance Grass of Obey 2
+    /// at '975 exp/s' with four field items open (2026-12-03 02:08); L1Mage held ~20 such quests at 40.</summary>
+    [LuaFn]
+    public int Unsourced(int q, bool fresh)
+    {
+        // (a scenario quest's items come from its instance - the job change's own quests among them)
+        if (Ctx.Data.Quest(q) is not { } def || def.Scenario >= 0) return 0;
+        var n = 0;
+        foreach (var o in def.Objectives)
+        {
+            if (o.Kind != QuestObjectiveKind.Collect || o.MobId >= 0 || o.ItemId <= 0) continue;
+            if (def.ScriptItems.Contains(o.ItemId)) continue;
+            var have = fresh ? 0 : Ctx.World.Bag.Count(o.ItemId);
+            if (have < o.Need) n++;
+        }
+        return n;
+    }
     /// <summary>Objective i: kind (quests.KILL/COLLECT/TALK...), mob id, item id, need.</summary>
     [LuaFn]
     public (int Kind, int MobId, int ItemId, int Need) Objective(int q, int i)
