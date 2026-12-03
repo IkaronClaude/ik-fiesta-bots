@@ -1766,7 +1766,7 @@ public sealed class TripFightLearner
     /// <summary>The margin round a spawn area that counts as inside it: the route search's own.</summary>
     public const double AreaMargin = 300;
     private long _at = -1; private int _map = -1; private double _x, _y;
-    private bool _fighting; private long _foughtMs;
+    private bool _fighting; private long _foughtMs; private bool _fleeing;
     private readonly HashSet<int> _types = new();
     // the types that hit us on a trip in the last sample, and whether we were alive on one: a death that follows is a trip
     // death of each (Economy.TripDied - routes price a walk through their areas by it). L1Sentinel died 3,745 u short of its
@@ -1850,6 +1850,12 @@ public sealed class TripFightLearner
             {
                 var share = dt / _types.Count;
                 foreach (var t in _types) w.Economy.TripFought(t, share);
+                // ... and the flight itself, once, to each type chasing as it began (Economy.TripFlights)
+                if (!_fleeing)
+                {
+                    _fleeing = true;
+                    foreach (var t in _types) w.Economy.TripFled(t);
+                }
                 _fighting = true; _foughtMs += dt;
                 return;
             }
@@ -1861,6 +1867,7 @@ public sealed class TripFightLearner
 
     private void EndFight(AgentContext ctx)
     {
+        _fleeing = false;
         if (!_fighting) return;
         _fighting = false;
         if (ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Info))

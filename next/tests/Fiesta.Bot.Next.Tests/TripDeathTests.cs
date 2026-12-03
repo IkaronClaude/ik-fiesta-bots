@@ -74,6 +74,24 @@ public class TripDeathTests
             t.Clock.NowMs += 300; t.Tick();
         }
         Assert.True(t.Ctx.World.Economy.Mob(1).TripFightMs >= 1000, $"trip time lost to the train: {t.Ctx.World.Economy.Mob(1).TripFightMs} ms");
+        // ... and that flight is counted once, as one flight off a trip, to the type that chased
+        Assert.Equal(1, t.Ctx.World.Economy.Mob(1).TripFlights);
+    }
+
+    /// <summary>Flights off trips price a route before any death: L1Joker fled 13 times in CemDn01's corridor, the route read
+    /// 0.00 deaths per pass, and the next pass killed it (2026-12-03 00:57).</summary>
+    [Fact]
+    public void A_types_trip_flights_price_a_route_through_it_before_any_death()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var area = new SpawnArea(1, t.Ctx.World.Map.MapId, 5000, 5000, 200, 200);
+        // 13 flights, no death, 2,000 u walked in its areas
+        var rec = new long[20]; rec[5] = 5000; rec[6] = 2000; rec[19] = 13;
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = rec }), 0, 0);
+        var risk = t.Ctx.World.Economy.TripFlightRisk();
+        Assert.Equal(1.0 / (13 + Economy.FlightRiskPrior), risk, 9);
+        Assert.Equal(13 * risk / (2000 + TravelProcedure.TripStretchPrior), TravelProcedure.TripDeathRate(t.Ctx, area), 9);
     }
 
     /// <summary>A type above us that held us in place prices a ride through its areas as its roots in deaths: Nox's
