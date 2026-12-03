@@ -1358,6 +1358,25 @@ public static class MobSight
         return MoveController.Dist(px, py, ax + t * dx, ay + t * dy);
     }
 
+    /// <summary>The first mob that would notice us (not on us yet, not a gather object) whose sight - its full circle, any
+    /// facing - a walk ON FOOT from where we stand to (tx,ty) passes through; -1 none. On foot nothing is outrun, so no catch
+    /// radius shrinks it (AvoidCircle's, taken at our speed now, is a rider's when we ride).</summary>
+    public static int FootWalkSeenBy(AgentContext ctx, double tx, double ty)
+    {
+        var w = ctx.World; var (fx, fy) = w.Self.Pos;
+        var len = MoveController.Dist(fx, fy, tx, ty);
+        var s = ctx.Scratch(1024);
+        var n = w.Grid.Query((fx + tx) / 2, (fy + ty) / 2, len / 2 + AvoidMargin, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
+        for (var i = 0; i < n; i++)
+        {
+            var sl = s[i];
+            if ((w.KindOf(sl, ctx.Now) & EntityKind.Aggro) != 0 || !Notices(ctx, sl) || GameRules.IsGather(ctx, sl)) continue;
+            var (cx, cy, r) = Circle(ctx, sl, anyFacing: true);
+            if (SegDist(cx, cy, fx, fy, tx, ty) < r) return w.Entities.HandleOf(sl);
+        }
+        return -1;
+    }
+
     /// <summary>A mob's reach before it is measured (world units, bot behaviour).</summary>
     public const double ReachPrior = 60;
     /// <summary>Below this speed ratio (the mob's run speed over ours) a mob that sees us is outrun.</summary>
