@@ -377,6 +377,7 @@ public sealed class BotRuntime
         ctx.World.Self.Seed(login.CharacterName, login.ClassId, _h.Data.ClassFamily(login.ClassId), login.Level);
         ctx.Learners.Add(new AggroLearner());
         ctx.Learners.Add(new QuestKillLog());
+        ctx.Learners.Add(new QuestGiveUpLog());
         ctx.Learners.Add(new LeashLearner());
         ctx.Learners.Add(new DangerLearner());
         ctx.Learners.Add(new StunLearner());
