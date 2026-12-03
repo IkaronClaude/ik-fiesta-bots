@@ -100,6 +100,10 @@ public sealed class Economy
     }
 
     // ---- per mob type, learned as we play: what a kill costs (time, stones) and pays (exp); deaths by it
+    /// <summary>Kills a type's recent kill time follows (bot behaviour).</summary>
+    public const int RecentKills = 20;
+    /// <summary>Recent kills before that time is used over the lifetime's (bot behaviour).</summary>
+    public const int RecentMin = 3;
     /// <summary>What we measured against one mob type.</summary>
     public struct MobCost
     {
@@ -107,6 +111,13 @@ public sealed class Economy
         public int Kills; public long FightMs; public int Stones; public long Exp; public int Deaths;
         /// <summary>Fights left with the mob alive (their time is in FightMs too: the cost of a kill includes the tries).</summary>
         public int Abandons;
+        /// <summary>A kill's time over the recent kills of this type (ms, an average of about the last <see cref="RecentKills"/>,
+        /// the tries abandoned since the kill before counted in), and how many kills it holds; PendingMs: the abandoned tries
+        /// since the last kill. FightMs / Kills is the lifetime's: L1Joker's Hobs read 17.1 s from its kills at lower levels while
+        /// it killed them in ~7 s at 40, and its whole band priced as a loss (EldCem02, 2026-12-03 00:47).</summary>
+        public long RecentKillMs; public int RecentN; public long PendingMs;
+        /// <summary>A kill's time: the recent kills' once there are a few, else the lifetime's (-1 none).</summary>
+        public readonly double KillMs => RecentN >= RecentMin ? RecentKillMs : Kills > 0 ? (double)FightMs / Kills : -1;
         /// <summary>On trips: ms we spent fighting this type, and the distance walked inside its spawn areas.</summary>
         public long TripFightMs; public long TripStretch;
         /// <summary>Deaths on trips with this type among what hit us: over <see cref="TripStretch"/> the deaths a walk through
@@ -231,6 +242,12 @@ public sealed class Economy
         if (mobId < 0) return;
         var c = _mobs.GetValueOrDefault(mobId);
         c.Kills++; if (firstHitAt >= 0) c.FightMs += now - firstHitAt;
+        if (firstHitAt >= 0)
+        {
+            var sample = now - firstHitAt + c.PendingMs; c.PendingMs = 0;
+            if (c.RecentN < RecentKills) { c.RecentN++; c.RecentKillMs += (sample - c.RecentKillMs) / c.RecentN; }
+            else c.RecentKillMs += (sample - c.RecentKillMs) / RecentKills;
+        }
         if (level > 0) { c.AtLevel(level); c.LvKills++; }
         _mobs[mobId] = c;
         if (_fightMob == mobId) { _fightMob = -1; _fightStart = -1; }
@@ -240,7 +257,7 @@ public sealed class Economy
     {
         if (mobId < 0 || ms < 0) return;
         var c = _mobs.GetValueOrDefault(mobId);
-        c.FightMs += ms; c.Abandons++;
+        c.FightMs += ms; c.Abandons++; c.PendingMs += ms;
         _mobs[mobId] = c;
         if (_fightMob == mobId) { _fightMob = -1; _fightStart = -1; }
     }
@@ -344,7 +361,8 @@ public sealed class Economy
         for (var i = 0; i < Minutes; i++)
             if (_exp[i] != 0 || _earn[i] != 0 || _spend[i] != 0 || _stones[i] != 0 || _deaths[i] != 0)
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i], _oneOff[i]]);
-        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs, kv.Value.TripDeaths, kv.Value.Roots });
+        var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs, kv.Value.TripDeaths, kv.Value.Roots,
+            kv.Value.RecentKillMs, kv.Value.RecentN, kv.Value.PendingMs });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen,
             DisabledModelV);
@@ -371,7 +389,8 @@ public sealed class Economy
                 TripFightMs = v.Length >= 7 ? v[5] : 0, TripStretch = v.Length >= 7 ? v[6] : 0, Abandons = v.Length >= 8 ? (int)v[7] : 0,
                 ExpLevel = v.Length >= 11 ? (int)v[8] : 0, LvKills = v.Length >= 11 ? (int)v[9] : 0, LvExp = v.Length >= 11 ? v[10] : 0,
                 DisabledMs = v.Length >= 12 ? v[11] : 0, LvDeaths = v.Length >= 13 ? (int)v[12] : 0, FearMs = v.Length >= 14 ? v[13] : 0,
-                TripDeaths = v.Length >= 15 ? (int)v[14] : 0, Roots = v.Length >= 16 ? (int)v[15] : 0 };
+                TripDeaths = v.Length >= 15 ? (int)v[14] : 0, Roots = v.Length >= 16 ? (int)v[15] : 0,
+                RecentKillMs = v.Length >= 19 ? v[16] : 0, RecentN = v.Length >= 19 ? (int)v[17] : 0, PendingMs = v.Length >= 19 ? v[18] : 0 };
         if (s.DisabledV < DisabledModelV)
             foreach (var id in _mobs.Keys.ToList())
             {

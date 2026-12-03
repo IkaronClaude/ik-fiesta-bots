@@ -424,6 +424,25 @@ public class StunLearnerTests
         Assert.Equal(0, c.Mob(ViVi).DisabledMs);
     }
 
+    /// <summary>A type's kill time is its recent kills' once there are a few (kept across restarts), else the lifetime's:
+    /// L1Joker's Hobs read 17.1 s from its lower-level kills while it killed them in ~7 s at level 40 (2026-12-03 00:47).</summary>
+    [Fact]
+    public void A_types_kill_time_is_its_recent_kills_once_there_are_a_few()
+    {
+        // 100 kills over 1,700 s lifetime (17 s each), the recent ones at 7 s
+        var recent = new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> {
+            [ViVi] = [100, 1_700_000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7_000, 20, 0] });
+        var e = new Economy();
+        e.Import(recent, 1000, 1_000_000_000_000);
+        Assert.Equal(7000, e.Mob(ViVi).KillMs, 3);
+        // an older record without the recent fields: the lifetime's
+        var old = new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> {
+            [ViVi] = [100, 1_700_000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] });
+        var o = new Economy();
+        o.Import(old, 1000, 1_000_000_000_000);
+        Assert.Equal(17000, o.Mob(ViVi).KillMs, 3);
+    }
+
     [Fact]
     public void A_stun_with_no_hit_is_spread_over_every_type_on_us()
     {
