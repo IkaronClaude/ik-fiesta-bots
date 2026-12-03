@@ -1636,6 +1636,10 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public bool IsActive(int q) => Q.IsActive(q);
     /// <summary>Done?</summary>
     [LuaFn] public bool IsDone(int q) => Q.IsDone(q);
+    /// <summary>Ms since the quest was last completed, -1 never this session. L1Joker handed in Bone Imp Bags 3 (a
+    /// repeatable: DONE, then ACCEPTED again 94 ms later), the hand-in read 'without the quest changing' and the quest was
+    /// given up for 30 min, twice (Eld 07:13:14-44).</summary>
+    [LuaFn] public long DoneMs(int q) => Q.DoneAt(q) is var t and >= 0 ? Ctx.Now - t : -1;
     /// <summary>All objectives met and our level enough for the hand-in.</summary>
     [LuaFn]
     public bool Ready(int q) => IsReady(Ctx, q);

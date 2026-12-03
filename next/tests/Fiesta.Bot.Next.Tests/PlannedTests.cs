@@ -90,6 +90,31 @@ public sealed class TestBot : IDisposable
 }
 
 /// <summary>Client data stand-in: one mob (body 50), one damage skill (range 100, 1 s cooldown, 5 SP).</summary>
+public sealed class QuestDoneAtTests
+{
+    /// <summary>A completion is timed, so a repeatable done and taken again in one talk still reads as done by that talk
+    /// (L1Joker's Bone Imp Bags 3 was given up as a failed hand-in, Eld 07:13).</summary>
+    [Fact]
+    public void A_repeatable_done_and_taken_again_reads_as_just_done()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var quests = new Fiesta.Bot.Api.QuestsModule(t.Ctx);
+        Assert.Equal(-1, quests.DoneMs(347));
+        t.Ev(InboundKind.QuestDialog, a: 347, b: 6);    // ACCEPT
+        t.Tick();
+        t.Clock.NowMs += 1000;
+        t.Ev(InboundKind.QuestDialog, a: 347, b: 10);   // DONE
+        t.Ev(InboundKind.QuestDialog, a: 347, b: 6);    // ... and ACCEPTED again in the same talk
+        t.Tick();
+        t.Clock.NowMs += 500;
+        t.Tick();
+        Assert.True(quests.IsActive(347));
+        var ms = quests.DoneMs(347);
+        Assert.True(ms >= 0 && ms <= 600, $"done {ms} ms ago");
+    }
+}
+
 public sealed class TeamFightsTests
 {
     /// <summary>The team's fights with a mob type count where the teammate's level lies near ours, never our own twice:
