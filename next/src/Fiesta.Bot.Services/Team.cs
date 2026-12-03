@@ -49,6 +49,26 @@ public sealed class TeamBoard
         return (k, d);
     }
 
+    /// <summary>The mob types other characters have kills on at a level within <paramref name="span"/> of ours, the most
+    /// killed first, into <paramref name="into"/>; returns how many. What the team works is worth pricing for us: NextA (lv
+    /// 64) never priced the Lips L1Archer (lv 65) ground at ~84 exp/s on EldFor01 - too far off for its band's four densest
+    /// spots - and ground lv-60 mobs at ~41 exp/s (17:20-18:07).</summary>
+    public int TeamTypes(string me, int level, int span, Span<int> into)
+    {
+        var found = new List<(int Mob, int Kills)>();
+        foreach (var (mob, by) in _fights)
+        {
+            var k = 0;
+            foreach (var kv in by)
+                if (kv.Key != me && kv.Value.Kills > 0 && Math.Abs(kv.Value.Level - level) <= span) k += kv.Value.Kills;
+            if (k > 0) found.Add((mob, k));
+        }
+        found.Sort((a, b) => b.Kills.CompareTo(a.Kills));
+        var n = 0;
+        foreach (var (mob, _) in found) { if (n >= into.Length) break; into[n++] = mob; }
+        return n;
+    }
+
     /// <summary>A character's work is over.</summary>
     public void WorkDone(string name) => _work.TryRemove(name, out _);
 

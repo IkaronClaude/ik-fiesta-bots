@@ -78,6 +78,15 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>How far a teammate's level may lie from ours for its fights to count (bot behaviour).</summary>
     public const int TeamLevelSpan = 3;
+    /// <summary>The mob types our teammates have kills on at about our level (<see cref="TeamLevelSpan"/>), the most killed
+    /// first: the plan prices the ones its band's own ranking left out (Team.TeamTypes).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok, Alloc = Alloc.Iterator)]
+    public LuaIter TeamTypes()
+    {
+        var me = Ctx.World.Self.Name; var s = Ctx.Scratch(256);
+        var n = me.Length == 0 ? 0 : Ctx.Team.TeamTypes(me, Ctx.World.Self.Level, TeamLevelSpan, s);
+        return ApiScope.Iter(s[..n]);
+    }
 
     /// <summary>Our death rate per fight outcome over every mob type (deaths / (kills + deaths)), -1 none yet.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)] public double DeathRate() => Ctx.World.Economy.DeathRate();
