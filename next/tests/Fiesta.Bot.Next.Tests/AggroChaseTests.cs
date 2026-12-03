@@ -33,6 +33,9 @@ public class AggroChaseTests
         var mob = t.Ctx.World.Entities.MobId(t.Ctx.World.Entities.SlotOf(3020));
         t.Ctx.Knowledge.ObserveAtLeast(mob, Fiesta.Bot.Services.MobFact.Reach, 552); t.Tick();   // (facts are read once a tick)
         Assert.False(c.Outruns(3020));                      // a 552 u reach covers us
+        // ... but we are still faster: a flight rides AWAY from it (L1Archer got off at a lv-70 RedStonie's contact, in
+        // its reach so 'not outrun', and died on foot, EldPriDn01 01:49:46-51)
+        Assert.True(c.Faster(3020));
     }
 
     /// <summary>A chaser that runs off out of its sight of us has given up, whichever way its home lies: a D_BoneImp that left
