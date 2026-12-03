@@ -24,12 +24,12 @@ public sealed class TeamBoard
         _work[name] = new TeamWork(name, map, x, y, r, mob, now);
 
     // what each character measured against a mob type at its level (kills, deaths), per type: the team's evidence on it
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, System.Collections.Concurrent.ConcurrentDictionary<string, (int Level, int Kills, int Deaths, long LastDeathAt)>> _fights = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, System.Collections.Concurrent.ConcurrentDictionary<string, (int Level, int Kills, int Deaths, long LastDeathAt, double ExpRate)>> _fights = new();
 
-    /// <summary>Say (or refresh) what a character measured against a mob type at a level: its kills and deaths there, and
-    /// when the last death to the type was (unix ms, 0 unknown).</summary>
-    public void Fought(string name, int mob, int level, int kills, int deaths, long lastDeathAt = 0) =>
-        _fights.GetOrAdd(mob, _ => new(StringComparer.Ordinal))[name] = (level, kills, deaths, lastDeathAt);
+    /// <summary>Say (or refresh) what a character measured against a mob type at a level: its kills and deaths there, when
+    /// the last death to the type was (unix ms, 0 unknown), and the exp a second of fighting it paid (0 unknown).</summary>
+    public void Fought(string name, int mob, int level, int kills, int deaths, long lastDeathAt = 0, double expRate = 0) =>
+        _fights.GetOrAdd(mob, _ => new(StringComparer.Ordinal))[name] = (level, kills, deaths, lastDeathAt, expRate);
 
     /// <summary>The other characters' kills and deaths against a mob type, each counted where its level lies within
     /// <paramref name="span"/> of <paramref name="level"/>; each one's deaths fade with <paramref name="halfLifeMs"/> since
@@ -49,23 +49,26 @@ public sealed class TeamBoard
         return (k, d);
     }
 
-    /// <summary>The mob types other characters have kills on at a level within <paramref name="span"/> of ours, the most
-    /// killed first, into <paramref name="into"/>; returns how many. What the team works is worth pricing for us: NextA (lv
-    /// 64) never priced the Lips L1Archer (lv 65) ground at ~84 exp/s on EldFor01 - too far off for its band's four densest
-    /// spots - and ground lv-60 mobs at ~41 exp/s (17:20-18:07).</summary>
+    /// <summary>The mob types other characters have kills on at a level within <paramref name="span"/> of ours, the best
+    /// paying first (the best exp a second of fighting a teammate measured; then the most killed), into
+    /// <paramref name="into"/>; returns how many. What the team works is worth pricing for us: NextA (lv 64) never priced the
+    /// Lips L1Archer (lv 65) ground at ~84 exp/s on EldFor01 - too far off for its band's four densest spots - and ground
+    /// lv-60 mobs at ~41 exp/s (17:20-18:07). Ranked by kills, the four the plan prices were the types most farmed, not the
+    /// best paid (18:21).</summary>
     public int TeamTypes(string me, int level, int span, Span<int> into)
     {
-        var found = new List<(int Mob, int Kills)>();
+        var found = new List<(int Mob, double Rate, int Kills)>();
         foreach (var (mob, by) in _fights)
         {
-            var k = 0;
+            var k = 0; double rate = 0;
             foreach (var kv in by)
-                if (kv.Key != me && kv.Value.Kills > 0 && Math.Abs(kv.Value.Level - level) <= span) k += kv.Value.Kills;
-            if (k > 0) found.Add((mob, k));
+                if (kv.Key != me && kv.Value.Kills > 0 && Math.Abs(kv.Value.Level - level) <= span)
+                { k += kv.Value.Kills; rate = Math.Max(rate, kv.Value.ExpRate); }
+            if (k > 0) found.Add((mob, rate, k));
         }
-        found.Sort((a, b) => b.Kills.CompareTo(a.Kills));
+        found.Sort((a, b) => a.Rate != b.Rate ? b.Rate.CompareTo(a.Rate) : b.Kills.CompareTo(a.Kills));
         var n = 0;
-        foreach (var (mob, _) in found) { if (n >= into.Length) break; into[n++] = mob; }
+        foreach (var (mob, _, _) in found) { if (n >= into.Length) break; into[n++] = mob; }
         return n;
     }
 

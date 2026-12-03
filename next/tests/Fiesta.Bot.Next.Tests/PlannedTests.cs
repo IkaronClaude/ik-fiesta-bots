@@ -142,6 +142,11 @@ public sealed class TeamFightsTests
         b.Fought("L1Archer", 77, 65, 400, 0);
         n = b.TeamTypes("L1Sentinel3", 63, 3, types);
         Assert.Equal(new[] { 77, 331 }, types[..n].ToArray());
+        // ... the best paying first, before the most killed (Lips at ~150 exp/s of fighting over a 40 exp/s type farmed far longer)
+        b.Fought("L1Archer", 77, 65, 50, 0, 0, 150);
+        b.Fought("NextA", 331, 63, 2000, 0, 0, 40);
+        n = b.TeamTypes("L1Sentinel3", 63, 3, types);
+        Assert.Equal(new[] { 77, 331 }, types[..n].ToArray());
     }
 }
 

@@ -71,7 +71,7 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
         var me = Ctx.World.Self.Name;
         if (me.Length == 0) return (0, 0);
         var c = Ctx.World.Economy.Mob(mobId);
-        if (c.ExpLevel > 0 && (c.LvKills > 0 || c.LvDeaths > 0)) Ctx.Team.Fought(me, mobId, c.ExpLevel, c.LvKills, c.LvDeaths, c.LastDeathAt);
+        if (c.ExpLevel > 0 && (c.LvKills > 0 || c.LvDeaths > 0)) Ctx.Team.Fought(me, mobId, c.ExpLevel, c.LvKills, c.LvDeaths, c.LastDeathAt, ExpRate(c));
         // (the teammates' deaths fade as ours do - the danger half-life since each one's last death to the type)
         return Ctx.Team.TeamFights(me, mobId, Ctx.World.Self.Level, TeamLevelSpan, Fiesta.Bot.Services.SystemClock.UnixMs(Ctx.Now),
             Fiesta.Bot.Services.WorldAtlas.DangerHalfLifeMs);
@@ -88,8 +88,11 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
         var me = Ctx.World.Self.Name;
         if (me.Length == 0) return;
         foreach (var (mob, c) in Ctx.World.Economy.LevelRecords())
-            Ctx.Team.Fought(me, mob, c.ExpLevel, c.LvKills, c.LvDeaths, c.LastDeathAt);
+            Ctx.Team.Fought(me, mob, c.ExpLevel, c.LvKills, c.LvDeaths, c.LastDeathAt, ExpRate(c));
     }
+    // the exp a second of fighting the type paid us at its level: exp per kill there over our fight time per kill (0 unknown)
+    private static double ExpRate(Fiesta.Bot.Agent.Economy.MobCost c) =>
+        c.LvKills > 0 && c.Kills > 0 && c.FightMs > 0 ? c.LvExp / (double)c.LvKills / (c.FightMs / 1000.0 / c.Kills) : 0;
     /// <summary>The mob types our teammates have kills on at about our level (<see cref="TeamLevelSpan"/>), the most killed
     /// first: the plan prices the ones its band's own ranking left out (Team.TeamTypes).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok, Alloc = Alloc.Iterator)]
