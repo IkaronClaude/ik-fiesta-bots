@@ -62,11 +62,16 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     /// with Elderine's healer one gate away on the safe side.</summary>
     public static double RouteCost(AgentContext ctx, int toMap, double x, double y)
     {
-        var w = ctx.World;
-        var (px, py) = w.Self.Pos;
-        if (ctx.Refused(toMap)) return double.PositiveInfinity;
-        var (avoid, hazard, marks) = Pricing(ctx);
-        var route = ctx.Atlas.Route(w.Map.MapId, px, py, toMap, x, y, avoid, null, w.Self.Level, hazard, marks);
+        var (px, py) = ctx.World.Self.Pos;
+        return RouteCost(RoutePricer.Live(ctx), ctx.Atlas, ctx.World.Map.MapId, px, py, toMap, x, y);
+    }
+    /// <summary><see cref="RouteCost(AgentContext,int,double,double)"/> from (fromMap, px, py) with a pricer - off the tick
+    /// with <see cref="RoutePricer.Snapshot"/> (the atlas locks its own search).</summary>
+    public static double RouteCost(RoutePricer p, WorldAtlas atlas, int fromMap, double px, double py, int toMap, double x, double y)
+    {
+        if (p.Refused(toMap)) return double.PositiveInfinity;
+        var (avoid, hazard, marks) = Pricing(p);
+        var route = atlas.Route(fromMap, px, py, toMap, x, y, avoid, null, p.Level, hazard, marks);
         return route?.Cost ?? double.PositiveInfinity;
     }
 
@@ -93,18 +98,16 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
 
     // how a route is priced for this bot now (shared by the trip and the cost of a trip)
     private static (Func<int, bool> Avoid, Func<SpawnArea, double> Hazard, Func<DangerMark, double> Marks) Pricing(AgentContext ctx)
+        => Pricing(RoutePricer.Live(ctx));
+    private static (Func<int, bool> Avoid, Func<SpawnArea, double> Hazard, Func<DangerMark, double> Marks) Pricing(RoutePricer p)
     {
-        var w = ctx.World;
-        var lv = w.Self.Level; var maxHp = w.Self.MaxHp; var speed = w.Self.RunSpeed;
-        var econ = w.Economy;
-        // a death on the way as walking distance: what a death costs us in time (measured) at our speed
-        var deathUnits = econ.DeathCostS() is var ds and > 0 ? ds * speed : 0;
-        return (m => ctx.Refused(m),
-            a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi
-                ? (mi.Level > lv ? RouteAboveCost * (mi.Level - lv) * (mi.Level - lv) : 0) + TripFightCost(econ.Mob(a.MobId), mi.Level, lv, speed)
-                  + TripDeathRate(ctx, a) * deathUnits
+        var lv = p.Level;
+        return (p.Refused,
+            a => p.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi
+                ? (mi.Level > lv ? RouteAboveCost * (mi.Level - lv) * (mi.Level - lv) : 0) + TripFightCost(p.Mob(a.MobId), mi.Level, lv, p.Speed)
+                  + p.TripDeathRate(a) * p.DeathUnits
                 : 0,
-            m => MarkWeight(m, lv, maxHp, speed, SystemClock.UnixMs(ctx.Now)));
+            m => MarkWeight(m, lv, p.MaxHp, p.Speed, p.NowUnix));
     }
 
     /// <summary>Deaths per unit walked through a spawn area of this type on our trips (Economy.TripDeaths over the stretch
@@ -120,17 +123,23 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         if (ctx.Data.Mob(a.MobId) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi) return 0;
         var c = ctx.World.Economy.Mob(a.MobId);
         var lv = ctx.World.Self.Level;
-        var prior = mi.Level > lv ? TripPool(ctx, mi.Level - lv) : 0;
+        return TripDeathRateOf(c, mi.Level, lv, mi.Level > lv ? TripPool(ctx, mi.Level - lv) : 0,
+            c.TripFlights > 0 ? ctx.World.Economy.TripFlightRisk() : 0);
+    }
+    /// <summary><see cref="TripDeathRate(AgentContext,SpawnArea)"/> from its inputs: the type's record, its level and ours,
+    /// the pooled prior of the types as far above us (<see cref="TripPool"/>), and what a flight costs (Economy.TripFlightRisk).</summary>
+    public static double TripDeathRateOf(Economy.MobCost c, int mobLevel, int lv, double prior, double flightRisk)
+    {
         // ... and each time a type above us held us in place counts as a death on that ride: rooted, the mount outruns
         // nothing and its area's stronger mobs arrive (NextA, EldPriDn01's corridor, Nox entangles: two deaths at the same
         // spot, the route still priced 0.05 deaths per pass, 17:55:43 and 19:20:23)
-        var roots = mi.Level > lv ? c.Roots : 0;
+        var roots = mobLevel > lv ? c.Roots : 0;
         // ... and the flights off trips this type drove: each a fight the trip could not take, at what a flight costs on our
         // record (Economy.TripFlightRisk) - L1Joker fled 13 times in CemDn01's corridor, the route read 0.00 deaths per pass,
         // and the next pass killed it (00:57:29)
-        var fled = c.TripFlights > 0 ? c.TripFlights * ctx.World.Economy.TripFlightRisk() : 0;
+        var fled = c.TripFlights > 0 ? c.TripFlights * flightRisk : 0;
         if (c.TripDeaths <= 0 && roots <= 0 && prior <= 0 && fled <= 0) return 0;
-        var f = lv <= mi.Level ? 1.0 : Math.Max(0, 1 - (double)(lv - mi.Level) / GameRules.MobIgnoresLevelGap);
+        var f = lv <= mobLevel ? 1.0 : Math.Max(0, 1 - (double)(lv - mobLevel) / GameRules.MobIgnoresLevelGap);
         return f * (Math.Max(c.TripDeaths, roots) + fled + prior * TripStretchPrior) / (c.TripStretch + TripStretchPrior);
     }
 
@@ -151,6 +160,13 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         var g = Math.Min(TripPoolGaps, gap);
         var d = ctx.TripPoolDeaths[g];
         return d > 0 ? d / (ctx.TripPoolStretch[g] + TripStretchPrior) : 0;
+    }
+    /// <summary>The trip pool for every gap 0..TripPoolGaps, worked out now (for a <see cref="RoutePricer.Snapshot"/>).</summary>
+    public static double[] TripPoolNow(AgentContext ctx)
+    {
+        var p = new double[TripPoolGaps + 1];
+        for (var g = 1; g <= TripPoolGaps; g++) p[g] = TripPool(ctx, g);
+        return p;
     }
     /// <summary>A danger mark's half-life (bot behaviour: the spot's mobs stay, but the fight that left the mark was an earlier
     /// build of the bot or another bot - what still kills us leaves fresh marks).</summary>
@@ -503,5 +519,61 @@ public sealed class SurveyLearner : ILearner
                 break;
             }
         }
+    }
+}
+
+/// <summary>What a route is priced with for this bot (TravelProcedure.Pricing): our level, max HP and speed, the clock, what a
+/// death costs as walking distance, the maps refused to us, our per-type records, the pooled trip deaths and a flight's risk.
+/// <see cref="Live"/> reads them on the tick; <see cref="Snapshot"/> copies them for a job that prices routes off the tick -
+/// a single route cost 6-26 ms inside the upkeep's 2 ms condition and halted NextA's upkeep layer (15:59:16).</summary>
+public sealed class RoutePricer
+{
+    public required Func<int, bool> Refused { get; init; }
+    public required int Level { get; init; }
+    public required double MaxHp { get; init; }
+    public required double Speed { get; init; }
+    public required long NowUnix { get; init; }
+    public required double DeathUnits { get; init; }
+    public required Func<int, Economy.MobCost> Mob { get; init; }
+    public required Func<int, double> Pool { get; init; }
+    public required Func<double> FlightRisk { get; init; }
+    public required IClientData Data { get; init; }
+
+    /// <summary>Deaths per unit walked through an area of this type on our trips (TravelProcedure.TripDeathRate).</summary>
+    public double TripDeathRate(SpawnArea a)
+    {
+        if (Data.Mob(a.MobId) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi) return 0;
+        var c = Mob(a.MobId);
+        return TravelProcedure.TripDeathRateOf(c, mi.Level, Level, mi.Level > Level ? Pool(mi.Level - Level) : 0, c.TripFlights > 0 ? FlightRisk() : 0);
+    }
+
+    // a death on the way as walking distance: what a death costs us in time (measured) at our speed
+    private static double DeathUnitsOf(AgentContext ctx) => ctx.World.Economy.DeathCostS() is var ds and > 0 ? ds * ctx.World.Self.RunSpeed : 0;
+
+    /// <summary>Priced from the live world (on the tick).</summary>
+    public static RoutePricer Live(AgentContext ctx)
+    {
+        var w = ctx.World;
+        return new RoutePricer
+        {
+            Refused = ctx.Refused, Level = w.Self.Level, MaxHp = w.Self.MaxHp, Speed = w.Self.RunSpeed,
+            NowUnix = SystemClock.UnixMs(ctx.Now), DeathUnits = DeathUnitsOf(ctx), Mob = w.Economy.Mob,
+            Pool = g => TravelProcedure.TripPool(ctx, g), FlightRisk = w.Economy.TripFlightRisk, Data = ctx.Data,
+        };
+    }
+
+    /// <summary>Copied now, for a job off the tick: nothing it reads changes under it.</summary>
+    public static RoutePricer Snapshot(AgentContext ctx)
+    {
+        var w = ctx.World;
+        var mobs = w.Economy.CopyMobs();
+        var pool = TravelProcedure.TripPoolNow(ctx);
+        var risk = w.Economy.TripFlightRisk();
+        return new RoutePricer
+        {
+            Refused = ctx.RefusedSnapshot(), Level = w.Self.Level, MaxHp = w.Self.MaxHp, Speed = w.Self.RunSpeed,
+            NowUnix = SystemClock.UnixMs(ctx.Now), DeathUnits = DeathUnitsOf(ctx), Mob = id => mobs.GetValueOrDefault(id),
+            Pool = g => pool[Math.Clamp(g, 0, pool.Length - 1)], FlightRisk = () => risk, Data = ctx.Data,
+        };
     }
 }

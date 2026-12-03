@@ -510,26 +510,38 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         var stamp = (ver, Ctx.RefusedMaps.Count, W.Self.Level);
         var has = _svc.TryGetValue(key, out var c);
         if (has && c.Stamp == stamp && Ctx.Now - c.At < ServiceCacheMs) return c.Spot;
-        // ... stale: a new answer is priced a candidate route at a time, ONE route per tick over all roles, while the old
-        // answer stands (none known: nothing until the first is in). Priced whole in one call it cost 3-7 ms inside the
-        // upkeep's 2 ms conditions, and a stale role or two on consecutive ticks restarted the upkeep layers of L1Joker,
-        // L1Cleric (twice) and NextA (03:50:48, 03:02:05, 08:37, 08:42); serving the stale answer one tick did not stop it
-        if (!_svcScan.TryGetValue(key, out var sc) || sc.Stamp != stamp)
+        // ... stale: a new answer is priced in ONE job off the tick - every candidate's route, from a snapshot of what the
+        // pricing reads (RoutePricer.Snapshot) - while the old answer stands (none known: nothing until it is in). Priced on
+        // the tick, whole it cost 3-7 ms inside the upkeep's 2 ms conditions (L1Joker, L1Cleric, NextA's upkeep layers
+        // restarted, 03:02-08:42), and even one route a tick took 6-26 ms on NextA and HALTED its upkeep layer (15:59:16)
+        if (!_svcScan.TryGetValue(key, out var sc) || sc.Stamp != stamp || sc.Ticket.Value < 0)
         {
+            if (sc is { Ticket.Value: >= 0 }) Ctx.Jobs.Forget(sc.Ticket);
             sc = new ServiceScan { Stamp = stamp };
             ServiceCandidatesOf(roleMask, sc);
             _svcScan[key] = sc;
+            var cands = sc.Near.AsSpan(0, sc.Count).ToArray();
+            var pricer = Fiesta.Bot.Agent.RoutePricer.Snapshot(Ctx);
+            var atlas = Ctx.Atlas; var from = W.Map.MapId; var (px, py) = W.Self.Pos;
+            sc.Ticket = Ctx.Jobs.Submit(Ctx.BotIndex, JobKind.TravelPlan, ct =>
+            {
+                (int Map, double X, double Y, int Id)? best = null; var bestCost = double.PositiveInfinity;
+                foreach (var (_, map, x, y, id) in cands)
+                {
+                    if (ct.IsCancellationRequested) break;
+                    var rc = Fiesta.Bot.Agent.TravelProcedure.RouteCost(pricer, atlas, from, px, py, map, x, y);
+                    if (rc < bestCost) { bestCost = rc; best = (map, x, y, id); }
+                }
+                return best;
+            }, (t, ok) => Ctx.PostJobDone(t, ok));
+            // (the pool is saturated: asked again next tick, the old answer meanwhile)
+            if (sc.Ticket.Value < 0) return has && c.Spot.NpcId >= 0 ? c.Spot : ("", -1, -1, -1);
         }
-        if (sc.Next < sc.Count && _svcStepTick != Ctx.Tick)
-        {
-            _svcStepTick = Ctx.Tick;
-            var (_, map, x, y, id) = sc.Near[sc.Next++];
-            var rc = Fiesta.Bot.Agent.TravelProcedure.RouteCost(Ctx, map, x, y);
-            if (rc < sc.BestCost) { sc.BestCost = rc; sc.Best = (map, x, y, id); }
-        }
-        if (sc.Next < sc.Count) return has && c.Spot.NpcId >= 0 ? c.Spot : ("", -1, -1, -1);
+        if (!Ctx.Jobs.IsDone(sc.Ticket)) return has && c.Spot.NpcId >= 0 ? c.Spot : ("", -1, -1, -1);
+        var res = Ctx.Jobs.Result(sc.Ticket);
+        Ctx.Jobs.Forget(sc.Ticket);
         _svcScan.Remove(key);
-        var spot = sc.Best is { } b ? (MapName(b.Map), b.X, b.Y, b.Id) : ("", -1, -1, -1);
+        var spot = res is ValueTuple<int, double, double, int> b ? (MapName(b.Item1), b.Item2, b.Item3, b.Item4) : ("", -1, -1, -1);
         _svc[key] = (spot, Ctx.Now, stamp);
         return spot;
     }
@@ -539,12 +551,10 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     {
         public (int, int, int) Stamp;
         public readonly (double C, int Map, double X, double Y, int Id)[] Near = new (double, int, double, double, int)[ServiceCandidates];
-        public int Count, Next;
-        public (int Map, double X, double Y, int Id)? Best;
-        public double BestCost = double.PositiveInfinity;
+        public int Count;
+        public JobTicket Ticket = JobTicket.None;
     }
     private readonly Dictionary<(int, int), ServiceScan> _svcScan = new();
-    private long _svcStepTick = -1;
     /// <summary>How long a service-spot answer stands when nothing it depends on changed (bot behaviour).</summary>
     public const long ServiceCacheMs = 300_000;
 

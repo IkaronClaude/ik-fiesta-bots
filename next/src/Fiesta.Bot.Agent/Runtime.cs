@@ -438,9 +438,17 @@ public sealed class AgentContext
     public bool Refused(int mapId) => (RefusedMaps.TryGetValue(mapId, out var until) && Now < until) || Atlas.IsPvp(mapId) || LevelBarred(mapId);
     /// <summary>Does the map's level limit (client data) keep us out at our level? NextM (18) walked into Tower01's
     /// "The level limit for this area is (20-70)." again and again.</summary>
-    public bool LevelBarred(int mapId)
-        => Data is ClientData cd && World.Self.Level > 0 && Data.Map(mapId) is { } m && cd.FieldLevels(m.MapName) is { } r
-           && (World.Self.Level < r.From || World.Self.Level > r.To);
+    public bool LevelBarred(int mapId) => Barred(Data, World.Self.Level, mapId);
+    private static bool Barred(IClientData data, int level, int mapId)
+        => data is ClientData cd && level > 0 && data.Map(mapId) is { } m && cd.FieldLevels(m.MapName) is { } r
+           && (level < r.From || level > r.To);
+    /// <summary><see cref="Refused"/> as of now, safe to call off the tick (a job pricing routes): the refused maps copied,
+    /// the clock and our level fixed at this moment.</summary>
+    public Func<int, bool> RefusedSnapshot()
+    {
+        var until = new Dictionary<int, long>(RefusedMaps); var now = Now; var lv = World.Self.Level; var data = Data; var atlas = Atlas;
+        return m => (until.TryGetValue(m, out var u) && now < u) || atlas.IsPvp(m) || Barred(data, lv, m);
+    }
     /// <summary>The world atlas (client map graph, NPC spots, spawn areas, learned gates).</summary>
     public WorldAtlas Atlas { get; init; } = WorldAtlas.Empty;
     /// <summary>Per-bot nav overlay.</summary>

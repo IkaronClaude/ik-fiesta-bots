@@ -115,15 +115,15 @@ public class GearTests
         Assert.Equal(-1, atlas.ServiceSpot(role).NpcId);
         var (px, py) = t.Ctx.World.Self.Pos;
         ks.LearnNpcRole(4242, role, t.Ctx.World.Map.MapId, (uint)(px + 100), (uint)py);
-        t.Tick();
+        t.TickUntil(() => atlas.ServiceSpot(role).NpcId == 4242, 2000);
         Assert.Equal(4242, atlas.ServiceSpot(role).NpcId);
     }
 
-    /// <summary>A service-spot answer is priced one candidate route a tick, never all at once (3-7 ms inside the upkeep's 2 ms
-    /// conditions restarted four bots' upkeep layers, 03:02-08:42): three candidates take three ticks, a second ask in the
-    /// same tick does not price another, and the answer is the nearest.</summary>
+    /// <summary>A service-spot answer is priced off the tick, in one job over every candidate (on the tick, even one route a
+    /// tick took 6-26 ms inside the upkeep's 2 ms conditions and halted NextA's upkeep layer, 15:59:16): the ask returns at
+    /// once with the old answer (none yet), and the job's answer - the nearest - arrives and stands.</summary>
     [Fact]
-    public void A_service_spot_is_priced_one_route_a_tick()
+    public void A_service_spot_is_priced_by_a_job_off_the_tick()
     {
         using var t = new TestBot();
         t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
@@ -136,14 +136,12 @@ public class GearTests
         ks.LearnNpcRole(5002, role, t.Ctx.World.Map.MapId, (uint)(px + 300), (uint)py);
         ks.LearnNpcRole(5003, role, t.Ctx.World.Map.MapId, (uint)(px + 600), (uint)py);
         t.Tick();
-        Assert.Equal(-1, atlas.ServiceSpot(role).NpcId);   // 1 of 3 priced
-        Assert.Equal(-1, atlas.ServiceSpot(role).NpcId);   // the same tick: no second route
+        var first = atlas.ServiceSpot(role).NpcId;
+        Assert.True(first == -1 || first == 5002, $"the first ask answers none (job pending) or the nearest, got {first}");
+        t.TickUntil(() => atlas.ServiceSpot(role).NpcId == 5002, 2000);
+        Assert.Equal(5002, atlas.ServiceSpot(role).NpcId);   // the nearest
         t.Tick();
-        Assert.Equal(-1, atlas.ServiceSpot(role).NpcId);   // 2 of 3
-        t.Tick();
-        Assert.Equal(5002, atlas.ServiceSpot(role).NpcId); // 3 of 3: the nearest
-        t.Tick();
-        Assert.Equal(5002, atlas.ServiceSpot(role).NpcId); // and it stands
+        Assert.Equal(5002, atlas.ServiceSpot(role).NpcId);   // and it stands
     }
 
     /// <summary>A shop's remembered list is judged for us now: never seen -1; seen with nothing we would wear over ours 0;
