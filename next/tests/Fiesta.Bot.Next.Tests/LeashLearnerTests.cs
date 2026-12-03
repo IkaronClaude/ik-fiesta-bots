@@ -70,6 +70,21 @@ public class LeashLearnerTests
     }
 
     [Fact]
+    public void A_rest_spot_keeps_the_tents_distance_from_a_gate()
+    {
+        using var t = new TestBot(new BurstData());
+        t.Tick(2);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        // a gate beside us (the game refuses a tent near one): L1Sentinel3's rest spot lay inside that radius, the walk
+        // clear of the gate took it off the spot into a spawn's sight (Urg 22:48)
+        t.Ev(InboundKind.EntityAppeared, h: 3000, a: (long)(EntityKind.Gate | EntityKind.Npc), b: 1, x: (uint)(px + 100), y: (uint)py, text: "Gate");
+        t.Tick();
+        var (x, y, _) = new Fiesta.Bot.Api.ThreatModule(t.Ctx).RestSpot(900, 500);
+        Assert.True(x >= 0, "a spot");
+        Assert.True(Math.Sqrt((x - px - 100) * (x - px - 100) + (y - py) * (y - py)) > 500, $"clear of the gate: ({x:0},{y:0})");
+    }
+
+    [Fact]
     public void A_chaser_still_coming_teaches_nothing()
     {
         using var t = Near(3001, 5400, 5000);

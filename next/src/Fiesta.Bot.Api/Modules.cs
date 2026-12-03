@@ -505,24 +505,27 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     /// <remarks>Clear: the spot is also outside every hostile spawn area's sight (false: only the live mobs are cleared - the
     /// farther fallback). A walk for the respawns' sight alone is worth it only to a clear one: L1Mage walked to three
     /// live-clear spots in EldCem02's Ghost spawn and pitched in its sight anyway (22:22:42-54).</remarks>
+    /// <remarks>npcClear: the spot also lies farther than this from every NPC and gate in view (the tent's own rule: the
+    /// game refuses one near them). Without it the tent's walk clear of a gate took L1Sentinel3 off the respawn-clear spot it
+    /// was walking to, 180 u short, into an ArchonJuinor spawn's sight - the tent folded 20 s later (Urg 22:48:09-38).</remarks>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
-    public (double X, double Y, bool Clear) RestSpot(double r)
+    public (double X, double Y, bool Clear) RestSpot(double r, double npcClear = 0)
     {
         var (qx, qy) = W.Self.Pos;
-        if (r == _restR && W.Map.MapId == _restMap && Ctx.Now - _restAt < SafeSpotCacheMs && MoveController.Dist(qx, qy, _restQx, _restQy) < SafeSpotCacheMove)
+        if (r == _restR && npcClear == _restNpc && W.Map.MapId == _restMap && Ctx.Now - _restAt < SafeSpotCacheMs && MoveController.Dist(qx, qy, _restQx, _restQy) < SafeSpotCacheMove)
             return (_rest.X, _rest.Y, _restClear);
         // ... and farther when nothing near is clear: in a dense grind no spot within r cleared even the live mobs, the tent
         // went up in a watcher's sight and folded seconds later (NextA 21:52:39, an ArchonJuinor 89 u later; L1Joker 21:52:18).
         // Twice the reach, clear of the respawns first, else of the live mobs only (each search bounded by SafeSpotSearches)
-        _rest = SafeSpotNow(r, spawns: true);
-        if (_rest.X < 0) _rest = SafeSpotNow(2 * r, spawns: true);
+        _rest = SafeSpotNow(r, spawns: true, npcClear: npcClear);
+        if (_rest.X < 0) _rest = SafeSpotNow(2 * r, spawns: true, npcClear: npcClear);
         _restClear = _rest.X >= 0;
-        if (_rest.X < 0) _rest = SafeSpotNow(2 * r);
-        _restR = r; _restMap = W.Map.MapId; _restAt = Ctx.Now; _restQx = qx; _restQy = qy;
+        if (_rest.X < 0) _rest = SafeSpotNow(2 * r, npcClear: npcClear);
+        _restR = r; _restNpc = npcClear; _restMap = W.Map.MapId; _restAt = Ctx.Now; _restQx = qx; _restQy = qy;
         return (_rest.X, _rest.Y, _restClear);
     }
     private (double X, double Y) _rest = (-1, -1); private double _restR = -1, _restQx, _restQy; private int _restMap = -1; private long _restAt = long.MinValue / 2;
-    private bool _restClear;
+    private bool _restClear; private double _restNpc = -1;
     // the spawn areas of this map whose type would notice us, each with its sight round it (any facing), for one search
     private readonly List<(double X, double Y, double HalfW, double HalfH, double Sight)> _respawn = new();
     private void FillRespawn()
@@ -558,7 +561,9 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     public const long SafeSpotCacheMs = 1000;
     /// <summary>How far we may move before a safe-spot answer is asked again (bot behaviour).</summary>
     public const double SafeSpotCacheMove = 50;
-    private (double X, double Y) SafeSpotNow(double r, bool spawns = false)
+    /// <summary>How many NPCs and gates a spot search keeps clear of (bot behaviour: a town square has fewer in reach).</summary>
+    private const int MaxSpotNpcs = 32;
+    private (double X, double Y) SafeSpotNow(double r, bool spawns = false, double npcClear = 0)
     {
         if (spawns) FillRespawn();
         // the spot used to be checked walkable at its end only: NextA's flee targets were refused "goal not near walkable
@@ -595,7 +600,15 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         }
         // rings from the nearest distance that can clear every leash out to r past it (r alone with no leash known)
         double lo = Math.Max(r / 4, need), hi = Math.Max(r, lo + r * 3 / 4);
-        if (hi > r) n = W.Grid.Query(px, py, hi + 800, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
+        // the NPCs and gates a tent must keep clear of (npcClear > 0)
+        Span<double> nxs = stackalloc double[MaxSpotNpcs], nys = stackalloc double[MaxSpotNpcs];
+        var nc = 0;
+        if (npcClear > 0)
+        {
+            var nn = W.Grid.Query(px, py, hi + npcClear, EntityKind.Npc | EntityKind.Gate, W, Ctx.Now, s);
+            for (var i = 0; i < nn && nc < MaxSpotNpcs; i++) { (nxs[nc], nys[nc]) = W.Entities.Pos(s[i], Ctx.Now); nc++; }
+        }
+        if (hi > r || npcClear > 0) n = W.Grid.Query(px, py, hi + 800, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
         var searches = 0;
         for (var ring = 1; ring <= 4; ring++)
             for (var k = 0; k < 16; k++)
@@ -610,6 +623,9 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
                 var (tx, ty) = BlockLayer.ToTile(x, y);
                 var reg = mesh.RegionAt(tx, ty);
                 if (reg < 0 || mesh.Component[reg] != comp) continue;
+                for (var j = 0; j < nc && ok; j++)
+                    if (MoveController.Dist(nxs[j], nys[j], x, y) <= npcClear) ok = false;
+                if (!ok) continue;
                 for (var i = 0; i < n && ok; i++)
                 {
                     if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) != 0) continue;   // the chasers: judged above
