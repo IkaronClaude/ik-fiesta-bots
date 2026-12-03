@@ -23,6 +23,18 @@ public class TripRateTests
         Assert.False(TravelProcedure.StillFights(52, 63));
     }
 
+    /// <summary>A hold (root, stun) prices a route through the type at our level too, and a teammate's counts once: EldPriDn01's
+    /// lv-64 Nox read nothing to NextA (lv 64) and rooted it among 8 to its death (23:07:26).</summary>
+    [Fact]
+    public void A_type_that_held_us_or_a_teammate_prices_its_route_at_our_level()
+    {
+        var held = new Economy.MobCost { Roots = 2, TripStretch = 18256 };
+        Assert.True(TravelProcedure.TripDeathRateOf(held, 64, 64, 0, 0) > 0, "our own holds at our level");
+        Assert.True(TravelProcedure.TripDeathRateOf(new Economy.MobCost { TripStretch = 18256 }, 64, 64, 0, 0, 1, teamRoots: 1) > 0,
+            "a teammate's hold");
+        Assert.Equal(0, TravelProcedure.TripDeathRateOf(new Economy.MobCost { TripStretch = 18256 }, 64, 64, 0, 0));
+    }
+
     [Fact]
     public void Trip_deaths_fade_with_time()
     {
