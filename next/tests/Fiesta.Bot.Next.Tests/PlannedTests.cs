@@ -127,10 +127,14 @@ public sealed class TeamFightsTests
         b.Fought("L1Archer", 331, 62, 33, 0);
         b.Fought("L1Mage", 331, 41, 5, 2);          // far below our level: not counted
         b.Fought("L1Sentinel3", 331, 62, 2, 1);     // our own: not counted
-        Assert.Equal((306, 0), b.TeamFights("L1Sentinel3", 331, 63, 3));
-        Assert.Equal((0, 0), b.TeamFights("L1Sentinel3", 52, 63, 3));
+        Assert.Equal((306, 0.0), b.TeamFights("L1Sentinel3", 331, 63, 3));
+        Assert.Equal((0, 0.0), b.TeamFights("L1Sentinel3", 52, 63, 3));
         b.Fought("NextA", 331, 63, 274, 1);         // a refresh replaces the record
-        Assert.Equal((307, 1), b.TeamFights("L1Sentinel3", 331, 63, 3));
+        Assert.Equal((307, 1.0), b.TeamFights("L1Sentinel3", 331, 63, 3));
+        // ... and a teammate's deaths fade with the time since its last death to the type (two half-lives: a quarter)
+        b.Fought("NextA", 331, 63, 274, 4, 1_000);
+        Assert.Equal(307 + 0, b.TeamFights("L1Sentinel3", 331, 63, 3, 1_000 + 2 * 7_200_000L, 7_200_000).Kills);
+        Assert.Equal(1.0, b.TeamFights("L1Sentinel3", 331, 63, 3, 1_000 + 2 * 7_200_000L, 7_200_000).Deaths, 6);
     }
 }
 

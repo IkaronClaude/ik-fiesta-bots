@@ -66,13 +66,15 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     /// Linkfield02's mob 331 at -35 exp/s on one death in 23 fights while NextA and L1Archer had 306 kills of it at lv 62-63
     /// and no death; with every type of its band priced as a loss it ground 0-exp mobs for 40 min (05:30-06:12).</summary>
     [LuaFn]
-    public (int Kills, int Deaths) Team(int mobId)
+    public (int Kills, double Deaths) Team(int mobId)
     {
         var me = Ctx.World.Self.Name;
         if (me.Length == 0) return (0, 0);
         var c = Ctx.World.Economy.Mob(mobId);
-        if (c.ExpLevel > 0 && (c.LvKills > 0 || c.LvDeaths > 0)) Ctx.Team.Fought(me, mobId, c.ExpLevel, c.LvKills, c.LvDeaths);
-        return Ctx.Team.TeamFights(me, mobId, Ctx.World.Self.Level, TeamLevelSpan);
+        if (c.ExpLevel > 0 && (c.LvKills > 0 || c.LvDeaths > 0)) Ctx.Team.Fought(me, mobId, c.ExpLevel, c.LvKills, c.LvDeaths, c.LastDeathAt);
+        // (the teammates' deaths fade as ours do - the danger half-life since each one's last death to the type)
+        return Ctx.Team.TeamFights(me, mobId, Ctx.World.Self.Level, TeamLevelSpan, Fiesta.Bot.Services.SystemClock.UnixMs(Ctx.Now),
+            Fiesta.Bot.Services.WorldAtlas.DangerHalfLifeMs);
     }
     /// <summary>How far a teammate's level may lie from ours for its fights to count (bot behaviour).</summary>
     public const int TeamLevelSpan = 3;

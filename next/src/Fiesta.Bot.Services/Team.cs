@@ -24,22 +24,27 @@ public sealed class TeamBoard
         _work[name] = new TeamWork(name, map, x, y, r, mob, now);
 
     // what each character measured against a mob type at its level (kills, deaths), per type: the team's evidence on it
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, System.Collections.Concurrent.ConcurrentDictionary<string, (int Level, int Kills, int Deaths)>> _fights = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<int, System.Collections.Concurrent.ConcurrentDictionary<string, (int Level, int Kills, int Deaths, long LastDeathAt)>> _fights = new();
 
-    /// <summary>Say (or refresh) what a character measured against a mob type at a level: its kills and deaths there.</summary>
-    public void Fought(string name, int mob, int level, int kills, int deaths) =>
-        _fights.GetOrAdd(mob, _ => new(StringComparer.Ordinal))[name] = (level, kills, deaths);
+    /// <summary>Say (or refresh) what a character measured against a mob type at a level: its kills and deaths there, and
+    /// when the last death to the type was (unix ms, 0 unknown).</summary>
+    public void Fought(string name, int mob, int level, int kills, int deaths, long lastDeathAt = 0) =>
+        _fights.GetOrAdd(mob, _ => new(StringComparer.Ordinal))[name] = (level, kills, deaths, lastDeathAt);
 
     /// <summary>The other characters' kills and deaths against a mob type, each counted where its level lies within
-    /// <paramref name="span"/> of <paramref name="level"/>.</summary>
-    public (int Kills, int Deaths) TeamFights(string me, int mob, int level, int span)
+    /// <paramref name="span"/> of <paramref name="level"/>; each one's deaths fade with <paramref name="halfLifeMs"/> since
+    /// its last death to the type (0: whole), as our own do. Counted whole, L1Sentinel's ElfDn01 deaths priced the type at
+    /// -280k exp a kill for NextA, which had never fought it, all afternoon (16:00-17:56).</summary>
+    public (int Kills, double Deaths) TeamFights(string me, int mob, int level, int span, long unixNow = 0, double halfLifeMs = 0)
     {
-        int k = 0, d = 0;
+        int k = 0; double d = 0;
         if (!_fights.TryGetValue(mob, out var by)) return (0, 0);
         foreach (var kv in by)
         {
             if (kv.Key == me || Math.Abs(kv.Value.Level - level) > span) continue;
-            k += kv.Value.Kills; d += kv.Value.Deaths;
+            var at = kv.Value.LastDeathAt;
+            var fade = at <= 0 || halfLifeMs <= 0 || unixNow <= at ? 1 : Math.Pow(0.5, (unixNow - at) / halfLifeMs);
+            k += kv.Value.Kills; d += kv.Value.Deaths * fade;
         }
         return (k, d);
     }
