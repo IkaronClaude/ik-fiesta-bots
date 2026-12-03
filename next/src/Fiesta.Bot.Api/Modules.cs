@@ -728,13 +728,23 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn]
     public bool Outruns(int h)
     {
+        if (!Faster(h)) return false;
+        var s = W.Entities.SlotOf(h);
+        var (px, py) = W.Self.Pos; var (mx, my) = W.Entities.Pos(s, Ctx.Now);
+        return MoveController.Dist(px, py, mx, my) > MobSight.Reach(Ctx, W.Entities.MobId(s)) + GameRules.PlayerBody;
+    }
+    /// <summary>Are we clearly faster than h (its run speed from MobInfo over ours below MobSight.OutrunRatio), wherever it
+    /// stands? A flight rides AWAY from such a mob even from inside its reach - out of it in a moment, where getting off to
+    /// fight a lost burst is the death: L1Archer, mounted, met a lv-70 RedStonie at contact (in its reach, so not 'outrun'),
+    /// got off, cast at it, fled on foot 1.6 s later and died under it and an ElfKnightSoul (EldPriDn01 01:49:46-51).
+    /// (Riding ON past along a trip stays with Outruns: the route may lead deeper into its reach.)</summary>
+    [LuaFn]
+    public bool Faster(int h)
+    {
         var s = W.Entities.SlotOf(h); if (s < 0) return false;
         var vb = W.Self.RunSpeed;
-        var mob = W.Entities.MobId(s);
-        var vm = Ctx.Data.Mob(mob) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
-        if (!(vb > 0 && vm > 0 && vm / vb < MobSight.OutrunRatio)) return false;
-        var (px, py) = W.Self.Pos; var (mx, my) = W.Entities.Pos(s, Ctx.Now);
-        return MoveController.Dist(px, py, mx, my) > MobSight.Reach(Ctx, mob) + GameRules.PlayerBody;
+        var vm = Ctx.Data.Mob(W.Entities.MobId(s)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
+        return vb > 0 && vm > 0 && vm / vb < MobSight.OutrunRatio;
     }
     /// <summary>Does h keep pace with us (its run speed from MobInfo at least ours)? Such a mob stays on us through a run
     /// on foot - an EarthSpider (133 against our 120) hit L1Cleric at full rate through a 45 s flight (EldCem02 11:42:38).</summary>
