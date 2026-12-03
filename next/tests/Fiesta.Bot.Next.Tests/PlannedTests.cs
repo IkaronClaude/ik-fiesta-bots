@@ -882,6 +882,21 @@ public class ActionTests
     /// <summary>The distance covered along a leg is summed tick by tick at that tick's speed: a speed change mid-leg (a
     /// dismount, 335 -> 120 u/s) must not rewrite the leg at the new speed and snap our belief back toward its start - 291 u
     /// short of the game's position after L1Sentinel's dismount (EldPri01 04:52:59).</summary>
+    /// <summary>A ride takes us out of battle mode: the first cast after a dismount was refused 0x0FC0 (73 of 77 such refusals
+    /// followed a ride since our last CHANGEMODE, 2026-12-03 02:00-03:07).</summary>
+    [Fact]
+    public void A_ride_takes_us_out_of_battle_mode()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        t.Ev(InboundKind.EntityMode, h: t.Ctx.World.Self.Handle, a: 2);   // in battle mode
+        t.Tick();
+        Assert.True(t.Ctx.World.Self.BattleMode);
+        t.Ev(InboundKind.Mount, h: 9000, a: 1);                         // ride on
+        t.Tick();
+        Assert.False(t.Ctx.World.Self.BattleMode);                      // the first cast after it asks for battle mode first
+    }
+
     /// <summary>Off the mount mid-leg: a STOP where we stand, and the rest of the order walked on from there. L1Cleric believed
     /// its leg ran on after the ride-off and stood 4.5 s 236 u short of the mobs it had committed to (EldGbl01 22:41:24).</summary>
     [Fact]
