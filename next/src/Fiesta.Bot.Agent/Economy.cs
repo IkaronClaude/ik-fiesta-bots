@@ -231,6 +231,11 @@ public sealed class Economy
     {
         foreach (var (id, c) in _mobs) if (c.ExpLevel > 0 && (c.LvKills > 0 || c.LvDeaths > 0)) yield return (id, c);
     }
+    /// <summary>The mob types that have stunned, rooted or feared us (their disable time or root count).</summary>
+    public IEnumerable<int> Disablers()
+    {
+        foreach (var (id, c) in _mobs) if (c.DisabledMs > 0 || c.MaxDisableMs > 0 || c.Roots > 0) yield return id;
+    }
     /// <summary>A copy of every type's numbers (for work off the tick: a job must not read the live table).</summary>
     public Dictionary<int, MobCost> CopyMobs() => new(_mobs);
     /// <summary>Trip deaths and the stretch walked, summed by how far above <paramref name="level"/> each type stands (its

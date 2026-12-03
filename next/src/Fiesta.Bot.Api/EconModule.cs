@@ -89,6 +89,8 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
         if (me.Length == 0) return;
         foreach (var (mob, c) in Ctx.World.Economy.LevelRecords())
             Ctx.Team.Fought(me, mob, c.ExpLevel, c.LvKills, c.LvDeaths, c.LastDeathAt, ExpRate(c));
+        // ... and the types that have disabled us: the others' rides keep clear of them too (Team.IsDisabler)
+        foreach (var mob in Ctx.World.Economy.Disablers()) Ctx.Team.Disables(me, mob);
     }
     // the exp a second of fighting the type paid us at its level: exp per kill there over our fight time per kill (0 unknown)
     private static double ExpRate(Fiesta.Bot.Agent.Economy.MobCost c) =>
