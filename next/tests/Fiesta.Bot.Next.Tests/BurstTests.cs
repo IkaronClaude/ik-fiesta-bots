@@ -1079,3 +1079,23 @@ public class MovesUsTests
         Assert.Equal(10, j.TtkS, 1);
     }
 }
+
+/// <summary>Our damage stats follow recent samples: a lifetime mean held L1Joker's swing at 45 (level-1 history) against the
+/// ~90 its level-40 blades hit for.</summary>
+public class RecentStatTests
+{
+    [Fact]
+    public void A_windowed_stat_follows_a_new_level_of_samples()
+    {
+        var s = new RunningStat();
+        for (var i = 0; i < 3000; i++) s.Add(40 + (i % 5), 200);   // a long history around 42
+        for (var i = 0; i < 400; i++) s.Add(90 + (i % 5), 200);    // then the new weapon: around 92
+        Assert.InRange(s.Mean, 80, 94);
+        Assert.Equal(200, s.N);
+        Assert.True(s.Sd > 0 && s.Sd < 30, $"sd {s.Sd}");
+        var plain = new RunningStat();
+        for (var i = 0; i < 3000; i++) plain.Add(40 + (i % 5));
+        for (var i = 0; i < 400; i++) plain.Add(90 + (i % 5));
+        Assert.True(plain.Mean < 55);                                 // (the lifetime mean barely moves)
+    }
+}

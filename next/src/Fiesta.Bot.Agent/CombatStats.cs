@@ -10,6 +10,20 @@ public struct RunningStat
     private double _m2;
     /// <summary>Add a sample.</summary>
     public void Add(double x) { N++; var d = x - Mean; Mean += d / N; _m2 += d * (x - Mean); }
+    /// <summary>Add a sample, the stat following the last <paramref name="window"/> samples or so: below it a plain mean,
+    /// past it each sample moves the mean and spread by 1/window (an exponential moving average), N held at the window.
+    /// What we deal grows with our level and gear; a lifetime mean does not follow - L1Joker's swing read 45 (its whole
+    /// history from level 1) against the ~90 its level-40 blades hit for, and its fights read twice as long as they ran.</summary>
+    public void Add(double x, int window)
+    {
+        if (window <= 1 || N < window) { Add(x); return; }
+        var a = 1.0 / window;
+        var d = x - Mean;
+        var variance = (1 - a) * (_m2 / (N - 1) + a * d * d);
+        Mean += a * d;
+        N = window;
+        _m2 = variance * (N - 1);
+    }
     /// <summary>Standard deviation (0 below two samples).</summary>
     public readonly double Sd => N > 1 ? Math.Sqrt(_m2 / (N - 1)) : 0;
     /// <summary>The state as (samples, mean, sum of squared deviations), to keep across restarts.</summary>
@@ -20,6 +34,8 @@ public struct RunningStat
 }
 
 /// <summary>What our own fighting measures on the wire (per character): damage per skill, swing damage and interval,
+/// (the damage and interval follow the recent samples, <see cref="SwingWindow"/> / <see cref="SkillWindow"/>: they change
+/// with level and gear)
 /// the spacing between our consecutive casts, the HP a soul stone restores and the gap between two accepted stones. The
 /// burst decision reads these; data-derived priors stand in until a value has samples.</summary>
 public sealed class CombatStats
@@ -28,6 +44,10 @@ public sealed class CombatStats
     private readonly Dictionary<int, int> _castOfIndex = new();   // HIT_OBJ_START index -> skill, to pair the damage
     /// <summary>Our swing damage.</summary>
     public RunningStat Swing;
+    /// <summary>Swings the swing stats follow (bot behaviour: a few minutes of fighting).</summary>
+    public const int SwingWindow = 200;
+    /// <summary>Casts a skill's damage stat follows (bot behaviour).</summary>
+    public const int SkillWindow = 30;
     /// <summary>The time between our swings on one target (ms).</summary>
     public RunningStat SwingInterval;
     /// <summary>The shortest spacing seen between two of our cast starts (ms; the game's global / animation delay is at
@@ -94,12 +114,12 @@ public sealed class CombatStats
     internal void SkillHit(int index, long damage)
     {
         if (damage <= 0 || !_castOfIndex.TryGetValue(index, out var skill)) return;
-        var s = _skill.GetValueOrDefault(skill); s.Add(damage); _skill[skill] = s;
+        var s = _skill.GetValueOrDefault(skill); s.Add(damage, SkillWindow); _skill[skill] = s;
     }
     internal void SwingHit(int target, long damage, long now)
     {
-        if (damage > 0) Swing.Add(damage);
-        if (_lastSwingTarget == target && _lastSwingAt >= 0) { var iv = now - _lastSwingAt; if (iv > 0) SwingInterval.Add(iv); }
+        if (damage > 0) Swing.Add(damage, SwingWindow);
+        if (_lastSwingTarget == target && _lastSwingAt >= 0) { var iv = now - _lastSwingAt; if (iv > 0) SwingInterval.Add(iv, SwingWindow); }
         _lastSwingAt = now; _lastSwingTarget = target;
     }
     /// <summary>HP restored while a heal over time of ours ran (no stone or item in the moment), and how long such states
