@@ -36,6 +36,21 @@ public class AggroChaseTests
         // ... but we are still faster: a flight rides AWAY from it (L1Archer got off at a lv-70 RedStonie's contact, in
         // its reach so 'not outrun', and died on foot, EldPriDn01 01:49:46-51)
         Assert.True(c.Faster(3020));
+        // ... and a trip rides past a melee one at contact (through its reach before its next attack), not a 552 u caster's
+        Assert.False(c.RidesPast(3020));                    // 552 u reach: ~3.3 s to cross at 355 u/s
+        var melee = Near(3021, 5040, 5000);
+        melee.Ctx.World.Knowledge = melee.Ctx.Knowledge;
+        melee.Ev(InboundKind.Mount, h: 9001, a: 1);
+        melee.Ev(InboundKind.MountSpeed, h: 9001, a: 38, b: 355);
+        melee.Tick();
+        var mm = melee.Ctx.World.Entities.MobId(melee.Ctx.World.Entities.SlotOf(3021));
+        melee.Ctx.Knowledge.ObserveAtLeast(mm, Fiesta.Bot.Services.MobFact.Reach, 60);
+        for (var i = 0; i < 4; i++) melee.Ctx.Knowledge.Sample(mm, Fiesta.Bot.Services.MobFact.AttackInterval, 2500);
+        melee.Tick();
+        var cm = new Fiesta.Bot.Api.CombatModule(melee.Ctx);
+        Assert.False(cm.Outruns(3021));                     // in its 60 u reach
+        Assert.True(cm.RidesPast(3021));                    // crossed in ~0.4 s, it swings every 2.5 s
+        melee.Dispose();
     }
 
     /// <summary>A chaser that runs off out of its sight of us has given up, whichever way its home lies: a D_BoneImp that left
