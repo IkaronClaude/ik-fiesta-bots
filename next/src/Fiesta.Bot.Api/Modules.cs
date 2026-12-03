@@ -1701,6 +1701,8 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public int Status(int q) => Q.Status(q);
     /// <summary>Free quest log slots.</summary>
     [LuaFn] public int SlotsFree() => Q.SlotsFree;
+    /// <summary>Milliseconds before a give-up would be taken (0 now): one asked soon after a quest dialogue is refused.</summary>
+    [LuaFn] public long GiveUpWaitMs() => Q.GiveUpWaitMs(Ctx.Now);
 
     /// <summary>Could we take this quest now, by the client's quest table: level in range, the previous quest done,
     /// the start class ours (0 = any), not active, not done unless repeatable, and its giver's spot known.</summary>
