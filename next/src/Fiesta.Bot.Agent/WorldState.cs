@@ -1656,6 +1656,10 @@ public sealed class WorldState
                 break;
             case InboundKind.Mount:
                 if (Self.Mounted && e.A != 1) Self.DismountedAt = now;
+                // a ride takes us out of battle mode (observed: 73 of 77 casts refused 0x0FC0 'not in battle mode' across four
+                // bots, 02:00-03:07 on 2026-12-03, came after a ride on / off since our last CHANGEMODE; the first cast after
+                // a dismount was refused and cost the retry ~0.7 s - L1Mage, a Wd_Prock left at 82 HP when it died, 02:49:26)
+                Self.BattleMode = false;
                 Self.Mounted = e.A == 1;
                 if (Self.Mounted) { Self.MountRefusals = 0; Self.MountHoldUntil = -1; }
                 Self.MountHandle = e.A == 1 ? e.Handle : -1;
