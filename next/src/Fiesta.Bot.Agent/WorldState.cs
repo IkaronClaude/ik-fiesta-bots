@@ -675,6 +675,10 @@ public sealed class QuestLog
     public bool IsActive(int questId) => _active.ContainsKey(questId);
     /// <summary>Done?</summary>
     public bool IsDone(int questId) => _done.Contains(questId);
+    /// <summary>When the quest was last completed (ms; -1 never this session): a repeatable is done and taken again in one
+    /// talk, so 'done' alone and 'still in the log' cannot tell a hand-in that worked from one that did not.</summary>
+    public long DoneAt(int questId) => _doneAt.TryGetValue(questId, out var t) ? t : -1;
+    private readonly Dictionary<int, long> _doneAt = new();
     /// <summary>Available (readable) now per the server's list.</summary>
     public bool IsAvailable(int questId) => _available.Contains(questId);
     /// <summary>Status byte of an active quest, -1 not active.</summary>
@@ -693,7 +697,7 @@ public sealed class QuestLog
     /// <summary>How long before a give-up is taken (0 now).</summary>
     public long GiveUpWaitMs(long now) => LastScriptAnswerAt < 0 ? 0 : Math.Max(0, LastScriptAnswerAt + GameRules.GiveUpAfterTalkMs - now);
     internal void Set(int q, int status, long counts) { if (!_active.ContainsKey(q)) _activeList.Add(q); _active[q] = (status, counts); _available.Remove(q); }
-    internal void Done(int q) { _done.Add(q); if (_active.Remove(q)) _activeList.Remove(q); }
+    internal void Done(int q, long now) { _done.Add(q); _doneAt[q] = now; if (_active.Remove(q)) _activeList.Remove(q); }
     internal void Drop(int q) { if (_active.Remove(q)) _activeList.Remove(q); }
     internal void AddAvailable(int q) => _available.Add(q);
     internal void Kill(int q, int objective)
@@ -703,7 +707,7 @@ public sealed class QuestLog
         var have = (int)((a.Counts >> shift) & 0xFF) + 1;
         _active[q] = (a.Status, (a.Counts & ~(0xFFL << shift)) | ((long)Math.Min(255, have) << shift));
     }
-    internal void Clear() { _active.Clear(); _done.Clear(); _available.Clear(); _activeList.Clear(); _talkedUndone.Clear(); }
+    internal void Clear() { _active.Clear(); _done.Clear(); _doneAt.Clear(); _available.Clear(); _activeList.Clear(); _talkedUndone.Clear(); }
 
     // quests whose talk ran their in-progress script ([SCRIPT_DOING]): the talk wants something done first, with the
     // quest's status and counters as they were then
@@ -1550,7 +1554,7 @@ public sealed class WorldState
                 break;
             }
             case InboundKind.QuestState:
-                Quests.Done((int)e.A);
+                Quests.Done((int)e.A, now);
                 Ledger.Cause(now, MoneyCause.Quest, (int)e.A, 1, +1);
                 Bump(WorldComponent.Quests);
                 if (Self.InWorld) ev.Raise(EventKind.QuestDone, e.A);
@@ -1580,7 +1584,7 @@ public sealed class WorldState
                 Npc.Script = ((int)e.A, (int)e.B, e.C, e.Handle2, now);
                 // the quest script's ACCEPT is the only notice of a new quest (no quest list follows it on the wire)
                 if (e.B is 6) { if (!Quests.IsActive((int)e.A)) Quests.Set((int)e.A, 0, 0); Bump(WorldComponent.Quests); ev.Raise(EventKind.QuestAccepted, e.A); }
-                if (e.B is 10) { Quests.Done((int)e.A); Bump(WorldComponent.Quests); ev.Raise(EventKind.QuestDone, e.A); }
+                if (e.B is 10) { Quests.Done((int)e.A, now); Bump(WorldComponent.Quests); ev.Raise(EventKind.QuestDone, e.A); }
                 break;
             case InboundKind.NpcMenu:
                 Npc.NpcMenu = ((int)e.A, now);
