@@ -318,6 +318,40 @@ public class BurstTests
         Assert.True(low.TtdS > 1.5, $"with room in the bar the stone heals in full: ttd {low.TtdS} s");
     }
 
+    /// <summary>A fight must outlast one stun of the longest a stunner of the pack has held us: through it no heal cast, potion
+    /// or damage of ours lands - the stones still do (operator 2026-12-03). One on us at 20 dps against a measured heal of 80
+    /// every cooldown holds for good - with a 6 s stun the casts stop and it is lost (L1Cleric among LightingViVis, EldPri01
+    /// 07:43).</summary>
+    [Fact]
+    public void A_stunner_in_the_pack_must_be_outlasted_through_one_stun()
+    {
+        using var t = Fight(mobHp: 50000, attackers: [2000]);
+        t.Ev(InboundKind.Damage, h: 2000, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+        t.Tick();
+        // our skill 1 cast on ourselves, then HP up by 80: its heal measured
+        var me = t.Ctx.World.Self.Handle;
+        for (var i = 0; i < 3; i++)
+        {
+            var hp = (long)t.Ctx.World.Self.Hp;
+            t.Ev(InboundKind.SkillCastStart, h2: me, a: 1, b: 100 + i);
+            t.Tick();
+            t.Clock.NowMs += 300;
+            t.Ev(InboundKind.SelfHp, a: Math.Min(hp + 80, (long)t.Ctx.World.Self.MaxHp - 1));
+            t.Tick();
+            t.Clock.NowMs += 30_000;
+            t.Ev(InboundKind.SelfHp, a: hp);
+            t.Tick();
+        }
+        Assert.True(t.Ctx.World.Fight.Heal(1).N > 0, "the heal was measured");
+        var free = Burst.Decide(t.Ctx, 2000, swings: false);
+        // the type (mob 1) has stunned us for 6 s before
+        var mobs = new Dictionary<int, long[]> { [1] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6000, 0, 0, 0, 0, 0, 0, 0, 0, 6000] };
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), mobs, DisabledV: Economy.DisabledModelV), t.Ctx.Now, 1_000_000_000_000);
+        Assert.Equal(6000, t.Ctx.World.Economy.Mob(1).MaxDisableMs);
+        var stunned = Burst.Decide(t.Ctx, 2000, swings: false);
+        Assert.True(stunned.TtdS < free.TtdS, $"a 6 s stun with no heal cast ends it sooner: ttd {stunned.TtdS} s (free {free.TtdS} s)");
+    }
+
     /// <summary>A heal skill of ours, measured by what it restored, heals through the fight as the stones do: L1Cleric fled
     /// a lone ZombieKnight of its level it was healing through with Heal [06] (EldCem01 04:04).</summary>
     [Fact]

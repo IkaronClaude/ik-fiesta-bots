@@ -2112,6 +2112,20 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
                     var dot = Math.Cos(a) * _fleeHx + Math.Sin(a) * _fleeHy;
                     if (dot < 0) score += dot * d;
                 }
+                // ... and the straight run the direction keeps open past the step (walkable on, out to FleeLookahead more
+                // steps): a mob that keeps pace does not hit a target running away in a straight line (operator 2026-12-03),
+                // and a step into a dead end turns the next one back through it - L1Sentinel3 ran north up an EldPriDn01
+                // corridor, its end turned it south into a Q_QueenSpider and a MiniJewelKeeper, dead (05:09:18-24)
+                if (l is not null)
+                {
+                    for (var m = 1; m <= FleeLookahead; m++)
+                    {
+                        double x1 = px + Math.Cos(a) * d * m, y1 = py + Math.Sin(a) * d * m;
+                        double x2 = px + Math.Cos(a) * d * (m + 1), y2 = py + Math.Sin(a) * d * (m + 1);
+                        if (x2 < 0 || y2 < 0 || !GameRules.MoveSegmentAccepted(l, x1, y1, x2, y2)) break;
+                        score += d;
+                    }
+                }
                 if (score > best) { best = score; bx = x; by = y; }
             }
             if (bx >= 0)
@@ -2128,6 +2142,8 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
     public const long FleeHeadingMs = 5000;
     /// <summary>Directions fleeStep tries (bot behaviour).</summary>
     public const int FleeDirections = 16;
+    /// <summary>Steps past the next one a flee direction must stay walkable for to score its open run (bot behaviour).</summary>
+    public const int FleeLookahead = 2;
     // the closest a straight run from (ax,ay) to (bx,by) comes to (mx,my)
     public static double PassDistance(double ax, double ay, double bx, double by, double mx, double my)
     {

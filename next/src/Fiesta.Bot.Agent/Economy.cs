@@ -146,6 +146,9 @@ public sealed class Economy
         /// <summary>Ms of that spent under a fear (walked about at random, often into other mobs): a type with any fears us,
         /// and is fought from a corner far from other mobs (operator 2026-12-01).</summary>
         public long FearMs;
+        /// <summary>The longest single disable (stun, fear) this type put on us (ms): the window a fight with it must survive
+        /// with no heal, stone or potion (Burst.Decide).</summary>
+        public long MaxDisableMs;
         /// <summary>The share of a fight with this type we spend disabled (0..0.95).</summary>
         public readonly double DisabledShare => DisabledMs <= 0 ? 0 : Math.Min(0.95, (double)DisabledMs / Math.Max(DisabledMs, FightMs + TripFightMs));
         /// <summary>Exp per kill at <paramref name="level"/>: measured there, else at the latest level measured (what the
@@ -291,7 +294,7 @@ public sealed class Economy
     internal void OtherExp(long exp, long now = -1) { _questExp += exp; if (now >= 0 && exp > 0) Recovered(now); }
     /// <summary>A no-act abstate of <paramref name="ms"/> landed on us while this type was on us.</summary>
     internal void Rooted(int mobId) { if (mobId < 0) return; var c = _mobs.GetValueOrDefault(mobId); c.Roots++; _mobs[mobId] = c; }
-    internal void Disabled(int mobId, long ms, bool fear = false) { if (mobId < 0 || ms <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.DisabledMs += ms; if (fear) c.FearMs += ms; _mobs[mobId] = c; }
+    internal void Disabled(int mobId, long ms, bool fear = false) { if (mobId < 0 || ms <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.DisabledMs += ms; if (fear) c.FearMs += ms; c.MaxDisableMs = Math.Max(c.MaxDisableMs, ms); _mobs[mobId] = c; }
     internal void DiedTo(int mobId, int level)
     {
         if (mobId < 0 || !_deathTypes.Add(mobId)) return;
@@ -378,7 +381,7 @@ public sealed class Economy
             if (_exp[i] != 0 || _earn[i] != 0 || _spend[i] != 0 || _stones[i] != 0 || _deaths[i] != 0)
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i], _oneOff[i]]);
         var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs, kv.Value.TripDeaths, kv.Value.Roots,
-            kv.Value.RecentKillMs, kv.Value.RecentN, kv.Value.PendingMs, kv.Value.TripFlights });
+            kv.Value.RecentKillMs, kv.Value.RecentN, kv.Value.PendingMs, kv.Value.TripFlights, kv.Value.MaxDisableMs });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen,
             DisabledModelV);
@@ -407,7 +410,7 @@ public sealed class Economy
                 DisabledMs = v.Length >= 12 ? v[11] : 0, LvDeaths = v.Length >= 13 ? (int)v[12] : 0, FearMs = v.Length >= 14 ? v[13] : 0,
                 TripDeaths = v.Length >= 15 ? (int)v[14] : 0, Roots = v.Length >= 16 ? (int)v[15] : 0,
                 RecentKillMs = v.Length >= 19 ? v[16] : 0, RecentN = v.Length >= 19 ? (int)v[17] : 0, PendingMs = v.Length >= 19 ? v[18] : 0,
-                TripFlights = v.Length >= 20 ? (int)v[19] : 0 };
+                TripFlights = v.Length >= 20 ? (int)v[19] : 0, MaxDisableMs = v.Length >= 21 ? v[20] : 0 };
         if (s.DisabledV < DisabledModelV)
             foreach (var id in _mobs.Keys.ToList())
             {
