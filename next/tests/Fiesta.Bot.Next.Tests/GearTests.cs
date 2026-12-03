@@ -100,6 +100,24 @@ public class GearTests
     }
     private static void Bag(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 9, b: slot, c: item, x: 1);
 
+    /// <summary>A route's danger is priced off the tick: the first ask answers 'pending' at once (one search on the tick took
+    /// 30-100 ms and ran the plan tick over budget 31 times in an hour, 22:14-23:14), and the job's answer arrives and
+    /// stands.</summary>
+    [Fact]
+    public void A_route_danger_is_priced_off_the_tick()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var atlas = new Fiesta.Bot.Api.AtlasModule(t.Ctx);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        var map = t.Ctx.World.Map.MapName;
+        if (string.IsNullOrEmpty(map) || t.Ctx.Data.Map(map) is null) return;
+        Assert.Equal(Fiesta.Bot.Api.AtlasModule.RoutePending, atlas.RouteDanger(map, px + 300, py));
+        t.TickUntil(() => atlas.RouteDanger(map, px + 300, py) >= 0, 2000);
+        Assert.True(atlas.RouteDanger(map, px + 300, py) >= 0, "the job's answer");
+    }
+
     /// <summary>The service-spot answer stands until what it depends on changes, not a 10 s timer (each expiry re-priced
     /// routes inside a 2 ms condition: L1Joker's upkeep layer restarted twice, 02:55-02:59) - an NPC learned since is found
     /// at once.</summary>

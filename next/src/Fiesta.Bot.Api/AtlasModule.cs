@@ -767,20 +767,42 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     }
 
     /// <summary>The deaths the route from here to a spot is worth by the danger marks it passes (TravelProcedure.RouteDeaths);
-    /// a large number when no route is known. Kept per destination cell and our map for RouteDangerCacheMs: the planner
-    /// asks for every candidate.</summary>
+    /// a large number when no route is known, <see cref="RoutePending"/> while it is being priced. Kept per destination cell
+    /// and our map for RouteDangerCacheMs: the planner asks for every candidate.</summary>
+    /// <remarks>Priced in a job off the tick (TravelProcedure.RouteDeaths over a RoutePricer.Snapshot), the stale answer
+    /// standing meanwhile: one route search on the tick took 30-100 ms and ran the plan tick over its 8 ms budget 31 times
+    /// in an hour (NextA 19 of them, 22:14-23:14) - every bot's tick stalls that long, fights included.</remarks>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)]
     public double RouteDanger(string map, double x, double y)
     {
         if (Ctx.Data.Map(map ?? "") is not { } mi) return RouteNone;
         var key = (W.Map.MapId, mi.Id, (int)(x / 200), (int)(y / 200));
-        if (_routeDanger.TryGetValue(key, out var hit) && Ctx.Now - hit.At <= RouteDangerCacheMs) return hit.D;
-        var d = TravelProcedure.RouteDeaths(Ctx, mi.Id, x, y);
-        if (double.IsInfinity(d)) d = RouteNone;
-        _routeDanger[key] = (d, Ctx.Now);
-        return d;
+        var has = _routeDanger.TryGetValue(key, out var hit);
+        if (has && Ctx.Now - hit.At <= RouteDangerCacheMs) return hit.D;
+        if (_routeJob.TryGetValue(key, out var job))
+        {
+            if (!Ctx.Jobs.IsDone(job)) return has ? hit.D : RoutePending;
+            var res = Ctx.Jobs.Result(job);
+            Ctx.Jobs.Forget(job);
+            _routeJob.Remove(key);
+            var d = res is double v && !double.IsInfinity(v) && !double.IsNaN(v) ? v : RouteNone;
+            _routeDanger[key] = (d, Ctx.Now);
+            return d;
+        }
+        // (one snapshot a tick, however many routes the plan asks for in it)
+        if (_routePricerAt != Ctx.Now || _routePricer is null) { _routePricer = RoutePricer.Snapshot(Ctx); _routePricerAt = Ctx.Now; }
+        var pricer = _routePricer; var atlas = Ctx.Atlas; var from = W.Map.MapId; var (px, py) = W.Self.Pos; var to = mi.Id;
+        var t = Ctx.Jobs.Submit(Ctx.BotIndex, JobKind.TravelPlan, _ => TravelProcedure.RouteDeaths(pricer, atlas, from, px, py, to, x, y),
+            (tk, ok) => Ctx.PostJobDone(tk, ok));
+        // (the pool is saturated: asked again next tick)
+        if (t.Value >= 0) _routeJob[key] = t;
+        return has ? hit.D : RoutePending;
     }
     private readonly Dictionary<(int, int, int, int), (double D, long At)> _routeDanger = new();
+    private readonly Dictionary<(int, int, int, int), JobTicket> _routeJob = new();
+    private RoutePricer? _routePricer; private long _routePricerAt = long.MinValue;
+    /// <summary>What RouteDanger answers while a route is being priced for the first time.</summary>
+    public const double RoutePending = -1;
     /// <summary>How long a route's danger stands (bot behaviour).</summary>
     public const long RouteDangerCacheMs = 30000;
     /// <summary>What RouteDanger answers for no known route.</summary>
