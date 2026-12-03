@@ -123,6 +123,10 @@ public sealed class Economy
         /// <summary>Deaths on trips with this type among what hit us: over <see cref="TripStretch"/> the deaths a walk through
         /// its areas costs (the route search prices a leg by it - TravelProcedure).</summary>
         public int TripDeaths;
+        /// <summary>Flights off a trip with this type among what chased us: each is a fight the trip could not take, priced by
+        /// what a flight costs in deaths (<see cref="TripFlightRisk"/>) - deaths alone priced L1Joker's CemDn01 corridor at 0.00
+        /// per pass through 13 flights, and it died there the next time (2026-12-03 00:57).</summary>
+        public int TripFlights;
         /// <summary>Times this type held us in place (a no-move state: an entangle) - the mount's outrun is void while it holds,
         /// so a ride through its areas among stronger mobs is priced near a death (TravelProcedure.TripDeathRate). Nox's
         /// StaNoxEntangle held NextA 6 s among nine lv-61-69 mobs twice, both deaths, and its type showed 0 ms disabled
@@ -156,6 +160,18 @@ public sealed class Economy
     internal void TripFought(int mobId, long ms) { if (mobId < 0 || ms <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripFightMs += ms; _mobs[mobId] = c; }
     /// <summary>We died on a trip with this type among what hit us.</summary>
     internal void TripDied(int mobId) { if (mobId < 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripDeaths++; _mobs[mobId] = c; }
+    internal void TripFled(int mobId) { if (mobId < 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripFlights++; _mobs[mobId] = c; }
+    /// <summary>Prior of the trip flight risk: one death in this many flights (bot behaviour), worth that many flights.</summary>
+    public const int FlightRiskPrior = 10;
+    /// <summary>Deaths a flight off a trip costs, on our record: our trip deaths over our trip flights, with a prior of one in
+    /// <see cref="FlightRiskPrior"/> (each type's flights count once per type that chased: a flight from three types adds
+    /// three, the deaths too).</summary>
+    public double TripFlightRisk()
+    {
+        long d = 0, f = 0;
+        foreach (var c in _mobs.Values) { d += c.TripDeaths; f += c.TripFlights; }
+        return Math.Min(0.5, (d + 1.0) / (f + FlightRiskPrior));
+    }
     private readonly Dictionary<int, MobCost> _mobs = new();
     private int _fightMob = -1; private long _fightStart = -1;
     private long _questExp;
@@ -362,7 +378,7 @@ public sealed class Economy
             if (_exp[i] != 0 || _earn[i] != 0 || _spend[i] != 0 || _stones[i] != 0 || _deaths[i] != 0)
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i], _oneOff[i]]);
         var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs, kv.Value.TripDeaths, kv.Value.Roots,
-            kv.Value.RecentKillMs, kv.Value.RecentN, kv.Value.PendingMs });
+            kv.Value.RecentKillMs, kv.Value.RecentN, kv.Value.PendingMs, kv.Value.TripFlights });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen,
             DisabledModelV);
@@ -390,7 +406,8 @@ public sealed class Economy
                 ExpLevel = v.Length >= 11 ? (int)v[8] : 0, LvKills = v.Length >= 11 ? (int)v[9] : 0, LvExp = v.Length >= 11 ? v[10] : 0,
                 DisabledMs = v.Length >= 12 ? v[11] : 0, LvDeaths = v.Length >= 13 ? (int)v[12] : 0, FearMs = v.Length >= 14 ? v[13] : 0,
                 TripDeaths = v.Length >= 15 ? (int)v[14] : 0, Roots = v.Length >= 16 ? (int)v[15] : 0,
-                RecentKillMs = v.Length >= 19 ? v[16] : 0, RecentN = v.Length >= 19 ? (int)v[17] : 0, PendingMs = v.Length >= 19 ? v[18] : 0 };
+                RecentKillMs = v.Length >= 19 ? v[16] : 0, RecentN = v.Length >= 19 ? (int)v[17] : 0, PendingMs = v.Length >= 19 ? v[18] : 0,
+                TripFlights = v.Length >= 20 ? (int)v[19] : 0 };
         if (s.DisabledV < DisabledModelV)
             foreach (var id in _mobs.Keys.ToList())
             {
