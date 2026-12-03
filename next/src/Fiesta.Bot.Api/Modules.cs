@@ -744,6 +744,23 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
         var (px, py) = W.Self.Pos; var (mx, my) = W.Entities.Pos(s, Ctx.Now);
         return MoveController.Dist(px, py, mx, my) > MobSight.Reach(Ctx, W.Entities.MobId(s)) + GameRules.PlayerBody;
     }
+    /// <summary>Do we ride past h (a trip goes on, no fight): faster than it (Faster) and either out of its reach (Outruns)
+    /// or through its reach before its next attack - crossing its whole reach at our speed takes less than its attack
+    /// interval (learned, else its level band's). A melee mob at contact is crossed in a fraction of a second: L1Sentinel3 got
+    /// off for a slower KaraTempler at 120 u on its trip to a 432k hand-in, fought the pack that came and died (EldPri01
+    /// 03:10:07-03:11:37). A caster's long reach is not: a D_GoblinMage (reach 552 u) is why Outruns asks the reach.</summary>
+    [LuaFn]
+    public bool RidesPast(int h)
+    {
+        if (!Faster(h)) return false;
+        if (Outruns(h)) return true;
+        var s = W.Entities.SlotOf(h); var mob = W.Entities.MobId(s);
+        var crossS = 2 * (MobSight.Reach(Ctx, mob) + GameRules.PlayerBody) / Math.Max(1, W.Self.RunSpeed);
+        var iv = Ctx.Fact(mob, MobFact.AttackInterval);
+        var ivMs = iv.Samples > 0 && iv.Value > 0 ? iv.Value
+            : Ctx.Data.Mob(mob) is { } mi ? Fiesta.Bot.Api.Burst.IntervalPrior(Ctx, mi.Level, mi.GradeType) : -1;
+        return ivMs > 0 && crossS < ivMs / 1000.0;
+    }
     /// <summary>Are we clearly faster than h (its run speed from MobInfo over ours below MobSight.OutrunRatio), wherever it
     /// stands? A flight rides AWAY from such a mob even from inside its reach - out of it in a moment, where getting off to
     /// fight a lost burst is the death: L1Archer, mounted, met a lv-70 RedStonie at contact (in its reach, so not 'outrun'),
