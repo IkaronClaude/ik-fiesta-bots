@@ -508,7 +508,13 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         var (qx, qy) = W.Self.Pos;
         if (r == _restR && W.Map.MapId == _restMap && Ctx.Now - _restAt < SafeSpotCacheMs && MoveController.Dist(qx, qy, _restQx, _restQy) < SafeSpotCacheMove)
             return _rest;
-        _rest = SafeSpotNow(r, spawns: true); _restR = r; _restMap = W.Map.MapId; _restAt = Ctx.Now; _restQx = qx; _restQy = qy;
+        // ... and farther when nothing near is clear: in a dense grind no spot within r cleared even the live mobs, the tent
+        // went up in a watcher's sight and folded seconds later (NextA 21:52:39, an ArchonJuinor 89 u later; L1Joker 21:52:18).
+        // Twice the reach, clear of the respawns first, else of the live mobs only (each search bounded by SafeSpotSearches)
+        _rest = SafeSpotNow(r, spawns: true);
+        if (_rest.X < 0) _rest = SafeSpotNow(2 * r, spawns: true);
+        if (_rest.X < 0) _rest = SafeSpotNow(2 * r);
+        _restR = r; _restMap = W.Map.MapId; _restAt = Ctx.Now; _restQx = qx; _restQy = qy;
         return _rest;
     }
     private (double X, double Y) _rest = (-1, -1); private double _restR = -1, _restQx, _restQy; private int _restMap = -1; private long _restAt = long.MinValue / 2;
