@@ -94,7 +94,8 @@ public class RootedMidLegTests
 /// <summary>The trip waits out the mount's cooldown where it stands (MoveController.HoldUntil, set by the ride layer):
 /// L1Joker walked 400 u on foot from EldPri01's gate into a KingCall / Harkan pack while its mount cooled down
 /// (18:44:43-18:44:48). A held leg stops where we are, tells the game, and goes on from there when the hold ends; a move of
-/// the holding layer or above (a fight, a flight) is never held.</summary>
+/// the holding layer or above (a fight, a flight) is never held. Layer indices run by descending priority: survival 1,
+/// combat 2, ride 3, ..., quest the largest.</summary>
 public class MountWaitHoldTests
 {
     [Fact]
@@ -102,11 +103,11 @@ public class MountWaitHoldTests
     {
         using var t = new TestBot();
         t.Tick(30);
-        t.Ctx.Move.Order(new MoveOrder(5600, 5000, false, 5, ActionId.None), t.Ctx, 1);
+        t.Ctx.Move.Order(new MoveOrder(5600, 5000, false, 5, ActionId.None), t.Ctx, 6);   // a quest layer's trip
         t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
         t.Clock.NowMs += 500; t.Tick();
         t.Sent.Clear();
-        t.Ctx.Move.HoldUntil = t.Clock.NowMs + 3000; t.Ctx.Move.HoldLayer = 66;
+        t.Ctx.Move.HoldUntil = t.Clock.NowMs + 3000; t.Ctx.Move.HoldLayer = 3;                    // the ride layer
         t.Tick();
         Assert.Contains(IntentEncoder.OpStop, t.Sent);                  // the game is told where we stop
         var held = t.Ctx.World.Self.Pos;
@@ -125,8 +126,8 @@ public class MountWaitHoldTests
     {
         using var t = new TestBot();
         t.Tick(30);
-        t.Ctx.Move.HoldUntil = t.Clock.NowMs + 5000; t.Ctx.Move.HoldLayer = 66;
-        t.Ctx.Move.Order(new MoveOrder(5600, 5000, false, 5, ActionId.None), t.Ctx, 70);
+        t.Ctx.Move.HoldUntil = t.Clock.NowMs + 5000; t.Ctx.Move.HoldLayer = 3;                    // the ride layer
+        t.Ctx.Move.Order(new MoveOrder(5600, 5000, false, 5, ActionId.None), t.Ctx, 2);   // combat's move
         t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
         Assert.Contains(IntentEncoder.OpMoveRun, t.Sent);
     }
