@@ -87,14 +87,18 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     /// every route out of Eld and was turned off twice (2026-12-01 13:40, 18:08).</summary>
     public static double RouteDeaths(AgentContext ctx, int toMap, double x, double y)
     {
-        var w = ctx.World;
-        var (px, py) = w.Self.Pos;
-        if (ctx.Refused(toMap)) return double.PositiveInfinity;
-        var (avoid, hazard, marks) = Pricing(ctx);
-        var now = SystemClock.UnixMs(ctx.Now);
-        var route = ctx.Atlas.Route(w.Map.MapId, px, py, toMap, x, y, avoid, null, w.Self.Level, hazard, marks,
-            m => marks(m) / MarkCost / 2 / Math.Max(1, ctx.Atlas.PassesNear(m.MapId, m.X, m.Y, WorldAtlas.MarkRadius, now)),
-            a => TripDeathRate(ctx, a));
+        var (px, py) = ctx.World.Self.Pos;
+        return RouteDeaths(RoutePricer.Live(ctx), ctx.Atlas, ctx.World.Map.MapId, px, py, toMap, x, y);
+    }
+    /// <summary><see cref="RouteDeaths(AgentContext,int,double,double)"/> from (fromMap, px, py) with a pricer - off the tick
+    /// with <see cref="RoutePricer.Snapshot"/> (the atlas locks its own search and its pass cells).</summary>
+    public static double RouteDeaths(RoutePricer p, WorldAtlas atlas, int fromMap, double px, double py, int toMap, double x, double y)
+    {
+        if (p.Refused(toMap)) return double.PositiveInfinity;
+        var (avoid, hazard, marks) = Pricing(p);
+        var route = atlas.Route(fromMap, px, py, toMap, x, y, avoid, null, p.Level, hazard, marks,
+            m => marks(m) / MarkCost / 2 / Math.Max(1, atlas.PassesNear(m.MapId, m.X, m.Y, WorldAtlas.MarkRadius, p.NowUnix)),
+            a => p.TripDeathRate(a));
         return route?.Deaths ?? double.PositiveInfinity;
     }
 
