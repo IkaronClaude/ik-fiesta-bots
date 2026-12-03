@@ -256,6 +256,11 @@ public sealed class Economy
 
     /// <summary>Our first hit on a mob starts a fight against its type (the next stones are charged to it).</summary>
     internal void FightStart(int mobId, long now) { if (_fightMob != mobId || _fightStart < 0) { _fightMob = mobId; _fightStart = now; } }
+    /// <summary>Kills of every type over the record's life (it survives a relog and a host restart, unlike the session's
+    /// count): a grind round measured on the session's count read 0 kills across the 10:57 deploy, and NextA's EldPri02
+    /// round of several kills was written down as 'no kill, every pull refused' (10:58:36).</summary>
+    public int TotalKills { get { var n = 0; foreach (var c in _mobs.Values) n += c.Kills; return n; } }
+
     internal void Killed(int mobId, long firstHitAt, long now, int level = 0)
     {
         if (mobId < 0) return;
