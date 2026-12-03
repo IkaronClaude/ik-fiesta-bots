@@ -135,6 +135,13 @@ public sealed class TeamFightsTests
         b.Fought("NextA", 331, 63, 274, 4, 1_000);
         Assert.Equal(307 + 0, b.TeamFights("L1Sentinel3", 331, 63, 3, 1_000 + 2 * 7_200_000L, 7_200_000).Kills);
         Assert.Equal(1.0, b.TeamFights("L1Sentinel3", 331, 63, 3, 1_000 + 2 * 7_200_000L, 7_200_000).Deaths, 6);
+        // ... and the types the team has kills on at about our level, the most killed first (ours and far-off levels left out)
+        Span<int> types = stackalloc int[8];
+        var n = b.TeamTypes("L1Sentinel3", 63, 3, types);
+        Assert.Equal(new[] { 331 }, types[..n].ToArray());
+        b.Fought("L1Archer", 77, 65, 400, 0);
+        n = b.TeamTypes("L1Sentinel3", 63, 3, types);
+        Assert.Equal(new[] { 77, 331 }, types[..n].ToArray());
     }
 }
 
