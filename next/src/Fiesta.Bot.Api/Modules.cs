@@ -2137,10 +2137,14 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
                     for (var j = 0; j < na; j++) gain = Math.Min(gain, MoveController.Dist(ax[j], ay[j], x, y) - a0[j]);
                     score += gain;
                 }
+                // (any turn pays, not only a reversal: (1 - cos) of the turn times the step - a right angle one step, a
+                // reversal two. Charged for reversals alone, L1Joker's 240 u steps among 7-8 goblins turned W, NNE, SW, S, W, N,
+                // E in a 1000 u box for 45 s and a GoblinCaptain that keeps pace hit it at every turn, dead (EldGbl01
+                // 17:24:54-17:25:37) - a pace-keeper does not hit a target running straight on (operator 2026-12-03))
                 if (holds)
                 {
                     var dot = Math.Cos(a) * _fleeHx + Math.Sin(a) * _fleeHy;
-                    if (dot < 0) score += dot * d;
+                    score -= (1 - dot) * d;
                 }
                 // ... and the straight run the direction keeps open past the step (walkable on, out to FleeLookahead more
                 // steps): a mob that keeps pace does not hit a target running away in a straight line (operator 2026-12-03),
@@ -2168,6 +2172,29 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
         return (-1, -1);
     }
     private double _fleeHx, _fleeHy; private long _fleeAt = -1; private int _fleeMap = -1;
+    /// <summary>The flight's next step straight on along its heading (the last fleeStep's, held FleeHeadingMs on this map):
+    /// <paramref name="dist"/> further, walkable, and passing no mob on us closer than it stands now; (-1, -1) when there is
+    /// no heading or the way on is closed. The step sent before the running one ends (escape's chain) re-aimed through
+    /// fleeStep: two moves in the same millisecond in different directions (L1Joker, EldGbl01 17:25:02.533 / .597).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public (double X, double Y) FleeOn(double dist)
+    {
+        if (_fleeAt < 0 || Ctx.Now - _fleeAt > FleeHeadingMs || _fleeMap != W.Map.MapId) return (-1, -1);
+        var (px, py) = W.Self.Pos;
+        double x = px + _fleeHx * dist, y = py + _fleeHy * dist;
+        var l = Ctx.Nav.Layer(W.Map.MapName);
+        if (x < 0 || y < 0 || (l is not null && !GameRules.MoveSegmentAccepted(l, px, py, x, y))) return (-1, -1);
+        var s = Ctx.Scratch(1024);
+        var n = W.Grid.Query(px, py, 1500, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
+        for (var i = 0; i < n; i++)
+        {
+            if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) == 0) continue;
+            var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
+            if (PassDistance(px, py, x, y, mx, my) < MoveController.Dist(mx, my, px, py) - 1) return (-1, -1);
+        }
+        _fleeAt = Ctx.Now;
+        return (x, y);
+    }
     /// <summary>How long a flight's heading holds between its steps (bot behaviour: a few re-aims).</summary>
     public const long FleeHeadingMs = 5000;
     /// <summary>Directions fleeStep tries (bot behaviour).</summary>
