@@ -902,7 +902,9 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Seconds to die at the incoming dps (-1 none incoming).</summary>
     [LuaFn] public double TimeToDie() { var dps = ((ThreatModule)ApiScope.Modules![ThreatModule.__ModuleIndex]).IncomingDps(); return dps <= 0 ? -1 : W.Self.Hp / dps; }
     /// <summary>Kills this session.</summary>
-    [LuaFn] public int Kills() => W.Self.Kills;
+    /// <summary>Our kills of every type over the economy record's life - monotonic across relogs and host restarts (rounds
+    /// are measured as differences of it).</summary>
+    [LuaFn] public int Kills() => W.Economy.TotalKills;
     /// <summary>The HP stone's cooldown as measured (the shortest gap between two of our stones, ms; -1 not measured yet).</summary>
     [LuaFn] public double StoneGapMs() => W.Fight.StoneGap;
     /// <summary>HP an HP stone restores as measured (its uncapped heals' mean), 0 not measured yet.</summary>
