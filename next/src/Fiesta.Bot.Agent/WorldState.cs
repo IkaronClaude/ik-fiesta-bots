@@ -350,6 +350,10 @@ public sealed class EntityTable
     public int TargetOf(int slot) => TargetH[slot];
     /// <summary>Last time it hit us (ms), -1 never.</summary>
     public long LastHitUsAt(int slot) => HitUsAt[slot];
+    /// <summary>When the entity last turned back home out of our sight (the leash learner; -1 never).</summary>
+    public long LastGaveUpAt(int slot) => GaveUpAt[slot];
+    /// <summary>When the entity last targeted us or another (-1 never).</summary>
+    public long LastTargetAt(int slot) => TargetAt[slot];
     /// <summary>When the mob last began a skill at us (OtherSkillStart), -1 never.</summary>
     public long SkillAtUsStartedAt(int slot) => SkillStartAt[slot];
     /// <summary>Where it was last damaged (leash origin), null never.</summary>
