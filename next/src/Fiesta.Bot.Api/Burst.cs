@@ -98,7 +98,7 @@ public static class Burst
         if (rec.Kills == 0 && tries > 0 && rec.FightMs > 0) ttk = Math.Max(ttk, rec.FightMs / 1000.0 / tries);
         // the time to die by the fight's own model (Decide's Damage, one attacker standing on us): its dps plus ConfidenceSd
         // of its hits' spread, against a soul stone every cooldown while the bag has them - each the stone's mean heal less
-        // ConfidenceSd of its spread, the ready one on top of our HP - and our heal over time, less the share it keeps us
+        // ConfidenceSd of its spread, each healing what is missing (below) - and our heal over time, less the share it keeps us
         // disabled. Stones as an endless rate at their mean read Q_GhostSlime (88 dps, 4.5k HP) as beatable for L1Archer
         // (804 HP: 60 HP/s of stones, 'ttd 28 s') while the fight backed off it at 'ttd 15.6 s' each time - the plan sent it
         // back three times and it died to it (EldCem01 19:30-19:38); NextA's Robo and WereBearFighter the same. One model
@@ -109,14 +109,28 @@ public static class Burst
         var stones = w.Self.HpStones;
         var stoneHeal = stones > 0 && fs.StoneHeal.N > 0 ? Math.Max(0, fs.StoneHeal.Mean - ConfidenceSd * fs.StoneHeal.Sd) : 0;
         var gapS = fs.StoneGap > 0 ? fs.StoneGap / 1000.0 : 0;
-        var later = Math.Max(0, stones - 1);
-        var hpEff = w.Self.MaxHp + stoneHeal;
+        var hpEff = w.Self.MaxHp;
         var hot = fs.HotRate;
         var heals = HealSkills(ctx);
+        // the stones as the fight counts them (Decide): the ready one now, each next a cooldown later, each healing what is
+        // missing when it lands - the ready one at our full HP heals nothing (it sat on top of the bar here too). Worked out
+        // once, in time order, then summed per question.
+        var stoneN = stoneHeal <= 0 ? 0 : gapS > 0 ? Math.Min(stones, StoneMemo) : 1;
+        var stoneSum = t_stoneVal ??= new double[StoneMemo];   // (here: the running sum of the first i + 1 stones)
+        {
+            double st = 0;
+            for (var i = 0; i < stoneN; i++)
+            {
+                var sAt = i * gapS;
+                var missing = dpsIn * sAt - (hot * sAt + Healed(heals, sAt) + st) * (1 - off);
+                st += Math.Min(stoneHeal, Math.Max(0, missing));
+                stoneSum[i] = st;
+            }
+        }
         double Damage(double at)
         {
             var healed = hot * at + Healed(heals, at);
-            if (stoneHeal > 0 && gapS > 0 && later > 0 && at >= gapS) healed += Math.Min(later, Math.Floor(at / gapS)) * stoneHeal;
+            if (stoneN > 0) healed += stoneSum[gapS > 0 ? (int)Math.Min(stoneN - 1, Math.Floor(at / gapS)) : 0];
             return dpsIn * at + ConfidenceSd * Math.Sqrt(dpsVar * at) - healed * (1 - off);
         }
         double ttd;
@@ -316,7 +330,7 @@ public static class Burst
         Span<double> sw = stackalloc double[4 * MaxPack];
         sw.Fill(-1);
         // what heals us while the fight runs, as the one-on-one judgement counts it (OneOnOneNow): a soul stone every
-        // cooldown while the bag has them (the ready one is in hpEff already) and our heal over time, less the share of a
+        // cooldown while the bag has them (the ready one first: Damage below) and our heal over time, less the share of a
         // fight the target's type keeps us disabled. Only the ready stone counted: NextA backed off a GoblinMage with one
         // WereBear joining at 'ttk 7.3 s vs ttd 28.6 s' with 200+ stones in the bag - a 28 s fight takes four (EldGbl01
         // 16:36:36); L1Sentinel's Lifeline was never counted in a pull
@@ -336,17 +350,47 @@ public static class Burst
         // HP in 6 s on one stone (Linkfield02 17:32:09-15, dead in the flight)
         var hotS = HotLeftS(ctx);
         var heals = HealSkills(ctx);
-        double Healed(double at)
-        {
-            var hh = fs.HotRate * Math.Min(at, hotS) + Burst.Healed(heals, at);
-            if (stoneHeal > 0 && gapS > 0 && laterStones > 0 && at >= nextStoneAt)
-                hh += Math.Min(laterStones, 1 + Math.Floor((at - nextStoneAt) / gapS)) * stoneHeal;
-            return hh * healOff;
-        }
+        double OtherHealed(double at) => fs.HotRate * Math.Min(at, hotS) + Burst.Healed(heals, at);
+        // the stones as the bot uses them under a pack that kills it within a cooldown (survive.needHeal): the ready one now,
+        // each next one as its cooldown ends - and each heals only what is missing when it lands (HP stops at its max). Counted
+        // as a bank, the ready stone sat on top of a full bar while the next came a cooldown from now: L1Sentinel3 (1858 HP,
+        // stones of 1401 every 3 s) read 'COMMIT ... ttd inf' under three Greenkys and a Lips at full HP, got off for it, and
+        // 1.7 s and one stone later read 'ttd 2.9 s' - it fled on foot and died (EldFor01 05:19:24-38)
+        var hpBase = hpEff - (readyNow ? stoneHeal : 0);   // (TimeToDie put the ready stone on top of our HP: here it is a stone)
+        var stoneN = stoneHeal <= 0 ? 0 : (readyNow ? 1 : 0) + (gapS > 0 ? Math.Max(0, laterStones) : 0);
+        var maxHp = w.Self.MaxHp;
+        var stoneVal = t_stoneVal ??= new double[StoneMemo];
+        var stonesKnown = 0;   // (each stone's heal worked out once: the world before it is settled by then - see Damage)
+        double StoneAt(int i) => readyNow ? (i == 0 ? 0 : nextStoneAt + (i - 1) * gapS) : nextStoneAt + i * gapS;
         double Damage(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win,
             Span<double> hit, Span<double> iv, Span<double> first)
         {
-            double sum = restDps * at - Healed(at), v = restVar * at;
+            var raw = Raw(at, dps, var, dead, start, count, win, hit, iv, first, out var v);
+            // the stones landed by 'at', each its heal capped at what was missing then (asked in time order by the simulation,
+            // so the deaths and stuns before a stone are final when its heal is worked out)
+            double stones = 0;
+            for (var i = 0; i < stoneN; i++)
+            {
+                var sAt = StoneAt(i);
+                if (sAt > at) break;
+                if (i >= stoneVal.Length) { stones += stoneHeal; continue; }
+                if (i >= stonesKnown)
+                {
+                    var missing = maxHp > 0
+                        ? maxHp - (hpBase - Raw(sAt, dps, var, dead, start, count, win, hit, iv, first, out _) + (OtherHealed(sAt) + stones) * healOff)
+                        : stoneHeal;
+                    stoneVal[i] = Math.Min(stoneHeal, Math.Max(0, missing));
+                    stonesKnown = i + 1;
+                }
+                stones += stoneVal[i];
+            }
+            return raw - (OtherHealed(at) + stones) * healOff + ConfidenceSd * Math.Sqrt(Math.Max(0, v));
+        }
+        // the damage that reaches us by 'at' (its mean, no heal), and its variance
+        double Raw(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win,
+            Span<double> hit, Span<double> iv, Span<double> first, out double v)
+        {
+            double sum = restDps * at; v = restVar * at;
             for (var i = 0; i < count; i++)
             {
                 var from = start[i]; var to = Math.Min(at, dead[i]);
@@ -373,7 +417,7 @@ public static class Burst
                 }
                 else sum += dps[i] * tt;
             }
-            return sum + ConfidenceSd * Math.Sqrt(Math.Max(0, v));
+            return sum;
         }
 
         // (the model's own inputs first: the target's HP and the swing's credited damage and interval)
@@ -442,7 +486,7 @@ public static class Burst
                 if (cur >= on) { allDeadAt = t; break; }
                 left = pHp[order[cur]];   // the next of the pack (they stand on us: no walk)
             }
-            if (Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpEff) break;   // dead by now: the answer is already no
+            if (Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpBase) break;   // dead by now: the answer is already no
         }
         if (on == 0 && left <= 0) allDeadAt = killedAt;
         // the step cap ran out with the pack still up and the damage not yet over our HP: the rest of it at the rate we dealt
@@ -450,7 +494,7 @@ public static class Burst
         // us): ttk 2.7 s vs ttd 103.6 s' - NextA fled a SeniorTorturer and three at 100 % HP and came back to kill two of
         // them one at a time (EldPri01 14:56:26-55); 256 actions are ~100 s of a fast attacker's swings and skills
         if (steps >= MaxSteps && double.IsPositiveInfinity(allDeadAt) && t > 0 && on > 0 && cur < on
-            && Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpEff)
+            && Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpBase)
         {
             double dealt = pHp[order[cur]] - left;
             for (var c = 0; c < cur; c++) dealt += pHp[order[c]];
@@ -464,11 +508,11 @@ public static class Burst
                 allDeadAt = tt;
             }
         }
-        var commit = !double.IsPositiveInfinity(allDeadAt) && Damage(allDeadAt, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpEff;
+        var commit = !double.IsPositiveInfinity(allDeadAt) && Damage(allDeadAt, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpBase;
         var why = commit ? "we kill first"
             : k == 0 && swingDmg <= 0 ? "no damage source"
             : !double.IsPositiveInfinity(killedAt) && on > 1 ? "the rest of the pack kills us"
-            : left > 0 && Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpEff ? "runs out of SP / actions"
+            : left > 0 && Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpBase ? "runs out of SP / actions"
             : "it kills us first";
         // the time to die the decision used (the damage with each attacker's run-in and its death), not the all-at-once
         // rate: a 'COMMIT: ttk 10.2 s vs ttd 7.0 s' line read as a contradiction (L1Mage 23:27:57). The FIRST time the damage
@@ -491,12 +535,12 @@ public static class Burst
                 // stone landings the damage only rises, so a crossing inside a longer step is still found and bisected)
                 else { probe = grid; grid += Math.Max(TtdGridS, grid * TtdGridGrowth); }
                 probe = Math.Min(probe, EffectiveTtdMaxS);
-                if (Damage(probe, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpEff) { lo = prev; hi = probe; break; }
+                if (Damage(probe, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpBase) { lo = prev; hi = probe; break; }
                 if (probe >= EffectiveTtdMaxS) break;
                 prev = probe;
             }
             if (!double.IsPositiveInfinity(hi))
-                for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpEff) hi = mid; else lo = mid; }
+                for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpBase) hi = mid; else lo = mid; }
         }
         return new(commit, killedAt, hi, first, steps, why, unknown);
     }
@@ -648,6 +692,9 @@ public static class Burst
     public const double TtdGridGrowth = 0.1;
     /// <summary>Attackers one decision follows each (more join the rest, which never dies in the plan).</summary>
     public const int MaxPack = 24;
+    /// <summary>Stones whose capped heal one decision keeps (past it - 768 s of 3 s stones - each counts at its full heal).</summary>
+    public const int StoneMemo = 256;
+    [ThreadStatic] private static double[]? t_stoneVal;
 
     /// <summary><see cref="TimeToDie(AgentContext, int, System.Text.StringBuilder?)"/>, with every attacker counted kept:
     /// its slot, dps and per-second variance (the first <see cref="MaxPack"/>; the rest summed in rest*), and the HP we

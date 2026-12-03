@@ -292,6 +292,32 @@ public class BurstTests
         Assert.True(p.TtdS <= gap + 0.01, $"dead before the next stone lands ({gap} s): ttd {p.TtdS}");
     }
 
+    /// <summary>A stone heals only what is missing: the ready one at full HP adds nothing on top of the bar (the bot uses it
+    /// now under a pack that kills it within a cooldown, and the next one comes a cooldown later). Counted on top of a full
+    /// bar, L1Sentinel3 read 'COMMIT ... ttd inf' under three Greenkys and a Lips, got off for it, and 1.7 s and one stone
+    /// later read 'ttd 2.9 s' - dead in the flight (EldFor01 05:19:24-38). With room in the bar it still heals in full.</summary>
+    [Fact]
+    public void A_ready_stone_at_full_hp_adds_nothing_on_top_of_the_bar()
+    {
+        using var t = Fight(mobHp: 5000, attackers: [2000, 2001, 2002]);   // three on us, 20 a hit every 1 s each
+        foreach (var h in new[] { 2000, 2001, 2002 })
+            t.Ev(InboundKind.Damage, h: h, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+        t.Ev(InboundKind.SelfMaxHpSp, a: 100);
+        t.Ev(InboundKind.SelfHp, a: 100);
+        t.Ev(InboundKind.StoneReserve, a: 0, b: 50);
+        for (var i = 0; i < 4; i++) t.Ctx.World.Fight.StoneHeal.Add(70);   // a stone heals 70 (the cooldown: 7 s)
+        t.Tick();
+        var full = Burst.Decide(t.Ctx, 2000, swings: false);
+        // 60 a second (they just struck: the next volleys at 1 s and 2 s) against 100 HP: the second ends it, the next stone
+        // 7 s away (on top of the bar, 170 HP: the third, at 3 s)
+        Assert.True(full.TtdS < 2.5, $"at full HP the ready stone heals nothing now: ttd {full.TtdS} s");
+        t.Ev(InboundKind.SelfHp, a: 30);
+        t.Tick();
+        var low = Burst.Decide(t.Ctx, 2000, swings: false);
+        // at 30 HP the bar has room for the whole stone: 30 + 70 = 100 holds through the first volley (without it: dead at 1 s)
+        Assert.True(low.TtdS > 1.5, $"with room in the bar the stone heals in full: ttd {low.TtdS} s");
+    }
+
     /// <summary>A heal skill of ours, measured by what it restored, heals through the fight as the stones do: L1Cleric fled
     /// a lone ZombieKnight of its level it was healing through with Heal [06] (EldCem01 04:04).</summary>
     [Fact]
