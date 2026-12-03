@@ -44,6 +44,21 @@ public class QuestAcceptTests
         Assert.False(q.ScenarioChain(60105));
     }
 
+    /// <summary>The mob types of a dungeon (MapInfo InSide) are told from the field's: the strength prior of an unmeasured
+    /// dungeon mob comes from measured dungeon mobs (Burst.LevelPrior) - PriDn01's D_ mobs hit like field mobs well above them.</summary>
+    [Fact]
+    public void A_dungeon_mob_type_is_indoor_and_its_field_namesake_is_not()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        var a = new WorldAtlas(Res, n => d.Map(n)?.Id ?? -1, d.Maps.Select(m => (m.Id, (double)m.RegenX, (double)m.RegenY)));
+        using var t = new TestBot(d, a);
+        t.Tick(2);
+        Assert.True(Fiesta.Bot.Api.Burst.Indoor(t.Ctx, 4024));    // D_Prisoner (PriDn01)
+        Assert.True(Fiesta.Bot.Api.Burst.Indoor(t.Ctx, 4022));    // D_Harkan
+        Assert.False(Fiesta.Bot.Api.Burst.Indoor(t.Ctx, 55));     // Prisoner (EldPri01)
+    }
+
     [Fact]
     public void A_quest_whose_talk_while_active_runs_an_instance_has_that_scenario()
     {
