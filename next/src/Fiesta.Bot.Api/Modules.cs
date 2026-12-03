@@ -907,6 +907,17 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
         var vm = Ctx.Data.Mob(W.Entities.MobId(s)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
         return vb > 0 && vm > 0 && vm >= vb;
     }
+    /// <summary>Does h run faster than we do (its MobInfo run speed above ours)? Not a pace-keeper: no straight run sheds it,
+    /// it closes in and swings - L1Joker's flight on foot from GoblinCaptains (127 against our 120) read 'keeps pace' while
+    /// one caught it and stunned it 5 s mid-run (EldGbl01 22:52:35).</summary>
+    [LuaFn]
+    public bool Outpaces(int h)
+    {
+        var s = W.Entities.SlotOf(h); if (s < 0) return false;
+        var vb = W.Self.RunSpeed;
+        var vm = Ctx.Data.Mob(W.Entities.MobId(s)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
+        return vb > 0 && vm > vb;
+    }
     /// <summary>Auto-attack reach against h: (body + weapon reach) * 1.25.</summary>
     [LuaFn] public double BashReach(int h) { var s = W.Entities.SlotOf(h); return s < 0 ? -1 : GameRules.Attackable(Ctx, s) + GameRules.ClientSlack; }
     /// <summary>The client's attackable distance to h: where it walks to (this - 1) before swinging.</summary>
