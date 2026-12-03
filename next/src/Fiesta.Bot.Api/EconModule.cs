@@ -78,11 +78,24 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>How far a teammate's level may lie from ours for its fights to count (bot behaviour).</summary>
     public const int TeamLevelSpan = 3;
+    // our whole record on the team board, once a minute: posted only as each type was priced, the board (in memory) held
+    // a handful of types after a host restart, and NextA's band never saw the Lips L1Archer had ground for hours (18:15)
+    private long _postedAt = long.MinValue / 2;
+    private void PostOwnFights()
+    {
+        if (Ctx.Now - _postedAt < 60_000) return;
+        _postedAt = Ctx.Now;
+        var me = Ctx.World.Self.Name;
+        if (me.Length == 0) return;
+        foreach (var (mob, c) in Ctx.World.Economy.LevelRecords())
+            Ctx.Team.Fought(me, mob, c.ExpLevel, c.LvKills, c.LvDeaths, c.LastDeathAt);
+    }
     /// <summary>The mob types our teammates have kills on at about our level (<see cref="TeamLevelSpan"/>), the most killed
     /// first: the plan prices the ones its band's own ranking left out (Team.TeamTypes).</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok, Alloc = Alloc.Iterator)]
     public LuaIter TeamTypes()
     {
+        PostOwnFights();
         var me = Ctx.World.Self.Name; var s = Ctx.Scratch(256);
         var n = me.Length == 0 ? 0 : Ctx.Team.TeamTypes(me, Ctx.World.Self.Level, TeamLevelSpan, s);
         return ApiScope.Iter(s[..n]);

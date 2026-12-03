@@ -226,6 +226,11 @@ public sealed class Economy
 
     /// <summary>A mob type's measured numbers (all 0 when never fought).</summary>
     public MobCost Mob(int mobId) => _mobs.GetValueOrDefault(mobId);
+    /// <summary>Every type with a record at the level it was last measured at (kills or deaths there).</summary>
+    public IEnumerable<(int Mob, MobCost Cost)> LevelRecords()
+    {
+        foreach (var (id, c) in _mobs) if (c.ExpLevel > 0 && (c.LvKills > 0 || c.LvDeaths > 0)) yield return (id, c);
+    }
     /// <summary>A copy of every type's numbers (for work off the tick: a job must not read the live table).</summary>
     public Dictionary<int, MobCost> CopyMobs() => new(_mobs);
     /// <summary>Trip deaths and the stretch walked, summed by how far above <paramref name="level"/> each type stands (its
