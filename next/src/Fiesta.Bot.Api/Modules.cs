@@ -499,12 +499,47 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         return _safe;
     }
     private (double X, double Y) _safe = (-1, -1); private double _safeR = -1, _safeQx, _safeQy; private int _safeMap = -1; private long _safeAt = long.MinValue / 2;
+    /// <summary>A spot for a rest: as <see cref="SafeSpot"/>, and clear of the spawn areas of every hostile type that would
+    /// notice us, by its sight (any facing) - mobs respawn there, and a tent in their sight is broken off: L1Joker's rest at
+    /// 52 % on EldPri02 ended 22 s in when a MiniLips came from 118 u (21:42:27-49). -1,-1 none.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public (double X, double Y) RestSpot(double r)
+    {
+        var (qx, qy) = W.Self.Pos;
+        if (r == _restR && W.Map.MapId == _restMap && Ctx.Now - _restAt < SafeSpotCacheMs && MoveController.Dist(qx, qy, _restQx, _restQy) < SafeSpotCacheMove)
+            return _rest;
+        _rest = SafeSpotNow(r, spawns: true); _restR = r; _restMap = W.Map.MapId; _restAt = Ctx.Now; _restQx = qx; _restQy = qy;
+        return _rest;
+    }
+    private (double X, double Y) _rest = (-1, -1); private double _restR = -1, _restQx, _restQy; private int _restMap = -1; private long _restAt = long.MinValue / 2;
+    // the spawn areas of this map whose type would notice us, each with its sight round it (any facing), for one search
+    private readonly List<(double X, double Y, double HalfW, double HalfH, double Sight)> _respawn = new();
+    private void FillRespawn()
+    {
+        _respawn.Clear();
+        foreach (var a in Ctx.Atlas.SpawnsOn(W.Map.MapId))
+        {
+            if (Ctx.Data.Mob(a.MobId) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi || GameRules.GatherTypes.Contains(mi.Type)) continue;
+            if (mi.Level + GameRules.MobIgnoresLevelGap < W.Self.Level) continue;   // it would not set on us
+            _respawn.Add((a.X, a.Y, a.HalfW, a.HalfH, MobSight.Detect(Ctx, a.MobId) * (1 + MobSight.SightAhead)));
+        }
+    }
+    private bool InRespawnSight(double x, double y)
+    {
+        foreach (var (ax, ay, hw, hh, sight) in _respawn)
+        {
+            double dx = Math.Max(0, Math.Abs(x - ax) - hw), dy = Math.Max(0, Math.Abs(y - ay) - hh);
+            if (dx * dx + dy * dy < sight * sight) return true;
+        }
+        return false;
+    }
     /// <summary>How long a safe-spot answer stands (bot behaviour).</summary>
     public const long SafeSpotCacheMs = 1000;
     /// <summary>How far we may move before a safe-spot answer is asked again (bot behaviour).</summary>
     public const double SafeSpotCacheMove = 50;
-    private (double X, double Y) SafeSpotNow(double r)
+    private (double X, double Y) SafeSpotNow(double r, bool spawns = false)
     {
+        if (spawns) FillRespawn();
         // the spot used to be checked walkable at its end only: NextA's flee targets were refused "goal not near walkable
         // ground" / "no path" by the pathfinder and it stood 26 s under two skeletons until it died (RouTemDn01 17:27).
         // Now: the spot's region must be in our connected component of the nav mesh (O(1)), and the first few such
@@ -564,6 +599,7 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
                     if (MoveController.Dist(cx, cy, x, y) < rad) ok = false;
                 }
                 if (!ok) continue;
+                if (spawns && InRespawnSight(x, y)) continue;
                 if (searches++ >= SafeSpotSearches) return (-1, -1);
                 var path = PathSearch.Find(mesh, px, py, x, y);
                 if (path.Status != PathStatus.Ready || path.Partial || path.Length > SafeDetour * d) continue;
