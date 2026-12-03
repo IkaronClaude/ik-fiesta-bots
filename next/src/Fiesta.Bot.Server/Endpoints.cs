@@ -118,6 +118,7 @@ public static class Http
                 hp = snap.Hp, maxHp = snap.MaxHp, sp = snap.Sp, maxSp = snap.MaxSp, exp = snap.Exp, expPrev = snap.PrevExp, expNext = snap.NextExp, money = snap.Money,
                 bagFree = snap.BagFree, bagSize = b.Agent?.Context.World.Bag.Size ?? 0, x = Math.Round(snap.X), y = Math.Round(snap.Y), runSpeed = Math.Round(snap.RunSpeed, 1),
                 tented = b.Agent?.Context.World.Self.TentPitched ?? false,
+                inCombat = snap.InCombat, onUs = snap.OnUs, mounted = snap.Mounted,
             },
         };
     }
