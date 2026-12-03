@@ -50,6 +50,9 @@ public class AggroChaseTests
         var cm = new Fiesta.Bot.Api.CombatModule(melee.Ctx);
         Assert.False(cm.Outruns(3021));                     // in its 60 u reach
         Assert.True(cm.RidesPast(3021));                    // crossed in ~0.4 s, it swings every 2.5 s
+        // ... but not when its type has stunned us: one hit stops the ride (L1Joker, EldGbl01 09:49:08)
+        melee.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [mm] = [1, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5000, 0, 0, 0, 0, 0, 0, 0, 0, 5000] }), 0, 0);
+        Assert.False(new Fiesta.Bot.Api.CombatModule(melee.Ctx).RidesPast(3021));
         melee.Dispose();
     }
 

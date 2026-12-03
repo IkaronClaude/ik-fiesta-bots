@@ -770,6 +770,11 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
         if (!Faster(h)) return false;
         if (Outruns(h)) return true;
         var s = W.Entities.SlotOf(h); var mob = W.Entities.MobId(s);
+        // ... and never through the reach of a type that has stunned or rooted us: one hit stops the ride, and a mob met fresh
+        // swings as it arrives, not an interval later - L1Joker rode through EldGbl01's goblin camp past a WereBearFighter
+        // ('it cannot catch us'), a WereBear's hit stunned it 5 s in the saddle, the goblins came and it died (09:49:08-15)
+        var rec = W.Economy.Mob(mob);
+        if (rec.DisabledMs > 0 || rec.MaxDisableMs > 0 || rec.Roots > 0) return false;
         var crossS = 2 * (MobSight.Reach(Ctx, mob) + GameRules.PlayerBody) / Math.Max(1, W.Self.RunSpeed);
         var iv = Ctx.Fact(mob, MobFact.AttackInterval);
         var ivMs = iv.Samples > 0 && iv.Value > 0 ? iv.Value
