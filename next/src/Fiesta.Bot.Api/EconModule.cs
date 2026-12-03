@@ -34,7 +34,19 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Count the death just suffered against a mob type that did not hit us - the target we died hunting - so its
     /// measured death risk prices what keeps killing us there (a boss whose adds kill us: their hits name the adds only).
     /// Once per death; false when it was counted already.</summary>
-    [LuaFn] public bool DiedHunting(int mobId) => Ctx.World.Economy.CreditDeath(mobId, Ctx.World.Self.Level);
+    [LuaFn] public bool DiedHunting(int mobId) => Ctx.World.Economy.CreditDeath(mobId, Ctx.World.Self.Level, Ctx.Now);
+
+    /// <summary>The weight a type's deaths keep now: halves every <paramref name="halfLifeS"/> since the last death counted
+    /// against it (1 when it has none or the time is unknown). Its kills stay whole - a fight learned is learned, a death
+    /// fades: a level-appropriate field is not given up for the rest of the level after a bad hour.</summary>
+    [LuaFn]
+    public double DeathFade(int mobId, double halfLifeS)
+    {
+        var at = Ctx.World.Economy.Mob(mobId).LastDeathAt;
+        var now = Fiesta.Bot.Services.SystemClock.UnixMs(Ctx.Now);
+        if (at <= 0 || halfLifeS <= 0 || now <= at) return 1;
+        return Math.Pow(0.5, (now - at) / 1000.0 / halfLifeS);
+    }
 
     /// <summary>Exp a kill of a type not killed at our level yet, from the types we killed at it (nearest mob level, same
     /// grade first; Economy.ExpPrior); -1 when nothing is known.</summary>
