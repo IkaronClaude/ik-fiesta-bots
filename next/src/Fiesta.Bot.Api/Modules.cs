@@ -2264,7 +2264,31 @@ public sealed partial class NpcModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Sell a bag slot to the open shop.</summary>
     [LuaFn] public int Sell(int slot, int lot = 1) { _one[0] = IntentEncoder.Sell((byte)slot, (uint)lot, -1); return Ctx.Actions.Issue(ActionKind.Sell, CallingLayer, slot, lot, _one).Value; }
     /// <summary>Quest dialogue with an NPC (accept or hand in), procedure.</summary>
-    [LuaFn] public int Talk(int h, int questId = -1, int reward = -1) => Ctx.Procedures.Start(new QuestDialogueProcedure(h, questId, reward), ActionKind.Talk, CallingLayer, Ctx).Value;
+    [LuaFn] public int Talk(int h, int questId = -1, int reward = -1)
+    {
+        if (reward < 0 && questId >= 0) reward = BestReward(questId);
+        return Ctx.Procedures.Start(new QuestDialogueProcedure(h, questId, reward), ActionKind.Talk, CallingLayer, Ctx).Value;
+    }
+    /// <summary>The choosable reward row (0-based within the quest's QuestReward rows) whose item is the biggest gear upgrade
+    /// for us (items.upgradeGain - combat-gear slots only), -1 when none is (the dialogue then takes the first item our class
+    /// can use). Jewelry of levels 20-69 comes only from drops and quest rewards (no shop the bots know sells it), so a
+    /// reward choice is one of the few places a bot can close that gap.</summary>
+    private int BestReward(int quest)
+    {
+        if (Ctx.Data.Quest(quest) is not { } d) return -1;
+        ItemsModule? items = null;
+        int best = -1; double bestGain = 0;
+        for (var i = 0; i < d.Rewards.Count; i++)
+        {
+            var (sel, type, value) = d.Rewards[i];
+            if (sel != 2 || type != 2) continue;
+            items ??= new ItemsModule(Ctx);
+            if (!items.IsUpgrade(value)) continue;
+            var g = items.UpgradeGain(value);
+            if (g > bestGain) { bestGain = g; best = i; }
+        }
+        return best;
+    }
     /// <summary>Open a storage keeper's storage (procedure: click, menu answer, the storage window; fails when the NPC
     /// opens a shop instead or the window is refused).</summary>
     [LuaFn] public int Storage(int h, int reply = 1) => Ctx.Procedures.Start(new StorageProcedure(h, reply), ActionKind.Storage, CallingLayer, Ctx).Value;
