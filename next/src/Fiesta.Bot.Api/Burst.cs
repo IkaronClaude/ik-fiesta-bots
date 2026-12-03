@@ -122,16 +122,17 @@ public static class Burst
             for (var i = 0; i < stoneN; i++)
             {
                 var sAt = i * gapS;
-                var missing = dpsIn * sAt - (hot * sAt + Healed(heals, sAt) + st) * (1 - off);
+                var missing = dpsIn * sAt - ((hot * sAt + Healed(heals, sAt)) * (1 - off) + st);
                 st += Math.Min(stoneHeal, Math.Max(0, missing));
                 stoneSum[i] = st;
             }
         }
         double Damage(double at)
         {
-            var healed = hot * at + Healed(heals, at);
+            // (the share it keeps us disabled comes off our heal casts, not the stones: a stun does not stop a stone)
+            var healed = (hot * at + Healed(heals, at)) * (1 - off);
             if (stoneN > 0) healed += stoneSum[gapS > 0 ? (int)Math.Min(stoneN - 1, Math.Floor(at / gapS)) : 0];
-            return dpsIn * at + ConfidenceSd * Math.Sqrt(dpsVar * at) - healed * (1 - off);
+            return dpsIn * at + ConfidenceSd * Math.Sqrt(dpsVar * at) - healed;
         }
         double ttd;
         if (Damage(EffectiveTtdMaxS) < hpEff) ttd = double.PositiveInfinity;
@@ -360,12 +361,50 @@ public static class Burst
         var stoneN = stoneHeal <= 0 ? 0 : (readyNow ? 1 : 0) + (gapS > 0 ? Math.Max(0, laterStones) : 0);
         var maxHp = w.Self.MaxHp;
         var stoneVal = t_stoneVal ??= new double[StoneMemo];
+        // the stun window (operator 2026-12-03: 'window everywhere'): the longest single stun a type of the pack has put on
+        // us, from each stunner the fight leaves free to land it - not one our own plan stuns (a fighter's Devastate holds
+        // it: worked out once the simulation has its windows, below), not one a ranged character outruns from beyond its reach
+        // (it never comes close enough to land it)
+        double stunL = 0, stunLiveUntil = 0;
+        var footSpeed = Math.Max(1, w.Self.Mounted ? w.Self.FootRunSpeed : w.Self.RunSpeed);
+        void StunWindow(Span<int> slots, Span<double> stunWin, Span<double> dead, int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                var mid = w.Entities.MobId(slots[i]);
+                var md = w.Economy.Mob(mid).MaxDisableMs / 1000.0;
+                if (md <= 0 || stunWin[4 * i + 1] > stunWin[4 * i]) continue;
+                var mv = d.Mob(mid) is { RunSpeed: > 0 } mi2 ? mi2.RunSpeed : 0;
+                if (mv > 0 && mv / footSpeed < MobSight.OutrunRatio && engage > MobSight.Reach(ctx, mid) + GameRules.PlayerBody) continue;
+                if (md > stunL) stunL = md;
+                stunLiveUntil = Math.Max(stunLiveUntil, double.IsPositiveInfinity(dead[i]) ? EffectiveTtdMaxS : dead[i]);
+            }
+        }
         var stonesKnown = 0;   // (each stone's heal worked out once: the world before it is settled by then - see Damage)
         double StoneAt(int i) => readyNow ? (i == 0 ? 0 : nextStoneAt + (i - 1) * gapS) : nextStoneAt + i * gapS;
         double Damage(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win,
             Span<double> hit, Span<double> iv, Span<double> first)
         {
             var raw = Raw(at, dps, var, dead, start, count, win, hit, iv, first, out var v);
+            return raw - OtherHealed(at) * healOff - StonesBy(at, dps, var, dead, start, count, win, hit, iv, first) + ConfidenceSd * Math.Sqrt(Math.Max(0, v));
+        }
+        // the damage by 'at' when a stun held us for the stunL seconds before it: no heal cast (and no potion) from at - stunL
+        // on, and none of our damage - each mob alive then dies that much later. Stones still land (a stun does not stop
+        // them) and a heal over time already on us keeps healing (operator 2026-12-03)
+        double StunDamage(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win,
+            Span<double> hit, Span<double> iv, Span<double> first)
+        {
+            var from = Math.Max(0, at - stunL);
+            Span<double> later = stackalloc double[MaxPack];
+            for (var i = 0; i < count; i++) later[i] = dead[i] > from ? dead[i] + (at - from) : dead[i];
+            var raw = Raw(at, dps, var, later, start, count, win, hit, iv, first, out var v);
+            var cast = fs.HotRate * Math.Min(at, hotS) + Burst.Healed(heals, from);
+            return raw - cast - StonesBy(at, dps, var, dead, start, count, win, hit, iv, first) + ConfidenceSd * Math.Sqrt(Math.Max(0, v));
+        }
+        // the stones landed by 'at'
+        double StonesBy(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win,
+            Span<double> hit, Span<double> iv, Span<double> first)
+        {
             // the stones landed by 'at', each its heal capped at what was missing then (asked in time order by the simulation,
             // so the deaths and stuns before a stone are final when its heal is worked out)
             double stones = 0;
@@ -377,14 +416,14 @@ public static class Burst
                 if (i >= stonesKnown)
                 {
                     var missing = maxHp > 0
-                        ? maxHp - (hpBase - Raw(sAt, dps, var, dead, start, count, win, hit, iv, first, out _) + (OtherHealed(sAt) + stones) * healOff)
+                        ? maxHp - (hpBase - Raw(sAt, dps, var, dead, start, count, win, hit, iv, first, out _) + OtherHealed(sAt) * healOff + stones)
                         : stoneHeal;
                     stoneVal[i] = Math.Min(stoneHeal, Math.Max(0, missing));
                     stonesKnown = i + 1;
                 }
                 stones += stoneVal[i];
             }
-            return raw - (OtherHealed(at) + stones) * healOff + ConfidenceSd * Math.Sqrt(Math.Max(0, v));
+            return stones;
         }
         // the damage that reaches us by 'at' (its mean, no heal), and its variance
         double Raw(double at, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win,
@@ -508,8 +547,18 @@ public static class Burst
                 allDeadAt = tt;
             }
         }
+        StunWindow(pSlot, sw, pDead, pn);
         var commit = !double.IsPositiveInfinity(allDeadAt) && Damage(allDeadAt, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpBase;
+        // ... and the fight must outlast one stun of the longest any stunner of the pack has held us: StunDamage at every moment
+        // a stunner still lives (and the stun after it), just before each stone and on a grid. Averaged as a share of the
+        // healing, 3-4 mobs round a stunner read 'COMMIT' and a 6 s StaMob3Stun killed through it - L1Sentinel3 among Greenkys
+        // (EldFor01 05:19), L1Cleric among LightingViVis (EldPri01 / EldPri02 07:29, 07:43). (A stun stops our heal casts,
+        // potions and damage, not the stones.)
+        var stunDeath = StunWindowDeath(commit ? allDeadAt : EffectiveTtdMaxS, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst);
+        var stunned = commit && stunDeath >= 0;
+        if (stunned) commit = false;
         var why = commit ? "we kill first"
+            : stunned ? $"a {stunL:0.#} s stun among them kills us"
             : k == 0 && swingDmg <= 0 ? "no damage source"
             : !double.IsPositiveInfinity(killedAt) && on > 1 ? "the rest of the pack kills us"
             : left > 0 && Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) < hpBase ? "runs out of SP / actions"
@@ -542,7 +591,31 @@ public static class Burst
             if (!double.IsPositiveInfinity(hi))
                 for (var it = 0; it < 30; it++) { var mid = (lo + hi) / 2; if (Damage(mid, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpBase) hi = mid; else lo = mid; }
         }
+        // (a stun that kills sooner sets the time to die: the flee's question as well - 'window everywhere')
+        if (stunDeath >= 0 && stunDeath < hi) hi = stunDeath;
         return new(commit, killedAt, hi, first, steps, why, unknown);
+
+        // the first moment a stun window kills us (-1 none) up to 'until' and while a counted stunner lives
+        double StunWindowDeath(double until, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win,
+            Span<double> hit, Span<double> iv, Span<double> first)
+        {
+            if (stunL <= 0) return -1;
+            var end = Math.Min(until, stunLiveUntil + stunL);
+            double prev = 0, grid = TtdGridS;
+            var landS = stoneHeal > 0 && gapS > 0 && laterStones > 0 ? nextStoneAt : double.PositiveInfinity;
+            var landsLeft = laterStones;
+            while (true)
+            {
+                double probe;
+                // (just before a stone lands, plus the window: the stone it froze is the one that was about to save us)
+                if (landS + stunL <= grid) { probe = Math.Max(prev, landS + stunL - 1e-3); landS = --landsLeft > 0 ? landS + gapS : double.PositiveInfinity; }
+                else { probe = grid; grid += Math.Max(TtdGridS, grid * TtdGridGrowth); }
+                probe = Math.Min(probe, end);
+                if (StunDamage(probe, dps, var, dead, start, count, win, hit, iv, first) >= hpBase) return probe;
+                if (probe >= end) return -1;
+                prev = probe;
+            }
+        }
     }
 
     /// <summary>One heal skill of ours as a decision counts it: ready in (s), cooldown (s), HP a cast (mean, spread), and the

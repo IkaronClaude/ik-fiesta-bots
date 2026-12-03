@@ -150,6 +150,31 @@ public class ReplanTests
         Assert.Equal(2, other!.Value.To);
     }
 
+    /// <summary>A flee step does not run into a dead end: straight away from the chaser a wall stands just past the step,
+    /// and the next step would turn back through it (L1Sentinel3 ran up an EldPriDn01 corridor and was turned back into its
+    /// chasers, 05:09:18-24). A direction that stays open past the step wins.</summary>
+    [Fact]
+    public void A_flee_step_does_not_run_into_a_dead_end()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        // a wall 300-425 u west of us, 600 u long (tiles of 6.25 u; the move check lets thin walls through): straight west the
+        // step ends 60 u short of it
+        int wx = (int)((px - 300) / 6.25), wy0 = (int)((py - 300) / 6.25), wy1 = (int)((py + 300) / 6.25);
+        var layer = Fiesta.Bot.Services.BlockLayer.FromBits(t.Ctx.World.Map.MapName, 3200, 3200, (x, y) => x >= wx - 20 && x <= wx && y >= wy0 && y <= wy1);
+        ((Fiesta.Bot.Services.NavService)t.Ctx.Nav).Use(t.Ctx.World.Map.MapName, layer);
+        var me = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)(px + 150), y: (uint)py);   // on us, east
+        t.Ev(InboundKind.Damage, h: 2001, h2: me, a: 5, b: 1);
+        t.Tick(2);
+        var nav = new Fiesta.Bot.Api.NavModule(t.Ctx);
+        var (x1, y1) = nav.FleeStep(240);
+        Assert.True(x1 >= 0, "no step");
+        Assert.True(Math.Abs(y1 - py) > 50, $"the step ({x1 - px:0},{y1 - py:0}) runs straight west into the dead end");
+    }
+
     /// <summary>A flight holds its heading: the next step a moment later does not run back the way it came for nothing (each
     /// re-aim started from nothing: L1Sentinel3 ran 240 u south, north, north under KaraTemplers and died, EldPri01 04:05:48).
     /// With the chaser gone from view, every direction scores alike and the first one (east) is a reversal.</summary>
