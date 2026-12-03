@@ -85,7 +85,7 @@ public static class Burst
         if (measured) { ivS = ivMs / 1000.0; dpsIn = hit.Value / ivS; }
         else
         {
-            var (pd, pv) = LevelPrior(ctx, mi.Level, mi.GradeType);
+            var (pd, pv) = LevelPrior(ctx, mi.Level, mi.GradeType, mobId);
             if (pd <= 0) return (false, -1, -1);
             ivS = ivMs > 0 ? ivMs / 1000.0 : 1; dpsIn = pd; priorVar = pv;
         }
@@ -720,7 +720,7 @@ public static class Burst
                 var lv = w.Entities.Level(sl);
                 var um = ctx.Data.Mob(w.Entities.MobId(sl));
                 if (lv <= 0) lv = um?.Level ?? -1;   // the type's level when the wire has not said (0 = not sent)
-                var (pd, pv) = LevelPrior(ctx, lv, um?.GradeType ?? -1);
+                var (pd, pv) = LevelPrior(ctx, lv, um?.GradeType ?? -1, w.Entities.MobId(sl));
                 if (walkDelay > 0)
                 {
                     if (pn < MaxPack) { pSlot[pn] = sl; pUnknown[pn] = true; pPrior[pn] = pd; pPriorVar[pn] = pv; pDps[pn] = 0; pVar[pn] = 0; pDelay[pn] = walkDelay; pn++; }
@@ -797,11 +797,36 @@ public static class Burst
     /// every unmeasured lv-30-36 mob a MasicStaff - 'DesertArchon ?~124, SecretMag ?~124 x3' read ttd 1.9 s, NextA rode
     /// past the very mobs its quest needed and 49 of its 136 BACK OFFs in an hour were that prior (EldGbl02 17:23-18:28);
     /// the first DesertArchon it did fight measured 48 dps. The burst's own margin (ConfidenceSd) covers the spread.</summary>
-    public static (double Dps, double Var) LevelPrior(AgentContext ctx, int level, int grade = -1)
+    /// <remarks>... and of the same kind of place when any of it was measured (MapInfo InSide: the dungeons): dungeon mobs hit
+    /// like field mobs well above them - D_Harkan (lv 52) 124 dps against ~62-74 for the band's field mobs - and six
+    /// unmeasured D_ mobs priced at the field rate put NextA (lv 62) among seven of them in PriDn01, dead in 3 s from full HP
+    /// (01:03:03).</remarks>
+    public static (double Dps, double Var) LevelPrior(AgentContext ctx, int level, int grade = -1, int mobId = -1)
     {
         if (level < 0) return (0, 0);
+        if (mobId >= 0)
+        {
+            var indoor = Indoor(ctx, mobId);
+            var place = Band(ctx, level, grade, indoor);
+            if (place.N > 0) return place.Prior;
+            if (grade >= 0) { var anyGrade = Band(ctx, level, -1, indoor); if (anyGrade.N > 0) return anyGrade.Prior; }
+        }
         var same = Band(ctx, level, grade);
         return same.N > 0 || grade < 0 ? same.Prior : Band(ctx, level, -1).Prior;
+    }
+
+    // a mob type's home is indoors (MapInfo InSide - caves, dungeons) when one of its spawn areas is: per host, the data does
+    // not change while it runs
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, System.Collections.Concurrent.ConcurrentDictionary<int, bool>> _indoor = new();
+    /// <summary>Does this mob type spawn indoors (on a map whose MapInfo InSide is set)?</summary>
+    public static bool Indoor(AgentContext ctx, int mobId)
+    {
+        var cache = _indoor.GetValue(ctx.Atlas, _ => new());
+        return cache.GetOrAdd(mobId, id =>
+        {
+            foreach (var a in ctx.Atlas.SpawnAreas(id)) if (ctx.Data.Map(a.MapId) is { Inside: true }) return true;
+            return false;
+        });
     }
 
     /// <summary>The mean attack interval (ms) of the measured types within <see cref="PriorLevelBand"/> levels, of the same
@@ -825,13 +850,14 @@ public static class Burst
         return same > 0 || grade < 0 ? same : Of(-1);
     }
 
-    private static (int N, (double, double) Prior) Band(AgentContext ctx, int level, int grade)
+    private static (int N, (double, double) Prior) Band(AgentContext ctx, int level, int grade, bool? indoor = null)
     {
         int n = 0; double sum = 0, sumSq = 0, varSum = 0;
         foreach (var id in ctx.Knowledge.MobsWith(MobFact.HitAvg))
         {
             if (ctx.Data.Mob(id) is not { } mi || Math.Abs(mi.Level - level) > PriorLevelBand) continue;
             if (grade >= 0 && mi.GradeType != grade) continue;
+            if (indoor is { } wantIndoor && Indoor(ctx, id) != wantIndoor) continue;
             var hit = ctx.Hits.Of(ctx, id); var iv = ctx.Fact(id, MobFact.AttackInterval);
             if (hit.Samples == 0 || iv.Samples == 0) continue;
             var rate = 1 / Math.Max(1e-3, iv.Value / 1000.0);
