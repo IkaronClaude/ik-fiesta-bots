@@ -223,14 +223,17 @@ public class TripFightCostTests
         Assert.Equal(0, TravelProcedure.TripFightCost(Hob(0, 8_000), 39, 35, 335));            // never fought: free
     }
 
+    /// <summary>Counted in full while the type still turns on us - up to and including MobIgnoresLevelGap levels above it (a
+    /// lv-53 D_VampireBat hit a lv-63 L1Cleric, PriDn01 16:16) - and gone past that (the game rule, not a linear fade).</summary>
     [Fact]
-    public void It_fades_from_the_mobs_level_to_nothing_ten_levels_above()
+    public void It_counts_while_the_mob_still_notices_us_and_is_gone_past_the_gap()
     {
         var c = Hob(60_000, 8_000);
         var full = TravelProcedure.TripFightCost(c, 30, 30, 335);
         Assert.Equal(full, TravelProcedure.TripFightCost(c, 30, 25, 335), 9);                   // below it: full
-        Assert.Equal(full / 2, TravelProcedure.TripFightCost(c, 30, 35, 335), 9);               // +5: half
-        Assert.Equal(0, TravelProcedure.TripFightCost(c, 30, 30 + GameRules.MobIgnoresLevelGap, 335));
+        Assert.Equal(full, TravelProcedure.TripFightCost(c, 30, 35, 335), 9);                   // +5: it still fights us
+        Assert.Equal(full, TravelProcedure.TripFightCost(c, 30, 30 + GameRules.MobIgnoresLevelGap, 335), 9);
+        Assert.Equal(0, TravelProcedure.TripFightCost(c, 30, 31 + GameRules.MobIgnoresLevelGap, 335));
         Assert.Equal(0, TravelProcedure.TripFightCost(c, 30, 45, 335));
     }
 }

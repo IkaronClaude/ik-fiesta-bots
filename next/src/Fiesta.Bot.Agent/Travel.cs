@@ -19,17 +19,19 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     public const double TripStretchPrior = 2000;
 
     /// <summary>What fighting a mob type costs a walk through its spawn areas, per unit walked: the seconds trips lost to it
-    /// over the distance walked inside its areas, as walking distance at our speed. Full up to its level, falling linearly to
-    /// 0 at <see cref="GameRules.MobIgnoresLevelGap"/> levels above it (operator: once we are 10 levels above, it no longer
-    /// fights us and the cost goes).</summary>
+    /// over the distance walked inside its areas, as walking distance at our speed. Counted while the type still notices us
+    /// and gone once we are more than <see cref="GameRules.MobIgnoresLevelGap"/> levels above it (operator: once we are 10
+    /// levels above, it no longer fights us and the cost goes) - <see cref="StillFights"/>.</summary>
     public static double TripFightCost(Economy.MobCost c, int mobLevel, int level, double speed)
     {
-        if (c.TripFightMs <= 0 || speed <= 0) return 0;
-        var gap = GameRules.MobIgnoresLevelGap;
-        var f = level <= mobLevel ? 1.0 : Math.Max(0, 1 - (double)(level - mobLevel) / gap);
-        if (f <= 0) return 0;
-        return f * (c.TripFightMs / 1000.0) * speed / (c.TripStretch + TripStretchPrior);
+        if (c.TripFightMs <= 0 || speed <= 0 || !StillFights(mobLevel, level)) return 0;
+        return (c.TripFightMs / 1000.0) * speed / (c.TripStretch + TripStretchPrior);
     }
+    /// <summary>Does a type of this level still turn on us at ours (game rule: a mob ignores a player MORE than
+    /// <see cref="GameRules.MobIgnoresLevelGap"/> levels above it - MobSight.Notices)? Faded linearly to 0 AT the gap, a type
+    /// exactly 10 below counted nothing: L1Cleric's (lv 63) two trip deaths to lv-53 D_VampireBats - which hit it, in a train
+    /// of 13 - priced PriDn01's crossing at 0.05 deaths a pass, and it died there (16:17:06) and went back 13 min later.</summary>
+    public static bool StillFights(int mobLevel, int level) => level - mobLevel <= GameRules.MobIgnoresLevelGap;
 
     /// <summary>Extra cost per unit of a walk through a danger mark of weight 1 (bot behaviour).</summary>
     public const double MarkCost = 6;
@@ -124,12 +126,16 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         var c = ctx.World.Economy.Mob(a.MobId);
         var lv = ctx.World.Self.Level;
         return TripDeathRateOf(c, mi.Level, lv, mi.Level > lv ? TripPool(ctx, mi.Level - lv) : 0,
-            c.TripFlights > 0 ? ctx.World.Economy.TripFlightRisk() : 0);
+            c.TripFlights > 0 ? ctx.World.Economy.TripFlightRisk() : 0,
+            Economy.FadeOf(c.LastDeathAt, SystemClock.UnixMs(ctx.Now), WorldAtlas.DangerHalfLifeMs));
     }
     /// <summary><see cref="TripDeathRate(AgentContext,SpawnArea)"/> from its inputs: the type's record, its level and ours,
-    /// the pooled prior of the types as far above us (<see cref="TripPool"/>), and what a flight costs (Economy.TripFlightRisk).</summary>
-    public static double TripDeathRateOf(Economy.MobCost c, int mobLevel, int lv, double prior, double flightRisk)
+    /// the pooled prior of the types as far above us (<see cref="TripPool"/>), what a flight costs (Economy.TripFlightRisk),
+    /// and the weight its deaths keep now (Economy.FadeOf: they fade from the last one, as the danger marks do - that, not
+    /// our level over it, is what retires an old record; the level counts only once the type no longer notices us).</summary>
+    public static double TripDeathRateOf(Economy.MobCost c, int mobLevel, int lv, double prior, double flightRisk, double deathFade = 1)
     {
+        if (!StillFights(mobLevel, lv)) return 0;
         // ... and each time a type above us held us in place counts as a death on that ride: rooted, the mount outruns
         // nothing and its area's stronger mobs arrive (NextA, EldPriDn01's corridor, Nox entangles: two deaths at the same
         // spot, the route still priced 0.05 deaths per pass, 17:55:43 and 19:20:23)
@@ -139,8 +145,7 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         // and the next pass killed it (00:57:29)
         var fled = c.TripFlights > 0 ? c.TripFlights * flightRisk : 0;
         if (c.TripDeaths <= 0 && roots <= 0 && prior <= 0 && fled <= 0) return 0;
-        var f = lv <= mobLevel ? 1.0 : Math.Max(0, 1 - (double)(lv - mobLevel) / GameRules.MobIgnoresLevelGap);
-        return f * (Math.Max(c.TripDeaths, roots) + fled + prior * TripStretchPrior) / (c.TripStretch + TripStretchPrior);
+        return (Math.Max(c.TripDeaths * deathFade, roots) + fled + prior * TripStretchPrior) / (c.TripStretch + TripStretchPrior);
     }
 
     /// <summary>Level gaps the trip-death pool is kept for (a type further above us counts in the last; bot behaviour).</summary>
@@ -544,7 +549,8 @@ public sealed class RoutePricer
     {
         if (Data.Mob(a.MobId) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi) return 0;
         var c = Mob(a.MobId);
-        return TravelProcedure.TripDeathRateOf(c, mi.Level, Level, mi.Level > Level ? Pool(mi.Level - Level) : 0, c.TripFlights > 0 ? FlightRisk() : 0);
+        return TravelProcedure.TripDeathRateOf(c, mi.Level, Level, mi.Level > Level ? Pool(mi.Level - Level) : 0, c.TripFlights > 0 ? FlightRisk() : 0,
+            Economy.FadeOf(c.LastDeathAt, NowUnix, WorldAtlas.DangerHalfLifeMs));
     }
 
     // a death on the way as walking distance: what a death costs us in time (measured) at our speed
