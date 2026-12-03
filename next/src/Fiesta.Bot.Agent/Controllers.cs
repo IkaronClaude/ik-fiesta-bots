@@ -1737,6 +1737,22 @@ public sealed class HealLog : ILearner
 
 /// <summary>Logs each quest kill the game credits (NC_QUEST_NOTIFY_MOB_KILL_CMD) with the count it now stands at, or that
 /// none of our kill objectives names that mob - a credited kill that does not count was invisible (quest 83, 2026-11-30).</summary>
+/// <summary>Logs the answer to a quest give-up (QUEST_GIVE_UP_ACK {quest, code}): 0x0B41 dropped, anything else refused
+/// (0x0B49 seen a moment after an NPC talk; the client shows one 'cannot give up' text for every refusal). L1Archer's board
+/// prune logged 'giving up quest 118' while the drop was refused, and nothing said so (2026-12-03 01:14:53).</summary>
+public sealed class QuestGiveUpLog : ILearner
+{
+    /// <inheritdoc/>
+    public void Observe(in InboundEvent e, AgentContext ctx)
+    {
+        if (e.Kind != InboundKind.QuestAck || e.A != 0x4408) return;
+        var q = (int)e.C;
+        var name = ctx.Data.Quest(q)?.Name ?? "?";
+        if (e.B == 0x0B41) ctx.Log.Log(LogCategory.Quest, LogLevel.Note, $"give-up: quest {q} ({name}) dropped from the log");
+        else ctx.Log.Log(LogCategory.Quest, LogLevel.Note, $"give-up: quest {q} ({name}) REFUSED (code 0x{e.B:X4}) - still in the log");
+    }
+}
+
 public sealed class QuestKillLog : ILearner
 {
     /// <inheritdoc/>

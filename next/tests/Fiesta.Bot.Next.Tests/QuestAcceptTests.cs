@@ -44,6 +44,26 @@ public class QuestAcceptTests
         Assert.False(q.ScenarioChain(60105));
     }
 
+    /// <summary>A quest give-up's answer is logged, a refusal said so: L1Archer's board prune said 'giving up quest 118'
+    /// while the drop was refused (code 0x0B49) and the quest stayed in its log (2026-12-03 01:14:53).</summary>
+    [Fact]
+    public void A_refused_quest_give_up_is_logged_and_keeps_the_quest()
+    {
+        using var t = new TestBot();
+        t.Ctx.Learners.Add(new QuestGiveUpLog());
+        t.Tick(2);
+        t.Ev(Fiesta.Bot.Protocol.InboundKind.QuestAck, a: 0x4408, b: 0x0B49, c: 118);
+        t.Tick();
+        t.Ev(Fiesta.Bot.Protocol.InboundKind.QuestAck, a: 0x4408, b: 0x0B41, c: 118);
+        t.Tick();
+        var buf = new Fiesta.Bot.Services.Logging.LogEntry[200];
+        var n = t.Ctx.Log.Ring.Read(Fiesta.Bot.Services.Logging.LogLevel.Trace, null, 0, long.MaxValue, buf);
+        var lines = buf.Take(n).Select(e => Fiesta.Bot.Services.Logging.LogRenderer.Render(e)).Where(x => x.Contains("give-up: quest 118")).ToList();
+        Assert.Equal(2, lines.Count);
+        Assert.Contains("REFUSED (code 0x0B49)", lines[0]);
+        Assert.Contains("dropped from the log", lines[1]);
+    }
+
     /// <summary>The mob types of a dungeon (MapInfo InSide) are told from the field's: the strength prior of an unmeasured
     /// dungeon mob comes from measured dungeon mobs (Burst.LevelPrior) - PriDn01's D_ mobs hit like field mobs well above them.</summary>
     [Fact]
