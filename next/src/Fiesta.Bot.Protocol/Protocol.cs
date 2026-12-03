@@ -221,6 +221,11 @@ public enum InboundKind : ushort
     /// <summary>Someone else's skill started at a target (SOMEONESKILLBASH_HIT_OBJ_START 0x244F): H caster, H2 target,
     /// A skill, B cast index.</summary>
     OtherSkillStart,
+    /// <summary>A skill moved someone at once (NC_SKILL_WARP_CMD 0x4828): H who, (A,B) from, (X,Y) to, C the skill. A
+    /// Sentinel's dash skill warps us ~300 u; unread, we believed ourselves where we cast it, and the target that followed
+    /// us there read as walking off - L1Sentinel3 left ~35 ArchonJuinor fights in 10 min 'dropped on the way in'
+    /// (Linkfield02 10:14:50).</summary>
+    SkillWarp,
 }
 
 /// <summary>One decoded inbound event stored in rings. Variable text lives in <see cref="Text"/> (rare kinds only).</summary>
@@ -673,7 +678,7 @@ public sealed class SelfDecoder : IPacketDecoder
 public sealed class MovementDecoder : IPacketDecoder
 {
     /// <inheritdoc/>
-    public IReadOnlyList<ushort> Opcodes { get; } = [0x2018, 0x201A, 0x2013, 0x201B, 0x2007];
+    public IReadOnlyList<ushort> Opcodes { get; } = [0x2018, 0x201A, 0x2013, 0x201B, 0x2007, 0x4828];
 
     /// <inheritdoc/>
     public void Decode(ushort op, ReadOnlySpan<byte> p, long at, WireProfile wire, IEventSink sink)
@@ -693,6 +698,11 @@ public sealed class MovementDecoder : IPacketDecoder
             case 0x201B or 0x2007:   // MOVEFAIL {back xy}
                 if (p.Length < 8) return;
                 e.Kind = InboundKind.MoveFail; e.X = Rd.U32(p, 0); e.Y = Rd.U32(p, 4);
+                break;
+            case 0x4828:   // SKILL_WARP {object u16, from xy u32, to xy u32, skill u16}
+                if (p.Length < 20) return;
+                e.Kind = InboundKind.SkillWarp; e.Handle = Rd.U16(p, 0); e.A = Rd.U32(p, 2); e.B = Rd.U32(p, 6);
+                e.X = Rd.U32(p, 10); e.Y = Rd.U32(p, 14); e.C = Rd.U16(p, 18);
                 break;
             default: return;
         }

@@ -1161,6 +1161,16 @@ public sealed class WorldState
                 Grid.Update(s, e.A, e.B);
                 break;
             }
+            case InboundKind.SkillWarp:
+            {
+                // a skill put someone at (X,Y) at once: us (a dash) or a mob - where it stands now, standing
+                if (e.Handle == me) { Self.ServerPos = (e.X, e.Y); Self.Pos = (e.X, e.Y); break; }
+                var s = Entities.SlotOf(e.Handle);
+                if (s < 0) break;
+                Entities.Stop(s, e.X, e.Y, now);
+                Grid.Update(s, e.X, e.Y);
+                break;
+            }
             case InboundKind.EntityStopped:
             {
                 if (e.Handle == me) { Self.ServerPos = (e.X, e.Y); break; }
