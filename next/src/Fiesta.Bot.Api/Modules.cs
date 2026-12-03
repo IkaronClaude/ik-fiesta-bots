@@ -2018,6 +2018,15 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
     /// at 38 u ('on a trip, and it cannot catch us'), its leg ended 60 ms later, the fight committed, got it off the
     /// mount and cancelled the trip (EldPri01 15:37:49).</summary>
     [LuaFn] public bool OnTheMove() => Traveling() && (Ctx.Move.Moving || Ctx.Move.Planning || Ctx.Now - Ctx.Move.ArrivedAt <= TripLegGapMs);
+    /// <summary>Hold the legs of lower layers' moves (a trip) where we stand for <paramref name="ms"/> (0 or less: release) -
+    /// the ride layer waits out the mount's cooldown there instead of walking on foot. Never holds while we are attacked, nor
+    /// moves of the calling layer or above (MoveController.HoldUntil).</summary>
+    [LuaFn]
+    public void HoldForMount(double ms)
+    {
+        Ctx.Move.HoldUntil = ms > 0 ? Ctx.Now + (long)ms : -1;
+        Ctx.Move.HoldLayer = CallingLayer;
+    }
     /// <summary>How long after one order arrives a trip still counts as moving (bot behaviour: a couple of ticks for the
     /// next leg to go out).</summary>
     public const long TripLegGapMs = 500;
