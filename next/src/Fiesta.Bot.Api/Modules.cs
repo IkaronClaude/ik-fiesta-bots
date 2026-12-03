@@ -232,6 +232,17 @@ public sealed partial class EntsModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public int TargetOf(int h) { var s = Slot(h); return s < 0 ? -1 : W.Entities.TargetOf(s); }
     /// <summary>Hit us or targets us (confident).</summary>
     [LuaFn] public bool IsAggroOnUs(int h) { var s = Slot(h); return s >= 0 && (W.KindOf(s, Ctx.Now) & EntityKind.Aggro) != 0; }
+    /// <summary>Milliseconds since h last gave up on us - turned back home out of our sight (the leash learner) - and has not
+    /// hit or targeted us since; -1 when it has not. A mob running home is no fight: L1Cleric followed a GoblinMage that had
+    /// just turned back after a 1,804 u chase, 17 s on foot into its camp, five on it, dead (EldGbl01 02:39:59-02:40:28).</summary>
+    [LuaFn]
+    public long GaveUpMs(int h)
+    {
+        var s = Slot(h); if (s < 0) return -1;
+        var e = W.Entities; var gave = e.LastGaveUpAt(s);
+        if (gave < 0 || e.LastHitUsAt(s) > gave || (e.TargetOf(s) == W.Self.Handle && e.LastTargetAt(s) > gave)) return -1;
+        return Ctx.Now - gave;
+    }
     /// <summary>Is the entity under a state that stops it attacking and casting (a stun, by its effect)? Stunning one
     /// that already is wastes the stun.</summary>
     [LuaFn]

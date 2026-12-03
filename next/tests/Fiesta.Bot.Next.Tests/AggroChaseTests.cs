@@ -54,6 +54,10 @@ public class AggroChaseTests
         t.Ev(InboundKind.EntityMoved, h: 3030, h2: 1, a: (long)(px + 6), b: (long)(py - 4), x: (uint)(px + 2500), y: (uint)py, c: 138);
         t.Tick();
         Assert.False(OnUs(t, 3030));
+        // ... and the brain can read that it gave up on us: an undamaged target running home is dropped, not followed into
+        // its pack (L1Cleric and a GoblinMage, EldGbl01 02:39:59-02:40:28)
+        var ents = new Fiesta.Bot.Api.EntsModule(t.Ctx);
+        Assert.True(ents.GaveUpMs(3030) >= 0);
     }
 
     [Fact]
