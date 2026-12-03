@@ -240,10 +240,14 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             foreach (var id in _seen)
                 if (_areaIds.Add(id)) Count(id);
         }
+        // (each type's deaths fade as the danger marks do, from the last one counted against it: counted whole, L1Mage's
+        // WereBearFighter deaths kept EldGbl01's goblin camps priced 0.3-0.7 deaths a visit for the rest of its level and it
+        // ground lv-35 mobs for 2 exp/s instead, 13:45-15:40)
+        var unixNow = SystemClock.UnixMs(Ctx.Now);
         foreach (var id in _strongIds)
         {
             var c = W.Economy.Mob(id);
-            poolDeaths += c.Deaths; poolMeets += c.Kills + c.Abandons + c.Deaths;
+            poolDeaths += c.Deaths * W.Economy.DeathFade(id, unixNow, WorldAtlas.DangerHalfLifeMs); poolMeets += c.Kills + c.Abandons + c.Deaths;
         }
         var survive = 1.0;
         if (poolMeets > 0)
@@ -251,7 +255,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             {
                 var c = W.Economy.Mob(id);
                 var meets = c.Kills + c.Abandons + c.Deaths;
-                var q = meets > 0 ? c.Deaths / (meets + 1.0) : poolDeaths / (poolMeets + 1.0);
+                var q = meets > 0 ? c.Deaths * W.Economy.DeathFade(id, unixNow, WorldAtlas.DangerHalfLifeMs) / (meets + 1.0) : poolDeaths / (poolMeets + 1.0);
                 survive *= 1 - Math.Clamp(q, 0, 1);
             }
         return (all > 0 ? strong / all : 0, 1 - survive, top);

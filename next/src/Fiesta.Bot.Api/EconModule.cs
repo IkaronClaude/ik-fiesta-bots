@@ -42,10 +42,7 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn]
     public double DeathFade(int mobId, double halfLifeS)
     {
-        var at = Ctx.World.Economy.Mob(mobId).LastDeathAt;
-        var now = Fiesta.Bot.Services.SystemClock.UnixMs(Ctx.Now);
-        if (at <= 0 || halfLifeS <= 0 || now <= at) return 1;
-        return Math.Pow(0.5, (now - at) / 1000.0 / halfLifeS);
+        return Ctx.World.Economy.DeathFade(mobId, Fiesta.Bot.Services.SystemClock.UnixMs(Ctx.Now), halfLifeS * 1000);
     }
 
     /// <summary>Exp a kill of a type not killed at our level yet, from the types we killed at it (nearest mob level, same

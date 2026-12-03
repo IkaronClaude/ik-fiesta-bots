@@ -354,6 +354,14 @@ public sealed class Economy
     /// <summary>A new death: the types it counts against start empty.</summary>
     internal void DeathBegins() => _deathTypes.Clear();
     /// <summary>The death also counts against a type that did not hit us (the target we died hunting), once.</summary>
+    /// <summary>The weight a type's deaths keep at <paramref name="unixNow"/>: halves every <paramref name="halfLifeMs"/>
+    /// since the last death counted against it (1 when it has none or the time is unknown).</summary>
+    public double DeathFade(int mobId, long unixNow, double halfLifeMs)
+    {
+        var at = Mob(mobId).LastDeathAt;
+        if (at <= 0 || halfLifeMs <= 0 || unixNow <= at) return 1;
+        return Math.Pow(0.5, (unixNow - at) / halfLifeMs);
+    }
     public bool CreditDeath(int mobId, int level = 0, long now = 0) { if (mobId < 0 || _deathTypes.Contains(mobId)) return false; DiedTo(mobId, level, now); return true; }
 
     /// <summary>Per-hour rates over the last <paramref name="minutes"/> minutes (or since the first sample when younger):

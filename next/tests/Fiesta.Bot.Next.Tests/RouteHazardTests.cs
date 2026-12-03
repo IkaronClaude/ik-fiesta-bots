@@ -103,6 +103,45 @@ public class RouteHazardTests
         }
     }
 
+    /// <summary>... and that record fades as the danger marks do, from the last death counted against each type: counted
+    /// whole, L1Mage's WereBearFighter deaths priced EldGbl01's goblin camps 0.3-0.7 deaths a visit for the rest of its
+    /// level (13:45-15:40).</summary>
+    [Fact]
+    public void A_strong_types_death_record_fades_with_time()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        var a = new WorldAtlas(Res, n => d.Map(n)?.Id ?? -1, d.Maps.Select(m => (m.Id, (double)m.RegenX, (double)m.RegenY)));
+        var map = d.Map("GblDn01")!;
+        var types = a.SpawnsOn(map.Id).Select(s => s.MobId).Distinct()
+            .Where(id => d.Mob(id) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 }).ToList();
+        double Danger(double halfLivesAgo)
+        {
+            using var t = new TestBot(d, a);
+            t.Tick(2);
+            t.Ctx.World.Self.Seed("Knight", 1, 1, 44);
+            t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+            var unixNow = Fiesta.Bot.Services.SystemClock.UnixMs(t.Clock.NowMs);
+            var rec = new Dictionary<int, long[]> { [types[0]] = [10, 100000, 0, 500, 0] };
+            foreach (var id in types.Skip(1))
+            {
+                var v = new long[22]; v[0] = 1; v[1] = 10000; v[3] = 50; v[4] = 2;
+                v[21] = unixNow - (long)(halfLivesAgo * WorldAtlas.DangerHalfLifeMs);
+                rec[id] = v;
+            }
+            t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), rec), t.Clock.NowMs, unixNow);
+            foreach (var id in types)
+            {
+                for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(id, MobFact.AttackInterval, 1000);
+                for (var i = 0; i < 40; i++) t.Ctx.Knowledge.SampleHitOn(id, "Knight", 120);
+            }
+            t.Tick();
+            return new Fiesta.Bot.Api.AtlasModule(t.Ctx).Danger("GblDn01", 0, 0, 1e9);
+        }
+        double recent = Danger(0), old = Danger(4);
+        Assert.True(old < recent, $"deaths four half-lives ago {old:0.00} vs just now {recent:0.00}");
+    }
+
     [Fact]
     public void A_level_32_goes_to_the_Graveyard_by_Eld_and_Moonlight_Tomb_not_through_Sand_Hill()
     {
