@@ -504,6 +504,23 @@ public class ActionTests
         Assert.Equal(LocalRefusal.Preempted, t.Ctx.Actions.LastRejection);
     }
 
+    /// <summary>An order's arrival is stamped, so the moment before a trip's next leg goes out still reads as moving
+    /// (NavModule.OnTheMove): L1Joker's leg ended 60 ms after 'riding on past Harkan' and the fight got it off the mount
+    /// (EldPri01 15:37:49).</summary>
+    [Fact]
+    public void An_arrival_is_stamped_for_the_gap_before_the_next_leg()
+    {
+        using var t = new TestBot();
+        t.Tick(30);   // spawn settle
+        var before = t.Ctx.Move.ArrivedAt;
+        var a = t.Ctx.Move.Order(new MoveOrder(5600, 5000, false, 10, ActionId.None), t.Ctx, 1);
+        t.TickUntil(() => !t.Ctx.Actions.Get(a).Pending, 2000);
+        Assert.Equal(ActionState.Acked, t.Ctx.Actions.Get(a).State);
+        Assert.False(t.Ctx.Move.Moving);
+        Assert.True(t.Ctx.Move.ArrivedAt > before && t.Clock.NowMs - t.Ctx.Move.ArrivedAt <= Fiesta.Bot.Api.NavModule.TripLegGapMs,
+            $"arrived at {t.Ctx.Move.ArrivedAt}, now {t.Clock.NowMs}");
+    }
+
     [Fact]
     public void Reissuing_the_same_move_keeps_the_running_order()
     {

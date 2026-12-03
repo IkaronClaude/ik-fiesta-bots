@@ -75,6 +75,9 @@ public sealed class MoveController
 
     /// <summary>Moving now?</summary>
     public bool Moving => _leg >= 0 && _leg < _path.Count;
+    /// <summary>When an order last arrived (agent clock ms, -inf never): a trip's next order follows within a tick or two,
+    /// and in that gap Moving reads false (NavModule.OnTheMove).</summary>
+    public long ArrivedAt { get; private set; } = long.MinValue / 2;
     /// <summary>When the game last answered a move with MOVEFAIL (its position for us), -inf never.</summary>
     public long LastMoveFailAt { get; private set; } = long.MinValue / 2;
     /// <summary>Where the current order goes, null without one.</summary>
@@ -406,6 +409,7 @@ public sealed class MoveController
         DropReplan(ctx);
         var id = _action;
         _leg = -1; _path.Clear(); _order = null; _action = ActionId.None;
+        ArrivedAt = ctx.Now;
         ctx.World.Self.ServerPos = ((uint)ctx.World.Self.Pos.X, (uint)ctx.World.Self.Pos.Y);
         ctx.Actions.Resolve(id, ActionState.Acked, 0);
         ctx.Events.Raise(EventKind.Arrived, id.Value);

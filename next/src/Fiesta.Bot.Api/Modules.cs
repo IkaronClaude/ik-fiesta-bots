@@ -1998,6 +1998,14 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>A travel or gate procedure is running.</summary>
     [LuaFn] public bool Traveling() => Ctx.Actions.Pending(ActionKind.Gate).Value > 0 || Ctx.Actions.Pending(ActionKind.Travel).Value > 0;
+    /// <summary>A trip is running and its moves go: moving now, or its last order arrived within TripLegGapMs (the next leg
+    /// follows at once). Read as 'moving now', the instant between two legs counted as standing: L1Joker rode past a Harkan
+    /// at 38 u ('on a trip, and it cannot catch us'), its leg ended 60 ms later, the fight committed, got it off the
+    /// mount and cancelled the trip (EldPri01 15:37:49).</summary>
+    [LuaFn] public bool OnTheMove() => Traveling() && (Ctx.Move.Moving || Ctx.Move.Planning || Ctx.Now - Ctx.Move.ArrivedAt <= TripLegGapMs);
+    /// <summary>How long after one order arrives a trip still counts as moving (bot behaviour: a couple of ticks for the
+    /// next leg to go out).</summary>
+    public const long TripLegGapMs = 500;
     /// <summary>A gate hop (alone or a travel's) is at its gate - getting off the mount, clicking, answering the menu: the
     /// map change that leaves every chaser behind is moments away. The trip stands still there, and the fight read that
     /// as 'not riding': NextA stopped at Linkfield01's gate with four CemWolves behind it, committed to one, cancelled the
