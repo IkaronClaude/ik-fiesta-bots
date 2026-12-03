@@ -354,7 +354,7 @@ public static class Burst
         // the stones as the bot uses them under a pack that kills it within a cooldown (survive.needHeal): the ready one now,
         // each next one as its cooldown ends - and each heals only what is missing when it lands (HP stops at its max). Counted
         // as a bank, the ready stone sat on top of a full bar while the next came a cooldown from now: L1Sentinel3 (1858 HP,
-        // stones of 1401 every 3 s) read 'COMMIT ... ttd inf' under three Greenkys and a Lips at full HP, got off for it, and
+        // stones of 1401 every 7 s) read 'COMMIT ... ttd inf' under three Greenkys and a Lips at full HP, got off for it, and
         // 1.7 s and one stone later read 'ttd 2.9 s' - it fled on foot and died (EldFor01 05:19:24-38)
         var hpBase = hpEff - (readyNow ? stoneHeal : 0);   // (TimeToDie put the ready stone on top of our HP: here it is a stone)
         var stoneN = stoneHeal <= 0 ? 0 : (readyNow ? 1 : 0) + (gapS > 0 ? Math.Max(0, laterStones) : 0);
