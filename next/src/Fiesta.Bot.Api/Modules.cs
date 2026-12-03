@@ -291,6 +291,22 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     private int Count(EntityKind mask, double r) { var (x, y) = W.Self.Pos; return W.Grid.Query(x, y, r, mask, W, Ctx.Now, Ctx.Scratch(1024)); }
     /// <summary>Mobs aggroed on us.</summary>
     [LuaFn] public int OnUs() => Count(EntityKind.Mob | EntityKind.Aggro | EntityKind.Alive, 2500);
+    /// <summary>Mobs on us whose type's hits on this character (or its attack interval) were never measured: the burst prices
+    /// them by their level band's typical one, a guess.</summary>
+    [LuaFn]
+    public int UnmeasuredOnUs()
+    {
+        var s = Ctx.Scratch(1024); var (x, y) = W.Self.Pos;
+        var n = W.Grid.Query(x, y, 2500, EntityKind.Mob | EntityKind.Aggro | EntityKind.Alive, W, Ctx.Now, s);
+        var k = 0;
+        for (var i = 0; i < n; i++)
+        {
+            var mob = W.Entities.MobId(s[i]);
+            if (mob < 0) continue;
+            if (Ctx.Hits.Of(Ctx, mob).Samples == 0 || Ctx.Fact(mob, MobFact.AttackInterval).Samples == 0) k++;
+        }
+        return k;
+    }
     /// <summary>Expected damage/s from aggressors (learned hit / interval, -1 unknown).</summary>
     [LuaFn]
     public double IncomingDps()
