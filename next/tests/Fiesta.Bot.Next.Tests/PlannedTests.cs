@@ -409,6 +409,22 @@ public class NavTests
         Assert.False(PathSearch.Reachable(mesh, 10, 10, 50, 10));
         Assert.True(PathSearch.Reachable(mesh, 10, 10, 20, 40));
     }
+
+    /// <summary>A tile on the blocked edge beside walkable ground counts as that ground's region (a mob at a cliff edge, we
+    /// mid-step across a corner): read as the tile alone, a reachable pull flipped to 'on ground we cannot walk to' on the way
+    /// in (NextA, Linkfield02 16:10:46). A blocked tile far from any walkable one stays unreachable.</summary>
+    [Fact]
+    public void Reachability_reads_a_blocked_edge_tile_as_the_ground_beside_it()
+    {
+        // a wall 2 tiles thick at x 30-31, and a solid block 20x20 at the top right
+        var layer = BlockLayer.FromBits("t", 64, 64, (x, y) => x == 30 || x == 31 || (x >= 40 && y >= 40));
+        var mesh = NavMesh.Build(layer);
+        Assert.True(PathSearch.Reachable(mesh, 10, 10, 29, 10), "plain ground");
+        Assert.True(PathSearch.Reachable(mesh, 10, 10, 30, 10), "the wall's edge beside our side");
+        Assert.True(PathSearch.Reachable(mesh, 30, 12, 10, 10), "we stand on the edge");
+        Assert.False(PathSearch.Reachable(mesh, 10, 10, 50, 50), "deep inside the solid block");
+        Assert.False(PathSearch.Reachable(mesh, 10, 10, 33, 10), "the far side of the wall");
+    }
 }
 
 /// <summary>GameRules (formulas as measured; REVIEW section 5).</summary>
