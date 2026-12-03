@@ -323,3 +323,26 @@ public class AttackLineTests
         t.Ctx.Nav.Layer(t.Ctx.World.Map.MapName)!.ClearLearnedAttack();
     }
 }
+
+/// <summary>Only combat gear is an upgrade: a pet or a costume piece is premium (operator 2026-12-01) - scored by stats alone, a
+/// pet read as an upgrade in its empty slot and L1Mage bought '[Auto] Mini Chick (Permanent)' (05:27). Client data is BYO:
+/// skipped without it.</summary>
+public class PremiumSlotTests
+{
+    private const string Res = "Z:/Client2026_Rebalanced/ressystem";
+    private const int MiniChick = 60205;
+
+    [Fact]
+    public void A_pet_is_never_a_gear_upgrade()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new Fiesta.Bot.Services.ClientData(Res);
+        Assert.True(d.Item(MiniChick) is { Equip: > 0 } pet && !GameRules.IsGearSlot(pet.Equip), "the Mini Chick is worn in a pet slot");
+        using var t = new TestBot(d);
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Mage", 1, 16, 42);
+        var items = new Fiesta.Bot.Api.ItemsModule(t.Ctx);
+        Assert.False(items.IsUpgrade(MiniChick));
+        Assert.True(GameRules.IsGearSlot(1) && GameRules.IsGearSlot(7) && GameRules.IsGearSlot(12) && GameRules.IsGearSlot(23));
+    }
+}

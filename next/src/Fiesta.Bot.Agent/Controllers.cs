@@ -1370,6 +1370,14 @@ public static class GameRules
     public const long GiveUpAfterTalkMs = 10_000;
     /// <summary>A mob ignores a player more than this many levels above it (observed: lv-17 mobs never turn on a lv-29).</summary>
     public const int MobIgnoresLevelGap = 10;
+    /// <summary>The equipment slots that hold combat gear (the client's item-equip enum: hat 1, necklace 6, body 7, left hand 10,
+    /// right hand 12, bracelet 14, left / right ring 15 / 16, leg 19, shoes 21, earring 23). The others are cosmetics and pets
+    /// - the costume accessories (8, 11, 13, 20, 22, 27, 29), back 9, tail 18, mouth 24, eye 26, effect 17, face tattoo 5 and
+    /// the mini pets (25, 28): premium items the bots do not use (operator 2026-12-01). Scored by stats alone, a pet read as an
+    /// upgrade in its empty slot and L1Mage bought '[Auto] Mini Chick (Permanent)' (05:27).</summary>
+    public static readonly HashSet<int> GearSlots = [1, 6, 7, 10, 12, 14, 15, 16, 19, 21, 23];
+    /// <summary>Does this equip slot hold combat gear (<see cref="GearSlots"/>)?</summary>
+    public static bool IsGearSlot(int equip) => GearSlots.Contains(equip);
     /// <summary>A player's body size.</summary>
     public const double PlayerBody = 50;
     /// <summary>A soul stone's cooldown (HP and SP alike): always exactly 7 s - player knowledge from the operator
