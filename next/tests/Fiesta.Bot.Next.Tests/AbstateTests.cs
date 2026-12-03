@@ -492,3 +492,34 @@ public class PlayerSideSightTests
         Assert.True(MobSight.Notices(t.Ctx, t.Ctx.World.Entities.SlotOf(2001)) == t.Ctx.World.Entities.Level(t.Ctx.World.Entities.SlotOf(2001)) + GameRules.MobIgnoresLevelGap >= t.Ctx.World.Self.Level);
     }
 }
+
+/// <summary>A rider whose leg leads away from a slower mob rides away from it, whatever its reach: the trip goes on (L1Cleric's
+/// trip out of EldPriDn01 gave way to flee hops with an Incubus behind it, 15:45:58-15:49:19). A mob ahead on the leg is not
+/// ridden away from. Client data is BYO: skipped without it.</summary>
+public class RidesAwayTests
+{
+    private const string Res = "Z:/Client2026_Rebalanced/ressystem";
+    private const int Incubus = 506;
+
+    [Fact]
+    public void A_mob_behind_the_leg_is_ridden_away_from_and_one_ahead_is_not()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new Fiesta.Bot.Services.ClientData(Res);
+        Assert.True(d.Mob(Incubus) is { RunSpeed: > 0 and < 300 }, "an Incubus runs slower than a mount");
+        using var t = new TestBot(d);
+        t.Tick(30);
+        t.Ev(InboundKind.Mount, h: 9000, a: 1);
+        t.Ev(InboundKind.MountSpeed, h: 9000, a: 38, b: 355);
+        t.Tick();
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: Incubus, x: (uint)(px - 250), y: (uint)py);   // behind
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: Incubus, x: (uint)(px + 250), y: (uint)py);   // ahead
+        t.Ctx.Move.Order(new MoveOrder(px + 2000, py, false, 10, ActionId.None), t.Ctx, 1);   // east
+        t.TickUntil(() => t.Ctx.Move.Moving, 2000);
+        var c = new Fiesta.Bot.Api.CombatModule(t.Ctx);
+        Assert.True(c.Faster(2000), "mounted, faster than an Incubus");
+        Assert.True(c.RidesAway(2000), "behind the leg: ridden away from");
+        Assert.False(c.RidesAway(2001), "ahead on the leg: not ridden away from");
+    }
+}
