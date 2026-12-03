@@ -242,6 +242,41 @@ public class GearTests
         Assert.Equal(0x0282, r.Code);
     }
 
+    /// <summary>A weapon of the kind our learned damage skills want is worth their damage too (their weapon demand): L1Joker
+    /// wore Midian Dual Swords with its rank-5 claw lines refused 'R_WEAPON' all evening (20:20).</summary>
+    [Fact]
+    public void A_weapon_that_lets_our_skills_be_used_outweighs_a_stronger_one_that_does_not()
+    {
+        const int Duals = 31, Claw = 32, ClawSkill = 9731;
+        var inner = new TestData();
+        inner.Items[Duals] = Gear(Duals, "TestDuals", MainHand, 17, 100, twoHand: true);   // dual swords (WeaponType 17)
+        inner.Items[Claw] = Gear(Claw, "TestClaw", MainHand, 18, 80, twoHand: true);       // a claw (WeaponType 18)
+        var skill = TestData.S with { Id = ClawSkill, InxName = "TestClawHit01", Name = "Test Claw Hit", Family = "TestClawHit",
+            DemandType = 12, MinWc = 300, MaxWc = 300 };                                   // wants a claw (demand 12)
+        using var t = new TestBot(new SkillData(inner, skill));
+        Wear(t, MainHand, Duals); Bag(t, 0, Claw);
+        t.Ev(InboundKind.SkillLearned, a: ClawSkill);
+        t.Tick();
+        var items = new Fiesta.Bot.Api.ItemsModule(t.Ctx);
+        Assert.True(items.IsUpgrade(Claw));                    // 80 - 100 + 300 of skill damage it lets us use
+        Assert.Equal(280, items.UpgradeGain(Claw));
+    }
+
+    private sealed class SkillData(TestData inner, ActiveSkillRow extra) : IClientData
+    {
+        public MobInfoRow? Mob(int id) => inner.Mob(id);
+        public ActiveSkillRow? Skill(int id) => id == extra.Id ? extra : inner.Skill(id);
+        public ItemInfoRow? Item(int id) => inner.Item(id);
+        public MapInfoRow? Map(int id) => inner.Map(id);
+        public MapInfoRow? Map(string mapName) => inner.Map(mapName);
+        public QuestDef? Quest(int id) => inner.Quest(id);
+        public string? Dialog(int id) => null;
+        public int ClassFamily(int classId) => 1;
+        public string ClassName(int classId) => "";
+        public IReadOnlyCollection<QuestDef> Quests => [];
+        public string Dir => "";
+    }
+
     [Fact]
     public void A_shield_or_weaker_one_hander_does_not_strip_a_worn_two_hander()
     {

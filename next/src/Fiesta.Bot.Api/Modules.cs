@@ -1585,14 +1585,38 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
             return worn < 0 ? (score > 0, score) : (score > GearScore(worn), score - GearScore(worn));
         }
         var (handsScore, handsWorn, twoHander) = WornHands();
-        if (i.TwoHand) return ((handsWorn == 0 && score > 0) || score > handsScore, score - handsScore);
+        // ... and a weapon of another kind turns our learned skills on or off (their weapon demand): what it gives or takes
+        // there counts with its own damage (SkillPower). Weighed on its stats alone, L1Joker (lv 51) wore Midian Dual Swords
+        // with its two rank-5 damage lines, Claw Swipe and Razor Claw, refused 'R_WEAPON' all evening, and fought its band
+        // as even fights (20:20)
+        var skills = i.WeaponType > 0 ? SkillPower(i) - SkillPower(GameRules.WornWeapon(Ctx)) : 0;
+        if (i.TwoHand) { var v = score - handsScore + skills; return ((handsWorn == 0 && score + skills > 0) || v > 0, v); }
         if (twoHander >= 0)
         {
             var with = score + BestBagHandPiece(i.Equip);
-            return (with > GearScore(twoHander), with - GearScore(twoHander));
+            var v = with - GearScore(twoHander) + skills;
+            return (v > 0, v);
         }
         var inSlot = B.Equipped(i.Equip);
-        return inSlot < 0 ? (score > 0, score) : (score > GearScore(inSlot), score - GearScore(inSlot));
+        if (inSlot < 0) return (score + skills > 0, score + skills);
+        var d = score - GearScore(inSlot) + skills;
+        return (d > 0, d);
+    }
+
+    /// <summary>The skill damage a weapon lets us use: the mean damage (ActiveSkill MinWc..MaxWc and MinMa..MaxMa, the same
+    /// units as <see cref="GearScore"/>'s weapon damage) of the highest learned rank of each damage family whose weapon
+    /// demand it meets (GameRules.WeaponMeets). Null: bare-handed.</summary>
+    private double SkillPower(ItemInfoRow? weapon)
+    {
+        var best = new Dictionary<string, ActiveSkillRow>(StringComparer.Ordinal);
+        foreach (var id in Ctx.World.Skills.Learned)
+            if (Ctx.Data.Skill(id) is { } sk && (SkillTags.Of(Ctx.Data, id) & (int)SkillTag.Damage) != 0
+                && (!best.TryGetValue(sk.Family, out var t) || sk.Step > t.Step))
+                best[sk.Family] = sk;
+        double sum = 0;
+        foreach (var sk in best.Values)
+            if (GameRules.WeaponMeets(Ctx, weapon, sk.DemandType)) sum += (sk.MinWc + sk.MaxWc) / 2.0 + (sk.MinMa + sk.MaxMa) / 2.0;
+        return sum;
     }
 
     /// <summary>A weapon, a shield or a two-hander (ItemInfo WeaponType / ShieldAC / TwoHand).</summary>
