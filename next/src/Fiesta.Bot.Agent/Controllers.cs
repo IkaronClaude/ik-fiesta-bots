@@ -82,10 +82,11 @@ public sealed class MoveController
     /// stand - the trip waits out the mount's cooldown instead of walking on foot (NavModule.HoldForMount; the ride layer
     /// decides when). Never while something attacks us.</summary>
     public long HoldUntil { get; set; } = -1;
-    /// <summary>The layer that asked the hold: moves of this layer and above (combat, survival) are never held.</summary>
+    /// <summary>The layer index that asked the hold: moves of this layer and above (combat, survival) are never held. Layer
+    /// indices run by descending priority (1 = the highest; 0 = the operator), so a lower layer has a LARGER index.</summary>
     public int HoldLayer { get; set; }
     private bool Held(AgentContext ctx) =>
-        ctx.Now < HoldUntil && _action.Value > 0 && ctx.Actions.Get(_action).Layer < HoldLayer && !UnderAttack(ctx);
+        ctx.Now < HoldUntil && HoldLayer > 0 && _action.Value > 0 && ctx.Actions.Get(_action).Layer > HoldLayer && !UnderAttack(ctx);
     /// <summary>When the game last answered a move with MOVEFAIL (its position for us), -inf never.</summary>
     public long LastMoveFailAt { get; private set; } = long.MinValue / 2;
     /// <summary>Where the current order goes, null without one.</summary>
