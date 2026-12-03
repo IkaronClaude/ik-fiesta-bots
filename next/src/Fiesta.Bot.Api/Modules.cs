@@ -1573,7 +1573,8 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
 
     private (bool Upgrade, double Value) Gain(int itemId)
     {
-        if (Ctx.Data.Item(itemId) is not { Equip: > 0 } i || i.DemandLevel > Ctx.World.Self.Level || !ClassOk(itemId))
+        // (combat gear only: a pet or a costume piece is premium, not an upgrade - GameRules.GearSlots)
+        if (Ctx.Data.Item(itemId) is not { Equip: > 0 } i || !GameRules.IsGearSlot(i.Equip) || i.DemandLevel > Ctx.World.Self.Level || !ClassOk(itemId))
             return (false, double.NegativeInfinity);
         var score = GearScore(itemId);
         // (an empty slot takes a piece that scores: one scoring 0 adds nothing - the buy wants a gain above 0 - and counted as
