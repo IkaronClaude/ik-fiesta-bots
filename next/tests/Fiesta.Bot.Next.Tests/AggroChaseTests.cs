@@ -81,6 +81,18 @@ public class AggroChaseTests
         Assert.False(OnUs(b, 3041));                        // its line passes 60 u beside us
     }
 
+    /// <summary>A walk on foot through a mob's sight is seen by it (its full circle, any facing - on foot nothing is outrun);
+    /// one that keeps well away is not. The ride's get-off in a work zone waits for a clear walk in (L1Archer walked from
+    /// 743 u out into a Greenky pack, EldFor01 20:46:59).</summary>
+    [Fact]
+    public void A_walk_on_foot_through_a_mobs_sight_is_seen_by_it()
+    {
+        using var t = Near(3050, 5800, 5000);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        Assert.Equal(3050, MobSight.FootWalkSeenBy(t.Ctx, px + 1200, py));   // straight through it
+        Assert.Equal(-1, MobSight.FootWalkSeenBy(t.Ctx, px - 1000, py));    // away from it, far outside its sight
+    }
+
     /// <summary>A chaser that runs off out of its sight of us has given up, whichever way its home lies: a D_BoneImp that left
     /// view and came back mid-chase (its 'first seen' on the chase) ran home and stayed 'on us', and L1Cleric walked 20 s
     /// after it into its pack (GblDn01 23:37:20).</summary>

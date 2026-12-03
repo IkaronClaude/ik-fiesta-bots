@@ -2042,6 +2042,9 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
     /// at 38 u ('on a trip, and it cannot catch us'), its leg ended 60 ms later, the fight committed, got it off the
     /// mount and cancelled the trip (EldPri01 15:37:49).</summary>
     [LuaFn] public bool OnTheMove() => Traveling() && (Ctx.Move.Moving || Ctx.Move.Planning || Ctx.Now - Ctx.Move.ArrivedAt <= TripLegGapMs);
+    /// <summary>The first mob that would notice us whose sight a walk on foot from here to (x,y) crosses, -1 none
+    /// (MobSight.FootWalkSeenBy): where the ride may end in a work zone without the walk in waking a pack.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)] public int FootWalkSeenBy(double x, double y) => MobSight.FootWalkSeenBy(Ctx, x, y);
     /// <summary>Hold the legs of lower layers' moves (a trip) where we stand for <paramref name="ms"/> (0 or less: release) -
     /// the ride layer waits out the mount's cooldown there instead of walking on foot. Never holds while we are attacked, nor
     /// moves of the calling layer or above (MoveController.HoldUntil).</summary>
