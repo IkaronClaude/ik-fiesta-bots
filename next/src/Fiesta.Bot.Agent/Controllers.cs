@@ -1537,7 +1537,10 @@ public static class GameRules
 
     /// <summary>Does what we wear meet a skill's weapon demand (ActiveSkill DemandType)? Slice and Dice wants a one-handed
     /// weapon: with an axe worn the game refuses it, yet the bot had it in every burst plan (NextA, 17:0x).</summary>
-    public static bool WeaponMeets(AgentContext ctx, int demand)
+    public static bool WeaponMeets(AgentContext ctx, int demand) => WeaponMeets(ctx, WornWeapon(ctx), demand);
+    /// <summary>Would weapon <paramref name="w"/> (null: bare-handed) meet a skill's weapon demand (a shield demand asks what
+    /// we wear)?</summary>
+    public static bool WeaponMeets(AgentContext ctx, ItemInfoRow? w, int demand)
     {
         if (demand is DtAll or DtNone) return true;
         if (demand == DtShield)
@@ -1546,7 +1549,7 @@ public static class GameRules
                 if (ctx.World.Bag.Equipped(slot) is >= 0 and var item && ctx.Data.Item(item) is { ShieldAc: > 0 }) return true;
             return false;
         }
-        if (WornWeapon(ctx) is not { } w) return false;
+        if (w is null) return false;
         return demand switch
         {
             DtOneHand => !w.TwoHand,
