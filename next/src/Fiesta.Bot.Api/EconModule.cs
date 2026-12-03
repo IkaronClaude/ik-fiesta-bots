@@ -33,6 +33,22 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Ms we spent feared (walked about at random) while this mob type was on us, 0 none: a type above 0 fears us.</summary>
     [LuaFn] public double FearMs(int mobId) => Ctx.World.Economy.Mob(mobId).FearMs;
 
+    /// <summary>Our teammates' fights with a mob type (their kills and deaths at their level, those within
+    /// <see cref="TeamLevelSpan"/> of ours), our own record at our level posted for them first. L1Sentinel3 (lv 63) priced
+    /// Linkfield02's mob 331 at -35 exp/s on one death in 23 fights while NextA and L1Archer had 306 kills of it at lv 62-63
+    /// and no death; with every type of its band priced as a loss it ground 0-exp mobs for 40 min (05:30-06:12).</summary>
+    [LuaFn]
+    public (int Kills, int Deaths) Team(int mobId)
+    {
+        var me = Ctx.World.Self.Name;
+        if (me.Length == 0) return (0, 0);
+        var c = Ctx.World.Economy.Mob(mobId);
+        if (c.ExpLevel > 0 && (c.LvKills > 0 || c.LvDeaths > 0)) Ctx.Team.Fought(me, mobId, c.ExpLevel, c.LvKills, c.LvDeaths);
+        return Ctx.Team.TeamFights(me, mobId, Ctx.World.Self.Level, TeamLevelSpan);
+    }
+    /// <summary>How far a teammate's level may lie from ours for its fights to count (bot behaviour).</summary>
+    public const int TeamLevelSpan = 3;
+
     /// <summary>Our death rate per fight outcome over every mob type (deaths / (kills + deaths)), -1 none yet.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)] public double DeathRate() => Ctx.World.Economy.DeathRate();
 
