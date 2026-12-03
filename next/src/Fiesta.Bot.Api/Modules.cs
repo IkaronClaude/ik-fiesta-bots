@@ -781,6 +781,20 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
             : Ctx.Data.Mob(mob) is { } mi ? Fiesta.Bot.Api.Burst.IntervalPrior(Ctx, mi.Level, mi.GradeType) : -1;
         return ivMs > 0 && crossS < ivMs / 1000.0;
     }
+    /// <summary>Do we ride AWAY from h: faster than it (Faster) and the leg we ride now leads away from it (it stands behind or
+    /// beside the way, not ahead). Riding on then leaves its reach in a moment, whatever that reach - RidesPast asks the other
+    /// case, crossing a reach ahead. Asked as RidesPast alone, L1Cleric's trip north out of EldPriDn01 was given up for a
+    /// 670 u flee hop the same way with an Incubus behind it; the hop stopped, the Incubus caught up and hit, and the flight
+    /// cancelled the trip out 8 times in 4 min (15:45:58-15:49:19).</summary>
+    [LuaFn]
+    public bool RidesAway(int h)
+    {
+        if (!Faster(h) || Ctx.Move.LegTarget is not { } leg) return false;
+        var s = W.Entities.SlotOf(h); if (s < 0) return false;
+        var (px, py) = W.Self.Pos; var (mx, my) = W.Entities.Pos(s, Ctx.Now);
+        double lx = leg.X - px, ly = leg.Y - py, hx = mx - px, hy = my - py;
+        return lx * lx + ly * ly > 1 && lx * hx + ly * hy <= 0;
+    }
     /// <summary>Are we clearly faster than h (its run speed from MobInfo over ours below MobSight.OutrunRatio), wherever it
     /// stands? A flight rides AWAY from such a mob even from inside its reach - out of it in a moment, where getting off to
     /// fight a lost burst is the death: L1Archer, mounted, met a lv-70 RedStonie at contact (in its reach, so not 'outrun'),
