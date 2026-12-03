@@ -468,3 +468,27 @@ public class StunLearnerTests
         Assert.Equal(6000, t.Ctx.World.Economy.Mob(Bat).DisabledMs);
     }
 }
+
+/// <summary>A mob on the players' side (a town guard) is no danger to walk round: a lv-150 Town Guard bent NextA's walks round
+/// its sight at weight 87 (Urg 15:33). Client data is BYO: skipped without it.</summary>
+public class PlayerSideSightTests
+{
+    private const string Res = "Z:/Client2026_Rebalanced/ressystem";
+    private const int Guard = 9908, Hostile = 331;
+
+    [Fact]
+    public void A_town_guard_casts_no_sight_circle_to_walk_round()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new Fiesta.Bot.Services.ClientData(Res);
+        if (d.Mob(Guard) is not { IsPlayerSide: true } || d.Mob(Hostile) is not { IsPlayerSide: false }) return;
+        using var t = new TestBot(d);
+        t.Tick(2);
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: Guard, x: 7000, y: 5000);
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: Hostile, x: 7000, y: 6000);
+        t.Tick(2);
+        Assert.Null(MobSight.AvoidCircle(t.Ctx, t.Ctx.World.Entities.SlotOf(2000)));
+        Assert.False(MobSight.Notices(t.Ctx, t.Ctx.World.Entities.SlotOf(2000)));
+        Assert.True(MobSight.Notices(t.Ctx, t.Ctx.World.Entities.SlotOf(2001)) == t.Ctx.World.Entities.Level(t.Ctx.World.Entities.SlotOf(2001)) + GameRules.MobIgnoresLevelGap >= t.Ctx.World.Self.Level);
+    }
+}

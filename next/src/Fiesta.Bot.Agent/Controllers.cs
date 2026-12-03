@@ -1233,7 +1233,11 @@ public static class MobSight
         return (mx + f.Item1 * SightAhead * r, my + f.Item2 * SightAhead * r, r);
     }
     /// <summary>Would the mob pick us at all (level gap; a gather object never does)?</summary>
-    public static bool Notices(AgentContext ctx, int sl) => !GameRules.IsGather(ctx, sl) && ctx.World.Entities.Level(sl) + GameRules.MobIgnoresLevelGap >= ctx.World.Self.Level;
+    /// <remarks>A mob on the players' side (MobInfo IsPlayerSide: a town guard) never comes for us: counted, a lv-150 Town
+    /// Guard bent NextA's walks round its sight at weight 87 and re-planned them as each came into view (Urg 15:33).</remarks>
+    public static bool Notices(AgentContext ctx, int sl) => !GameRules.IsGather(ctx, sl)
+        && ctx.Data.Mob(ctx.World.Entities.MobId(sl)) is not { IsPlayerSide: true }
+        && ctx.World.Entities.Level(sl) + GameRules.MobIgnoresLevelGap >= ctx.World.Self.Level;
 
     /// <summary>Walks shorter than this are not bent round sight circles (a step to a target, a loot hop).</summary>
     public const double AvoidMinWalk = 300;
