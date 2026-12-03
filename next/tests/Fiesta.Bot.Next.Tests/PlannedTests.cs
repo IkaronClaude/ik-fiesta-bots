@@ -717,7 +717,7 @@ public class ActionTests
     }
 
     [Fact]
-    public void A_higher_layers_move_cancels_a_mount_summon_and_a_lower_ones_waits_for_it()
+    public void A_higher_layers_move_under_attack_cancels_a_mount_summon_and_others_wait_for_it()
     {
         // NextA's flee was held for a ride-layer summon under three mobs until it timed out, and died (21:06:14-22)
         using var t = new TestBot();
@@ -729,7 +729,15 @@ public class ActionTests
         t.Tick(5);
         Assert.DoesNotContain(IntentEncoder.OpMoveRun, t.Sent);
         Assert.True(t.Ctx.Actions.Get(mount).Pending);
-        t.Ctx.Move.Order(new MoveOrder(4600, 5000, false, 10, ActionId.None), t.Ctx, 1);   // survival: goes
+        t.Ctx.Move.Order(new MoveOrder(4600, 5000, false, 10, ActionId.None), t.Ctx, 1);   // survival, nothing on us: waits too
+        t.Tick(5);
+        Assert.DoesNotContain(IntentEncoder.OpMoveRun, t.Sent);
+        Assert.True(t.Ctx.Actions.Get(mount).Pending);
+        // (L1Cleric's rest walk cancelled its summon five times with nothing near and it walked into a pack, EldPri01 10:49)
+        var me = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, c: 10, x: 5100, y: 5000);
+        t.Ev(InboundKind.Damage, h: 2001, h2: me, a: 5, b: 1);   // a mob on us: the survival move goes
+        t.Ctx.Move.Order(new MoveOrder(4600, 5000, false, 10, ActionId.None), t.Ctx, 1);
         t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
         Assert.Contains(IntentEncoder.OpMoveRun, t.Sent);
         Assert.Equal(ActionState.Cancelled, t.Ctx.Actions.Get(mount).State);
