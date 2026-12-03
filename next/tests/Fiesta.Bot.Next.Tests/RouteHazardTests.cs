@@ -42,6 +42,30 @@ public class RouteHazardTests
         Assert.Equal(0, Danger(1), 6);
     }
 
+    /// <summary>A type that beats us one on one counts for a spot where bots have SEEN it (the survey), not only where a spawn
+    /// area places it: a roamer. A WereBearFighter roaming EldGbl01's goblin camp priced nothing until it had killed L1Joker
+    /// (06:39); a KaraTempler and SeniorTorturers roaming EldPri01 killed L1Cleric three times (08:03-09:00).</summary>
+    [Fact]
+    public void A_strong_roamer_seen_at_a_spot_prices_it_before_any_death()
+    {
+        double Danger(bool seen)
+        {
+            using var t = new TestBot();
+            t.Tick(2);
+            t.Ctx.World.Self.Seed("Knight", 1, 1, 10);   // its level: it notices us
+            t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+            t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 100000, 0, 500, 0] }), 0, 0);
+            for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000);
+            for (var i = 0; i < 40; i++) t.Ctx.Knowledge.SampleHitOn(1, "Knight", 2000);
+            t.Tick();
+            var map = t.Ctx.World.Map.MapName;
+            if (seen && t.Ctx.Knowledge is KnowledgeStore ks) ks.Survey.SawMob(map, 1, 10, 5100, 5050, 1);
+            return new Fiesta.Bot.Api.AtlasModule(t.Ctx).Danger(map, 5000, 5000, 300);
+        }
+        Assert.Equal(0, Danger(false), 6);
+        Assert.True(Danger(true) > 0.5, "a type that kills us in a hit, seen in the spot: priced before any death");
+    }
+
     /// <summary>A visit meets every strong spawn area in reach, and each meeting kills us as often as our fights with that
     /// type did: the spot's danger before any visit at our level is that chance, not the share of strong areas alone (GblDn01
     /// priced 'spot 0.40' for L1Archer, which died on its first visit, 2026-12-02 15:30).</summary>
