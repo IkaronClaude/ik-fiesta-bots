@@ -1325,7 +1325,9 @@ public static class MobSight
         // the ride with one hit from its reach, and the rest of the room arrives. L1Mage rode a re-planned path past an
         // ArchMageBook (its stun 37 % of a fight) inside its sight, was stunned 5 s on the mount and died under 9 skeletons
         // 2-9 levels below it (RouTemDn02 06:43:16-24). Its full sight circle stands, as for a walker.
-        var catchR = w.Economy.Mob(w.Entities.MobId(sl)).DisabledShare > 0 ? double.MaxValue : CatchRadius(ctx, sl, r);
+        // (... or one that disabled a teammate: Team.IsDisabler)
+        var mid = w.Entities.MobId(sl);
+        var catchR = w.Economy.Mob(mid).DisabledShare > 0 || ctx.Team.IsDisabler(mid) ? double.MaxValue : CatchRadius(ctx, sl, r);
         if (catchR < r) r = catchR;
         return new PathAvoid(cx, cy, r, 1 + Math.Max(0, w.Entities.Level(sl) - w.Self.Level));
     }
