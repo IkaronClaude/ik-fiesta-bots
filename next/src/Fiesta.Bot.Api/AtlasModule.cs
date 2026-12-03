@@ -210,19 +210,35 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     {
         var lv = W.Self.Level; double strong = 0, all = 0; int top = -1; double topRatio = 0;
         // the strong areas' types (one entry per area, bounded by the map's spawn list) and the pooled record of those met
-        _strongIds.Clear(); double poolDeaths = 0, poolMeets = 0;
+        _strongIds.Clear(); _areaIds.Clear(); double poolDeaths = 0, poolMeets = 0;
+        void Count(int mobId)
+        {
+            if (Ctx.Data.Mob(mobId) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } am || GameRules.GatherTypes.Contains(am.Type)) return;
+            if (am.Level + GameRules.MobIgnoresLevelGap < lv) return;   // it would not notice us
+            all++;
+            var o = Fiesta.Bot.Api.Burst.OneOnOne(Ctx, mobId);
+            if (!o.Stronger) return;
+            strong++;
+            _strongIds.Add(mobId);
+            var ratio = o.TtdS > 0 ? o.TtkS / o.TtdS : double.PositiveInfinity;
+            if (top < 0 || ratio > topRatio) { top = mobId; topRatio = ratio; }
+        }
         foreach (var a in Ctx.Atlas.SpawnsOn(mapId))
         {
             if (MoveController.Dist(a.X, a.Y, x, y) - Math.Max(a.HalfW, a.HalfH) > r) continue;
-            if (Ctx.Data.Mob(a.MobId) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } am || GameRules.GatherTypes.Contains(am.Type)) continue;
-            if (am.Level + GameRules.MobIgnoresLevelGap < lv) continue;   // it would not notice us
-            all++;
-            var o = Fiesta.Bot.Api.Burst.OneOnOne(Ctx, a.MobId);
-            if (!o.Stronger) continue;
-            strong++;
-            _strongIds.Add(a.MobId);
-            var ratio = o.TtdS > 0 ? o.TtkS / o.TtdS : double.PositiveInfinity;
-            if (top < 0 || ratio > topRatio) { top = a.MobId; topRatio = ratio; }
+            _areaIds.Add(a.MobId);
+            Count(a.MobId);
+        }
+        // ... and the types bots have SEEN within reach (the host-wide survey) that no spawn area places there: the roamers.
+        // Counted from spawn areas alone, a WereBearFighter (lv 46, beats L1Joker one on one, keeps pace) roaming EldGbl01's
+        // goblin camp priced nothing until it had driven L1Joker off and killed it (06:39), and a KaraTempler and SeniorTorturers
+        // roaming EldPri01's quest areas killed L1Cleric three times in an hour (08:03-09:00)
+        if ((Ctx.Knowledge as KnowledgeStore)?.Survey is { } sv && Ctx.Data.Map(mapId) is { } smi)
+        {
+            _seen.Clear();
+            sv.TypesSeenNear(smi.MapName, x, y, r, _seen);
+            foreach (var id in _seen)
+                if (_areaIds.Add(id)) Count(id);
         }
         foreach (var id in _strongIds)
         {
@@ -241,6 +257,8 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         return (all > 0 ? strong / all : 0, 1 - survive, top);
     }
     private readonly List<int> _strongIds = new();
+    private readonly HashSet<int> _areaIds = new();
+    private readonly List<int> _seen = new();
 
     /// <summary>The spot's danger prior for the log: the share of the hostile spawns within r that beat us one on one, and
     /// the strongest of them (-1, "" none).</summary>

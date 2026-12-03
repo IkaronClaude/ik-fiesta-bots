@@ -261,6 +261,17 @@ public sealed class SurveyStore
     }
 
     /// <summary>A mob seen; <paramref name="spawned"/>: it appeared through its spawn (not coming into view).</summary>
+    /// <summary>The mob types any bot has sighted within <paramref name="r"/> of (x, y) on the map (the sightings kept),
+    /// added to <paramref name="into"/> once each.</summary>
+    public void TypesSeenNear(string map, double x, double y, double r, List<int> into)
+    {
+        var s = Of(map); var r2 = r * r;
+        lock (_lock)
+            foreach (var (id, list) in s.Mobs)
+                foreach (var o in list)
+                    if ((o.X - x) * (o.X - x) + (o.Y - y) * (o.Y - y) <= r2) { into.Add(id); break; }
+    }
+
     public void SawMob(string map, int mobId, int level, double x, double y, long unixMs, bool spawned = false)
     {
         var s = Of(map);
