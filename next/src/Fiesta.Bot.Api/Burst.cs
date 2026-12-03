@@ -376,6 +376,9 @@ public static class Burst
             return sum + ConfidenceSd * Math.Sqrt(Math.Max(0, v));
         }
 
+        // (the model's own inputs first: the target's HP and the swing's credited damage and interval)
+        sequence?.Append(" [hp ").Append(mobHp.ToString("0")).Append(", swing ").Append(swingDmg.ToString("0")).Append(" every ")
+            .Append(swingIv.ToString("0.00")).Append(" s]");
         double t = 0, left = on > 0 ? pHp[order[0]] : mobHp, sp = w.Self.Sp; var steps = 0; var first = -1; var killedAt = double.PositiveInfinity;
         var cur = 0; var allDeadAt = double.PositiveInfinity;
         while (left > 0 && steps < MaxSteps)
@@ -427,7 +430,9 @@ public static class Burst
                     }
                 }
                 if (first < 0) first = ids[best];
-                sequence?.Append(' ').Append(sk.Name).Append('@').Append(t.ToString("0.0"));
+                // (with the damage credited: which part of a plan runs low shows here - L1Joker's D_Spider read 31.6 s where its
+                // fights take ~9.7 s, the skills credited near nothing while they did ~2800 of its ~4200 HP, 00:20:35)
+                sequence?.Append(' ').Append(sk.Name).Append('@').Append(t.ToString("0.0")).Append('=').Append(dmg[best].ToString("0"));
             }
             if (left <= 0)
             {
