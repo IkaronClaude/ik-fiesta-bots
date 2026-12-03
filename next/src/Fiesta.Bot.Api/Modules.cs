@@ -1025,32 +1025,43 @@ public sealed partial class SkillsModule(AgentContext ctx) : ApiModule(ctx)
         var lv = Ctx.World.Self.Level; var known = B.Learned.Count; var cls = Ctx.World.Self.ClassId; var fame = Ctx.World.Self.Fame;
         // the class is part of the key: a promotion opens the new class's skills at the same level (NextA, 19:27:28)
         if (_behindLv == lv && _behindKnown == known && _behindClass == cls && _behindFame == fame) return _behind;
-        var n = 0;
+        var n = 0; var nClass = 0;
         if (Ctx.Data is ClientData cd)
         {
             var byInx = cd.Skills.GroupBy(x => x.InxName).ToDictionary(g => g.Key, g => g.First());
             var top = new Dictionary<string, ActiveSkillRow>();
+            var book = new Dictionary<string, ItemInfoRow>();
             foreach (var i in cd.AllItems)
                 // a book priced in fame we do not have is not ours to buy yet (Vitality [02] kept NextA touring every skill
                 // master of three maps after level 34, 10:05-10:24, none selling it to us)
                 if (i.BuyPrice > 0 && i.DemandLevel <= lv && (fame < 0 || i.BuyFame <= fame) && i.InxName is { Length: > 0 } && byInx.TryGetValue(i.InxName, out var sk)
                     && cd.Produce(sk.Id) is null && (SkillTags.Of(cd, sk.Id) & PowerTags) != 0 && cd.ClassAllowed(sk.UseClass, Ctx.World.Self.ClassId) != false
                     && (!top.TryGetValue(sk.Family, out var t) || sk.Step > t.Step))
-                    top[sk.Family] = sk;
+                { top[sk.Family] = sk; book[sk.Family] = i; }
             var parts = new List<string>();
             foreach (var (fam, sk) in top)
             {
                 var have = HighestRank(fam);
                 var haveStep = have >= 0 ? D.Skill(have)?.Step ?? 0 : 0;
-                if (sk.Step > haveStep) { n++; parts.Add($"{sk.Name} {haveStep}->{sk.Step}"); }
+                if (sk.Step > haveStep)
+                {
+                    n++; parts.Add($"{sk.Name} {haveStep}->{sk.Step}");
+                    if (book.TryGetValue(fam, out var bk) && cd.ClassRestricted(bk.UseClass)) nClass++;
+                }
             }
             // (a Note: it is worked out once per level / skill learned / class / fame, and it is what sends a bot touring
             // masters - L1Sentinel3 asked every NPC of Eld for 'our books' at 61 and nothing in the tail said which, 02:00)
             Ctx.Log.Text(LogCategory.Script, LogLevel.Note, $"skills behind at level {lv}: {n} [{string.Join(", ", parts)}]", CallingLayer);
         }
-        _behindLv = lv; _behindKnown = known; _behindClass = cls; _behindFame = fame; _behind = n;
+        _behindLv = lv; _behindKnown = known; _behindClass = cls; _behindFame = fame; _behind = n; _behindClassOnly = nClass;
         return n;
     }
+    /// <summary>Of <see cref="Behind"/>, the families whose book is for some classes only (ClientData.ClassRestricted): the
+    /// books a class's skill master sells. A book every class reads names no master - 'Fire Elixirs [01]' (no shop list we
+    /// know sells it) sent L1Archer on a 4-min tour of eight never-asked NPCs on Urg and Eld at level 66 while a 308k
+    /// hand-in waited a minute away (22:27:47-22:31:28), and L1Joker before it.</summary>
+    [LuaFn] public int BehindClass() { Behind(); return _behindClassOnly; }
+    private int _behindClassOnly;
     private int _behindLv = -1, _behindKnown = -1, _behindClass = -1, _behind;
     private long _behindFame = -1;
     /// <summary>The tags of a skill that adds power (a production line - scrolls, recipes of any tier - has none).</summary>
