@@ -94,10 +94,11 @@ public class TripDeathTests
         Assert.Equal(13 * risk / (2000 + TravelProcedure.TripStretchPrior), TravelProcedure.TripDeathRate(t.Ctx, area), 9);
     }
 
-    /// <summary>A type above us that held us in place prices a ride through its areas as its roots in deaths: Nox's
-    /// entangle held NextA among nine lv-61-69 mobs twice, both deaths, and the route read 0.05 deaths per pass.</summary>
+    /// <summary>A type that held us in place prices a ride through its areas as its roots in deaths: Nox's entangle held
+    /// NextA among nine lv-61-69 mobs twice, both deaths, and the route read 0.05 deaths per pass. At any level that still
+    /// turns on us (a lv-64 Nox read nothing to NextA at lv 64 and killed it again, 23:07:26); not once it ignores us.</summary>
     [Fact]
-    public void A_type_above_us_that_rooted_us_prices_a_ride_as_its_roots()
+    public void A_type_that_rooted_us_prices_a_ride_as_its_roots_while_it_still_turns_on_us()
     {
         const string res = "Z:/Client2026_Rebalanced/ressystem";
         if (!Directory.Exists(res)) return;
@@ -106,21 +107,24 @@ public class TripDeathTests
         t.Tick(2);
         t.Ctx.World.Self.Seed("Fighter", 1, 1, 51);
         var lv = t.Ctx.World.Self.Level;
-        int above = -1, below = -1;
-        for (var id = 1; id < 20000 && (above < 0 || below < 0); id++)
+        int above = -1, below = -1, ignores = -1;
+        for (var id = 1; id < 20000 && (above < 0 || below < 0 || ignores < 0); id++)
         {
             if (data.Mob(id) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } m) continue;
             if (above < 0 && m.Level >= lv + 3 && m.Level <= lv + 8) above = id;
             if (below < 0 && m.Level >= lv - 3 && m.Level < lv) below = id;
+            if (ignores < 0 && m.Level >= 1 && !TravelProcedure.StillFights(m.Level, lv)) ignores = id;
         }
-        Assert.True(above >= 0 && below >= 0, "test data: a type above and one below the test bot");
+        Assert.True(above >= 0 && below >= 0 && ignores >= 0, "test data: a type above, one just below and one far below the test bot");
         var rec = new long[16]; rec[6] = 10000; rec[15] = 2;   // 10,000 u ridden through its areas, held us twice
         t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(),
-            new Dictionary<int, long[]> { [above] = rec, [below] = (long[])rec.Clone() }), 0, 0);
+            new Dictionary<int, long[]> { [above] = rec, [below] = (long[])rec.Clone(), [ignores] = (long[])rec.Clone() }), 0, 0);
         t.Clock.NowMs += 50; t.Tick();
         Assert.Equal(2.0 / (10000 + TravelProcedure.TripStretchPrior),
             TravelProcedure.TripDeathRate(t.Ctx, new SpawnArea(above, t.Ctx.World.Map.MapId, 5000, 5000, 200, 200)), 9);
-        Assert.Equal(0, TravelProcedure.TripDeathRate(t.Ctx, new SpawnArea(below, t.Ctx.World.Map.MapId, 5000, 5000, 200, 200)));
+        Assert.Equal(2.0 / (10000 + TravelProcedure.TripStretchPrior),
+            TravelProcedure.TripDeathRate(t.Ctx, new SpawnArea(below, t.Ctx.World.Map.MapId, 5000, 5000, 200, 200)), 9);
+        Assert.Equal(0, TravelProcedure.TripDeathRate(t.Ctx, new SpawnArea(ignores, t.Ctx.World.Map.MapId, 5000, 5000, 200, 200)));
     }
 
     [Fact]

@@ -127,19 +127,23 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         var lv = ctx.World.Self.Level;
         return TripDeathRateOf(c, mi.Level, lv, mi.Level > lv ? TripPool(ctx, mi.Level - lv) : 0,
             c.TripFlights > 0 ? ctx.World.Economy.TripFlightRisk() : 0,
-            Economy.FadeOf(c.LastDeathAt, SystemClock.UnixMs(ctx.Now), WorldAtlas.DangerHalfLifeMs));
+            Economy.FadeOf(c.LastDeathAt, SystemClock.UnixMs(ctx.Now), WorldAtlas.DangerHalfLifeMs), ctx.Team.IsDisabler(a.MobId) ? 1 : 0);
     }
     /// <summary><see cref="TripDeathRate(AgentContext,SpawnArea)"/> from its inputs: the type's record, its level and ours,
     /// the pooled prior of the types as far above us (<see cref="TripPool"/>), what a flight costs (Economy.TripFlightRisk),
     /// and the weight its deaths keep now (Economy.FadeOf: they fade from the last one, as the danger marks do - that, not
     /// our level over it, is what retires an old record; the level counts only once the type no longer notices us).</summary>
-    public static double TripDeathRateOf(Economy.MobCost c, int mobLevel, int lv, double prior, double flightRisk, double deathFade = 1)
+    public static double TripDeathRateOf(Economy.MobCost c, int mobLevel, int lv, double prior, double flightRisk, double deathFade = 1, int teamRoots = 0)
     {
         if (!StillFights(mobLevel, lv)) return 0;
         // ... and each time a type above us held us in place counts as a death on that ride: rooted, the mount outruns
         // nothing and its area's stronger mobs arrive (NextA, EldPriDn01's corridor, Nox entangles: two deaths at the same
         // spot, the route still priced 0.05 deaths per pass, 17:55:43 and 19:20:23)
-        var roots = mobLevel > lv ? c.Roots : 0;
+        // ... at any level that still turns on us, not only above it ('above us' is strength, and a hold makes a type much
+        // stronger: operator 2026-12-01), and a hold a teammate took counts once (teamRoots, Team.IsDisabler): gated to
+        // types above us, EldPriDn01's lv-64 Nox read nothing to NextA (lv 64) - rooted 6 s mid-ride among 8, dead at
+        // (10894,5004) 23:07:26, beside L1Cleric's Nox death at (10778,5103) 22:38:34
+        var roots = Math.Max(c.Roots, teamRoots);
         // ... and the flights off trips this type drove: each a fight the trip could not take, at what a flight costs on our
         // record (Economy.TripFlightRisk) - L1Joker fled 13 times in CemDn01's corridor, the route read 0.00 deaths per pass,
         // and the next pass killed it (00:57:29)
@@ -543,6 +547,8 @@ public sealed class RoutePricer
     public required Func<int, double> Pool { get; init; }
     public required Func<double> FlightRisk { get; init; }
     public required IClientData Data { get; init; }
+    /// <summary>Has a teammate been held by this type (Team.IsDisabler)? A thread-safe read, on or off the tick.</summary>
+    public Func<int, bool> Disabler { get; init; } = _ => false;
 
     /// <summary>Deaths per unit walked through an area of this type on our trips (TravelProcedure.TripDeathRate).</summary>
     public double TripDeathRate(SpawnArea a)
@@ -550,7 +556,7 @@ public sealed class RoutePricer
         if (Data.Mob(a.MobId) is not { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi) return 0;
         var c = Mob(a.MobId);
         return TravelProcedure.TripDeathRateOf(c, mi.Level, Level, mi.Level > Level ? Pool(mi.Level - Level) : 0, c.TripFlights > 0 ? FlightRisk() : 0,
-            Economy.FadeOf(c.LastDeathAt, NowUnix, WorldAtlas.DangerHalfLifeMs));
+            Economy.FadeOf(c.LastDeathAt, NowUnix, WorldAtlas.DangerHalfLifeMs), Disabler(a.MobId) ? 1 : 0);
     }
 
     // a death on the way as walking distance: what a death costs us in time (measured) at our speed
@@ -565,6 +571,7 @@ public sealed class RoutePricer
             Refused = ctx.Refused, Level = w.Self.Level, MaxHp = w.Self.MaxHp, Speed = w.Self.RunSpeed,
             NowUnix = SystemClock.UnixMs(ctx.Now), DeathUnits = DeathUnitsOf(ctx), Mob = w.Economy.Mob,
             Pool = g => TravelProcedure.TripPool(ctx, g), FlightRisk = w.Economy.TripFlightRisk, Data = ctx.Data,
+            Disabler = ctx.Team.IsDisabler,
         };
     }
 
@@ -580,6 +587,7 @@ public sealed class RoutePricer
             Refused = ctx.RefusedSnapshot(), Level = w.Self.Level, MaxHp = w.Self.MaxHp, Speed = w.Self.RunSpeed,
             NowUnix = SystemClock.UnixMs(ctx.Now), DeathUnits = DeathUnitsOf(ctx), Mob = id => mobs.GetValueOrDefault(id),
             Pool = g => pool[Math.Clamp(g, 0, pool.Length - 1)], FlightRisk = () => risk, Data = ctx.Data,
+            Disabler = ctx.Team.IsDisabler,
         };
     }
 }
