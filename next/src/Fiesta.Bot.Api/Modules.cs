@@ -530,6 +530,16 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
             _respawn.Add((a.X, a.Y, a.HalfW, a.HalfH, MobSight.Detect(Ctx, a.MobId) * (1 + MobSight.SightAhead)));
         }
     }
+    /// <summary>Does a spawn area of a hostile type that would notice us have where we stand in its sight (any facing)? A tent
+    /// pitched there is broken by the next respawn, with no live mob in view when it goes up: L1Mage's four rests on
+    /// EldCem02's Ghost grind each ended when a new Ghost came from 22-218 u (22:14:44-22:15:45).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public bool RespawnSeesHere()
+    {
+        FillRespawn();
+        var (x, y) = W.Self.Pos;
+        return InRespawnSight(x, y);
+    }
     private bool InRespawnSight(double x, double y)
     {
         foreach (var (ax, ay, hw, hh, sight) in _respawn)
