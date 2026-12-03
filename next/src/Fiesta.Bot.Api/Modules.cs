@@ -2069,7 +2069,10 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
                     }
                     if (MobSight.AvoidCircle(Ctx, s[i]) is not { } c) continue;
                     nearAny = Math.Min(nearAny, md);
-                    if (MoveController.Dist(c.X, c.Y, x, y) < c.R) sight += c.R * c.Weight;
+                    // the run's closest pass to its sight, not where it ends: a 240 u step crossed two KingSpiders' sight and
+                    // ended outside it - they joined from 179 and 107 u, 4 on L1Sentinel3 became 6 and it died (EldPriDn01
+                    // 03:51:35-03:52:15)
+                    if (PassDistance(px, py, x, y, c.X, c.Y) < c.R) sight += c.R * c.Weight;
                 }
                 var score = (nearOn < double.MaxValue ? nearOn : nearAny < double.MaxValue ? nearAny : d) - sight;
                 // the ground gained out of the chase whose start we stand nearest to after the step (the last to let go) -
