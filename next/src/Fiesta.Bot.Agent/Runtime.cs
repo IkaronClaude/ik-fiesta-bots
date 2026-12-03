@@ -829,7 +829,21 @@ public sealed class BotAgent
         var w = Context.World; var self = w.Self;
         _snapshot = new AgentSnapshot(Context.BotId, Context.Tick, _clock.UtcNow, w.Map.MapName, self.Pos.X, self.Pos.Y, self.Level,
             self.Hp, self.MaxHp, self.Sp, self.MaxSp, self.Money, w.Bag.Free, self.Dead, self.InCombat(now), w.Map.MapId, self.InWorld)
-        { RunSpeed = self.RunSpeed, Exp = self.Exp, PrevExp = self.PrevExp, NextExp = self.NextExp, Name = self.Name, ClassId = self.ClassId, Kills = self.Kills, Deaths = self.Deaths, ExpGained = self.ExpGained, Entities = w.Entities.Count, Paused = Paused, Econ = w.Economy.Rates(30, now), QuestExp = w.Economy.QuestExp };
+        { RunSpeed = self.RunSpeed, Exp = self.Exp, PrevExp = self.PrevExp, NextExp = self.NextExp, Name = self.Name, ClassId = self.ClassId, Kills = self.Kills, Deaths = self.Deaths, ExpGained = self.ExpGained, Entities = w.Entities.Count, Paused = Paused, Econ = w.Economy.Rates(30, now), QuestExp = w.Economy.QuestExp,
+          OnUs = MobsOnUs(w, now), Mounted = self.Mounted };
+    }
+    // the mobs after us now (the world's aggro: targeting us, or hit us lately) - a stop with one on us relogs us on foot
+    // among them: L1Archer was stopped for a deploy 4 s after a flight, an Archon running at it, came back dismounted in
+    // EldPriDn01 and a Nox pack killed it (06:03:40-06:04:35)
+    private static int MobsOnUs(WorldState w, long now)
+    {
+        var n = 0;
+        for (var i = 0; i < w.Entities.Count; i++)
+        {
+            var k = w.KindOf(w.Entities.LiveSlot(i), now);
+            if ((k & EntityKind.Mob) != 0 && (k & EntityKind.Aggro) != 0) n++;
+        }
+        return n;
     }
 
     /// <summary>Latest published snapshot (immutable, any thread).</summary>
@@ -844,6 +858,10 @@ public sealed record AgentSnapshot(string BotId, long Tick, DateTime At, string 
     public (double ExpH, double MoneyH, double DeathsH, double StonesH) Econ { get; init; }
     /// <summary>Exp from quest rewards (no kill) this session.</summary>
     public long QuestExp { get; init; }
+    /// <summary>Mobs after us now (the world's aggro).</summary>
+    public int OnUs { get; init; }
+    /// <summary>In the saddle.</summary>
+    public bool Mounted { get; init; }
     /// <summary>Exp.</summary>
     public long Exp { get; init; }
     /// <summary>Exp for the next level.</summary>
