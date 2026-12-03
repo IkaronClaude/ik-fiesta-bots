@@ -150,6 +150,31 @@ public class ReplanTests
         Assert.Equal(2, other!.Value.To);
     }
 
+    /// <summary>A walk along a clear straight line goes out at once - the path search would return that line - with no job to
+    /// wait for; one through a wall still waits for its path (L1Cleric's flight sent no move for 8 s while its step's path
+    /// waited in the job queue, PriDn01 16:16:51-59).</summary>
+    [Fact]
+    public void A_clear_straight_walk_needs_no_path_job_and_a_blocked_one_does()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        // a wall 300 u west of us, 600 u long
+        int wx = (int)((px - 300) / 6.25), wy0 = (int)((py - 300) / 6.25), wy1 = (int)((py + 300) / 6.25);
+        var layer = Fiesta.Bot.Services.BlockLayer.FromBits(t.Ctx.World.Map.MapName, 3200, 3200, (x, y) => x >= wx - 2 && x <= wx + 2 && y >= wy0 && y <= wy1);
+        ((Fiesta.Bot.Services.NavService)t.Ctx.Nav).Use(t.Ctx.World.Map.MapName, layer);
+        var east = t.Ctx.Move.Order(new MoveOrder(px + 400, py, true, 10, ActionId.None), t.Ctx, 1);
+        Assert.True(east.Value > 0);
+        Assert.False(t.Ctx.Move.Planning, "a clear line waited for a path job");
+        t.Tick();
+        Assert.True(t.Ctx.Move.Moving, "the clear line did not go out at once");
+        var west = t.Ctx.Move.Order(new MoveOrder(px - 500, py, true, 10, ActionId.None), t.Ctx, 1);
+        Assert.True(west.Value > 0);
+        Assert.False(MoveController.StraightClear(layer, t.Ctx.World.Self.Pos.X, t.Ctx.World.Self.Pos.Y, px - 500, py));
+        Assert.True(t.Ctx.Move.Planning, "a line through the wall did not ask for a path");
+    }
+
     /// <summary>A flee step does not run into a dead end: straight away from the chaser a wall stands just past the step,
     /// and the next step would turn back through it (L1Sentinel3 ran up an EldPriDn01 corridor and was turned back into its
     /// chasers, 05:09:18-24). A direction that stays open past the step wins.</summary>

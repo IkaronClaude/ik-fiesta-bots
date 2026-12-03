@@ -141,10 +141,22 @@ public sealed class MoveController
         ctx.Overlay.OnMap(ctx.World.Map.MapName);   // the blocks learned on this map (kept across visits)
         var (sx, sy) = ctx.World.Self.Pos;
         if (!_replanning) RememberSeen(ctx);
+        var avoid = MobSight.ForWalk(ctx, sx, sy, o.X, o.Y);
+        // a straight line whose every 10 u sample is walkable, crossed by no sight circle and no learned block, IS the path
+        // search's answer (its funnel returns the line): taken at once, no job. Every flee step and short walk went through
+        // the job queue - L1Cleric's flight sent no move for 8 s under four D_Prisoners while its path waited (PriDn01
+        // 16:16:51-59)
+        if (!_replanning && ctx.Overlay.Count == 0 && ctx.Nav.Layer(ctx.World.Map.MapName) is { } layer
+            && StraightClear(layer, sx, sy, o.X, o.Y) && !CrossesSight(avoid, sx, sy, o.X, o.Y))
+        {
+            _path.Clear(); _path.Add(((uint)o.X, (uint)o.Y));
+            _ticket = JobTicket.None; _jobOk = true; _jobDone = true;
+            return;
+        }
         // the walk bends round the sight of mobs that would pick us (snapshot now; the job reads only the snapshot)
         _ticket = ctx.Nav.RequestPath(ctx.BotIndex, ctx.World.Map.MapName, ctx.Overlay.Count > 0 ? ctx.Overlay.SnapshotBlocked(ctx.Now) : null,
             (uint)sx, (uint)sy, (uint)o.X, (uint)o.Y, (_, ok) => { _jobOk = ok; _jobDone = true; ctx.PostJobDone(_ticket, ok); },
-            MobSight.ForWalk(ctx, sx, sy, o.X, o.Y));
+            avoid);
         if (_ticket.Value < 0) Fail(ctx, LocalRefusal.NoPath, "path queue full");
     }
 
@@ -234,6 +246,23 @@ public sealed class MoveController
         }
         _leg = 0;
         StartLeg(ctx);
+    }
+
+    /// <summary>Is every 10 u sample of the straight line from (fx,fy) to (tx,ty) walkable?</summary>
+    public static bool StraightClear(BlockLayer layer, double fx, double fy, double tx, double ty)
+    {
+        var d = Dist(fx, fy, tx, ty);
+        var n = Math.Max(1, (int)(d / 10));
+        for (var i = 0; i <= n; i++)
+            if (!layer.WalkableWorld(fx + (tx - fx) * i / n, fy + (ty - fy) * i / n)) return false;
+        return true;
+    }
+    // does the straight line cross any of the sight circles a walk should stay out of?
+    private static bool CrossesSight(List<PathAvoid>? avoid, double fx, double fy, double tx, double ty)
+    {
+        if (avoid is null) return false;
+        foreach (var c in avoid) if (SegDist(c.X, c.Y, fx, fy, tx, ty) < c.R) return true;
+        return false;
     }
 
     // every mob in view now: what a plan made now knows about
