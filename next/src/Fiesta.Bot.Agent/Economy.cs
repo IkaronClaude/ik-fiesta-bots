@@ -261,6 +261,27 @@ public sealed class Economy
     /// round of several kills was written down as 'no kill, every pull refused' (10:58:36).</summary>
     public int TotalKills { get { var n = 0; foreach (var c in _mobs.Values) n += c.Kills; return n; } }
 
+    /// <summary>Exp a kill of a type not yet killed at <paramref name="level"/>, from the types we have killed at it: their exp
+    /// a kill weighted by mob-level closeness (1 / (1 + gap)^2) and kills (up to 20), the same grade only when any is known
+    /// (-1 none). A mob's exp is the server's (no client column): an unknown type read as our average kill - 427 exp for
+    /// L1Archer (lv 63) of a lv-57 EldPri01 type, and it rode to grind it at '55 exp/s' (11:55).</summary>
+    public double ExpPrior(int level, int mobLevel, int grade, Func<int, (int Level, int Grade)> info)
+    {
+        double sw = 0, sx = 0, gw = 0, gx = 0;
+        foreach (var (id, c) in _mobs)
+        {
+            if (c.LvKills <= 0 || c.ExpLevel != level || c.LvExp <= 0) continue;
+            var (ml, mg) = info(id);
+            if (ml <= 0) continue;
+            var gap = Math.Abs(ml - mobLevel);
+            var w = Math.Min(c.LvKills, 20) / ((1.0 + gap) * (1.0 + gap));
+            var x = (double)c.LvExp / c.LvKills;
+            sw += w; sx += w * x;
+            if (mg == grade) { gw += w; gx += w * x; }
+        }
+        return gw > 0 ? gx / gw : sw > 0 ? sx / sw : -1;
+    }
+
     internal void Killed(int mobId, long firstHitAt, long now, int level = 0)
     {
         if (mobId < 0) return;
