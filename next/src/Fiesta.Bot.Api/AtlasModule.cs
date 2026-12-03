@@ -326,6 +326,20 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>How many of a band's types the plan may price (bot behaviour: each costs a walk and a kill estimate).</summary>
     public const int GrindTypesMax = 4;
+    /// <summary>The band's best spot of a mob type (the one <see cref="GrindSpotFor"/> answers): its density n (the spawns the
+    /// scan counted in it) and the type's measured respawn time there (ms; the type's elsewhere, else every type's; -1 none).
+    /// (0, -1) when the band has no spot of it. A spot of one Stonie read a kill every 7 s from L1Archer's search overhead on
+    /// dense Linkfield02, 107 exp/s, and sent it through lv-76-78 mobs on EldSleep01 to die (20:05:30-20:06:21).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Cached)]
+    public (int N, double RespawnMs) SpotCapacity(int minLv, int maxLv, int mobId)
+    {
+        Grind(minLv, maxLv);
+        if (!_grindSpots.TryGetValue(mobId, out var spot)) return (0, -1);
+        var n = 0;
+        foreach (var r in _grindAll) if (r.Mob == mobId && r.Map == spot.Map) { n = r.N; break; }
+        var ms = (Ctx.Knowledge as KnowledgeStore)?.Survey is { } sv && !string.IsNullOrEmpty(spot.Map) ? sv.RespawnMs(spot.Map, mobId) : -1;
+        return (n, ms);
+    }
 
     /// <summary>Every type of the band by its best spot's score, best first, with the score's parts (density n, danger,
     /// joiners j, walk): which types the plan never prices and why. NextA (lv 61) was sent to grind a dense lv-58 Pri spot
