@@ -1542,20 +1542,22 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
         if (Ctx.Data.Item(itemId) is not { Equip: > 0 } i || i.DemandLevel > Ctx.World.Self.Level || !ClassOk(itemId))
             return (false, double.NegativeInfinity);
         var score = GearScore(itemId);
+        // (an empty slot takes a piece that scores: one scoring 0 adds nothing - the buy wants a gain above 0 - and counted as
+        // an upgrade it sent L1Mage and L1Archer to Rou npc 15040 for a piece the visit then would not buy, 04:36-04:41)
         if (!IsHandPiece(i))
         {
             var worn = B.Equipped(i.Equip);
-            return worn < 0 ? (true, score) : (score > GearScore(worn), score - GearScore(worn));
+            return worn < 0 ? (score > 0, score) : (score > GearScore(worn), score - GearScore(worn));
         }
         var (handsScore, handsWorn, twoHander) = WornHands();
-        if (i.TwoHand) return (handsWorn == 0 || score > handsScore, score - handsScore);
+        if (i.TwoHand) return ((handsWorn == 0 && score > 0) || score > handsScore, score - handsScore);
         if (twoHander >= 0)
         {
             var with = score + BestBagHandPiece(i.Equip);
             return (with > GearScore(twoHander), with - GearScore(twoHander));
         }
         var inSlot = B.Equipped(i.Equip);
-        return inSlot < 0 ? (true, score) : (score > GearScore(inSlot), score - GearScore(inSlot));
+        return inSlot < 0 ? (score > 0, score) : (score > GearScore(inSlot), score - GearScore(inSlot));
     }
 
     /// <summary>A weapon, a shield or a two-hander (ItemInfo WeaponType / ShieldAC / TwoHand).</summary>
