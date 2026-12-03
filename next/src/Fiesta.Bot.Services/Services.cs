@@ -896,7 +896,12 @@ public interface IJobScheduler
 public sealed class JobScheduler : IJobScheduler, IDisposable
 {
     private sealed class Job { public int Id; public Func<CancellationToken, object?> Work = null!; public Action<JobTicket, bool>? Done; public volatile bool Cancelled; }
+    // two lanes with their own workers: paths (a flight's every step waits on one) never queue behind background work -
+    // route pricing, quest plans, map warming. In one FIFO, the service-spot pricing jobs (routes of 6-26 ms each, all
+    // serialised on the atlas lock) held every worker while L1Cleric's flee paths waited: no move was sent for 8 s under
+    // four D_Prisoners and it died (PriDn01 16:16:51-16:17:06)
     private readonly System.Threading.Channels.Channel<Job> _queue;
+    private readonly System.Threading.Channels.Channel<Job> _slow;
     private readonly ConcurrentDictionary<int, (bool Done, object? Result)> _results = new();
     private readonly CancellationTokenSource _cts = new();
     private int _next;
@@ -904,21 +909,28 @@ public sealed class JobScheduler : IJobScheduler, IDisposable
     /// <summary>Jobs run.</summary>
     public long Completed;
 
-    /// <summary>Create with workers and a queue bound.</summary>
-    public JobScheduler(int workers = 2, int capacity = 4096)
+    /// <summary>Is a job of this kind served by the urgent lane (paths: movement waits on them)?</summary>
+    public static bool IsUrgent(JobKind kind) => kind is JobKind.Path or JobKind.SafeSpot;
+
+    /// <summary>Create with workers (the urgent lane), background workers (-1: half as many, at least one) and a queue
+    /// bound per lane.</summary>
+    public JobScheduler(int workers = 2, int capacity = 4096, int backgroundWorkers = -1)
     {
-        _queue = System.Threading.Channels.Channel.CreateBounded<Job>(new System.Threading.Channels.BoundedChannelOptions(capacity) { FullMode = System.Threading.Channels.BoundedChannelFullMode.Wait });
-        _workers = new Thread[workers];
-        for (var i = 0; i < workers; i++)
+        var opts = new System.Threading.Channels.BoundedChannelOptions(capacity) { FullMode = System.Threading.Channels.BoundedChannelFullMode.Wait };
+        _queue = System.Threading.Channels.Channel.CreateBounded<Job>(opts);
+        _slow = System.Threading.Channels.Channel.CreateBounded<Job>(opts);
+        var bg = backgroundWorkers > 0 ? backgroundWorkers : Math.Max(1, workers / 2);
+        _workers = new Thread[workers + bg];
+        for (var i = 0; i < workers + bg; i++)
         {
-            _workers[i] = new Thread(Loop) { IsBackground = true, Name = $"jobs-{i}", Priority = ThreadPriority.BelowNormal };
+            var reader = i < workers ? _queue.Reader : _slow.Reader;
+            _workers[i] = new Thread(() => Loop(reader)) { IsBackground = true, Name = i < workers ? $"jobs-{i}" : $"jobs-bg-{i - workers}", Priority = ThreadPriority.BelowNormal };
             _workers[i].Start();
         }
     }
 
-    private void Loop()
+    private void Loop(System.Threading.Channels.ChannelReader<Job> reader)
     {
-        var reader = _queue.Reader;
         while (!_cts.IsCancellationRequested)
         {
             Job job;
@@ -941,7 +953,7 @@ public sealed class JobScheduler : IJobScheduler, IDisposable
         var id = Interlocked.Increment(ref _next);
         var job = new Job { Id = id, Work = work, Done = done };
         _results[id] = (false, null);
-        if (!_queue.Writer.TryWrite(job)) { _results.TryRemove(id, out _); return JobTicket.None; }
+        if (!(IsUrgent(kind) ? _queue : _slow).Writer.TryWrite(job)) { _results.TryRemove(id, out _); return JobTicket.None; }
         _pending[id] = job;
         return new JobTicket(id);
     }
@@ -954,7 +966,7 @@ public sealed class JobScheduler : IJobScheduler, IDisposable
     /// <inheritdoc/>
     public void Forget(JobTicket t) { _results.TryRemove(t.Value, out _); _pending.TryRemove(t.Value, out _); }
     /// <inheritdoc/>
-    public void Dispose() { _cts.Cancel(); _queue.Writer.TryComplete(); }
+    public void Dispose() { _cts.Cancel(); _queue.Writer.TryComplete(); _slow.Writer.TryComplete(); }
 }
 
 /// <summary>An interval estimate learned from observations.</summary>
