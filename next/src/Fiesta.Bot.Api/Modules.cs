@@ -744,6 +744,21 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
         var (px, py) = W.Self.Pos; var (mx, my) = W.Entities.Pos(s, Ctx.Now);
         return MoveController.Dist(px, py, mx, my) > MobSight.Reach(Ctx, W.Entities.MobId(s)) + GameRules.PlayerBody;
     }
+    /// <summary>Seconds before h, running straight at us, has us in its reach where we stand (its MobInfo run speed, its
+    /// learned swing / spell reach); 0 when it already has, +inf when it does not run. A summon (the mount) standing still
+    /// is safe when every chaser needs longer than the cast: a flight on foot from slower mobs opens that gap - L1Archer fled
+    /// 26 s on foot from three that were 10-15 u/s slower and died, its mount never asked for (EldPri01 03:19:49-03:20:16).</summary>
+    [LuaFn]
+    public double ReachesUsInS(int h)
+    {
+        var s = W.Entities.SlotOf(h); if (s < 0) return double.PositiveInfinity;
+        var mob = W.Entities.MobId(s);
+        var vm = Ctx.Data.Mob(mob) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
+        var (px, py) = W.Self.Pos; var (mx, my) = W.Entities.Pos(s, Ctx.Now);
+        var gap = MoveController.Dist(px, py, mx, my) - MobSight.Reach(Ctx, mob) - GameRules.PlayerBody;
+        if (gap <= 0) return 0;
+        return vm > 0 ? gap / vm : double.PositiveInfinity;
+    }
     /// <summary>Do we ride past h (a trip goes on, no fight): faster than it (Faster) and either out of its reach (Outruns)
     /// or through its reach before its next attack - crossing its whole reach at our speed takes less than its attack
     /// interval (learned, else its level band's). A melee mob at contact is crossed in a fraction of a second: L1Sentinel3 got

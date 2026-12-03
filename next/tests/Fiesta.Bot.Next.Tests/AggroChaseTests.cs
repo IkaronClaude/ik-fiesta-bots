@@ -75,6 +75,22 @@ public class AggroChaseTests
         Assert.True(ents.GaveUpMs(3030) >= 0);
     }
 
+    /// <summary>How long a chaser needs to have us in its reach (a summon standing still is safe when every chaser needs longer
+    /// than the cast): L1Archer fled 26 s on foot from three slower mobs and never mounted (EldPri01 03:19:49-03:20:16).</summary>
+    [Fact]
+    public void A_chasers_time_to_reach_us_is_its_gap_over_its_speed()
+    {
+        using var t = Near(3022, 5400, 5000);              // 400 u off
+        var c = new Fiesta.Bot.Api.CombatModule(t.Ctx);
+        var mob = t.Ctx.World.Entities.MobId(t.Ctx.World.Entities.SlotOf(3022));
+        t.Ctx.Knowledge.ObserveAtLeast(mob, Fiesta.Bot.Services.MobFact.Reach, 60); t.Tick();
+        var vm = t.Ctx.Data.Mob(mob)!.RunSpeed;
+        Assert.Equal((400 - 60 - GameRules.PlayerBody) / vm, c.ReachesUsInS(3022), 2);
+        using var u = Near(3023, 5030, 5000);             // in its reach already
+        u.Ctx.Knowledge.ObserveAtLeast(mob, Fiesta.Bot.Services.MobFact.Reach, 60); u.Tick();
+        Assert.Equal(0, new Fiesta.Bot.Api.CombatModule(u.Ctx).ReachesUsInS(3023));
+    }
+
     [Fact]
     public void A_run_ending_on_our_position_makes_the_mob_aggro_before_any_hit()
     {
