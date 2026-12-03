@@ -401,6 +401,7 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
                 var o = new JsonObject();
                 var abs = idx < 0 ? Lua54.lua_gettop(L) + idx + 1 : idx;
                 Lua54.lua_pushnil(L);
+                var cut = 0;
                 while (Lua54.lua_next(L, abs) != 0)
                 {
                     string key;
@@ -408,8 +409,12 @@ public sealed unsafe class NativeLuaEngine : ILuaEngine
                     else if (Lua54.lua_type(L, -2) == 3) key = Lua54.lua_tointegerx(L, -2, null).ToString();
                     else { Lua54.Pop(L, 1); continue; }
                     if (budget > 0) o[key] = ToJson(-1, depth + 1, ref budget);
+                    else cut++;
                     Lua54.Pop(L, 1);
                 }
+                // (keys past the byte budget are said, not dropped in silence: NextA's spotRate never showed in the 4 KB debug
+                // view and read as 'not persisted', 2026-12-03 11:12)
+                if (cut > 0) o["(cut)"] = $"{cut} more key(s) over the {(depth == 0 ? "view's" : "table's")} byte budget";
                 return o;
             }
             case 0: return null;

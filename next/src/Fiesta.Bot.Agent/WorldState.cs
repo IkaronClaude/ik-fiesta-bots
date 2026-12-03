@@ -1674,7 +1674,7 @@ public sealed class WorldState
                         var mob = Entities.Mob[sl]; if (mob < 0) continue;
                         var dup = false; for (var k = 0; k < ns; k++) if (seen[k] == mob) { dup = true; break; }
                         if (dup || ns == seen.Length) continue;
-                        seen[ns++] = mob; Economy.DiedTo(mob, Self.Level);
+                        seen[ns++] = mob; Economy.DiedTo(mob, Self.Level, now);
                     }
                 }
                 // dead, nothing is fighting us any more: forget who hit us and whose target we were (the "aggro on us" count

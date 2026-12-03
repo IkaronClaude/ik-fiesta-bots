@@ -1,3 +1,4 @@
+using Fiesta.Bot.Services;
 namespace Fiesta.Bot.Agent;
 
 /// <summary>The bot's economy over time, in one-minute buckets kept for an hour: exp gained, money earned and spent,
@@ -149,6 +150,10 @@ public sealed class Economy
         /// <summary>The longest single disable (stun, fear) this type put on us (ms): the window a fight with it must survive
         /// with no heal, stone or potion (Burst.Decide).</summary>
         public long MaxDisableMs;
+        /// <summary>When a death was last counted against this type (unix ms - it outlives the process; 0 never): its deaths fade from then
+        /// (EconModule.DeathFade) - counted whole for the rest of the level, L1Mage's goblin deaths priced its whole level band
+        /// as a loss and it ground lv-35 mobs at 17 exp a kill for an hour and a half without dying (EldCem01 13:45-15:17).</summary>
+        public long LastDeathAt;
         /// <summary>The share of a fight with this type we spend disabled (0..0.95).</summary>
         public readonly double DisabledShare => DisabledMs <= 0 ? 0 : Math.Min(0.95, (double)DisabledMs / Math.Max(DisabledMs, FightMs + TripFightMs));
         /// <summary>Exp per kill at <paramref name="level"/>: measured there, else at the latest level measured (what the
@@ -321,11 +326,12 @@ public sealed class Economy
     /// <summary>A no-act abstate of <paramref name="ms"/> landed on us while this type was on us.</summary>
     internal void Rooted(int mobId) { if (mobId < 0) return; var c = _mobs.GetValueOrDefault(mobId); c.Roots++; _mobs[mobId] = c; }
     internal void Disabled(int mobId, long ms, bool fear = false) { if (mobId < 0 || ms <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.DisabledMs += ms; if (fear) c.FearMs += ms; c.MaxDisableMs = Math.Max(c.MaxDisableMs, ms); _mobs[mobId] = c; }
-    internal void DiedTo(int mobId, int level)
+    internal void DiedTo(int mobId, int level, long now = 0)
     {
         if (mobId < 0 || !_deathTypes.Add(mobId)) return;
         var c = _mobs.GetValueOrDefault(mobId); c.Deaths++;
         if (level > 0) { c.AtLevel(level); c.LvDeaths++; }
+        if (now > 0) c.LastDeathAt = SystemClock.UnixMs(now);
         _mobs[mobId] = c;
     }
     internal void DiedTo(int mobId) { if (mobId >= 0 && _deathTypes.Add(mobId)) { var c = _mobs.GetValueOrDefault(mobId); c.Deaths++; _mobs[mobId] = c; } }
@@ -348,7 +354,7 @@ public sealed class Economy
     /// <summary>A new death: the types it counts against start empty.</summary>
     internal void DeathBegins() => _deathTypes.Clear();
     /// <summary>The death also counts against a type that did not hit us (the target we died hunting), once.</summary>
-    public bool CreditDeath(int mobId, int level = 0) { if (mobId < 0 || _deathTypes.Contains(mobId)) return false; DiedTo(mobId, level); return true; }
+    public bool CreditDeath(int mobId, int level = 0, long now = 0) { if (mobId < 0 || _deathTypes.Contains(mobId)) return false; DiedTo(mobId, level, now); return true; }
 
     /// <summary>Per-hour rates over the last <paramref name="minutes"/> minutes (or since the first sample when younger):
     /// exp, money earned minus spent, deaths, money spent on stones.</summary>
@@ -407,7 +413,7 @@ public sealed class Economy
             if (_exp[i] != 0 || _earn[i] != 0 || _spend[i] != 0 || _stones[i] != 0 || _deaths[i] != 0)
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i], _oneOff[i]]);
         var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs, kv.Value.TripDeaths, kv.Value.Roots,
-            kv.Value.RecentKillMs, kv.Value.RecentN, kv.Value.PendingMs, kv.Value.TripFlights, kv.Value.MaxDisableMs });
+            kv.Value.RecentKillMs, kv.Value.RecentN, kv.Value.PendingMs, kv.Value.TripFlights, kv.Value.MaxDisableMs, kv.Value.LastDeathAt });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen,
             DisabledModelV);
@@ -436,7 +442,9 @@ public sealed class Economy
                 DisabledMs = v.Length >= 12 ? v[11] : 0, LvDeaths = v.Length >= 13 ? (int)v[12] : 0, FearMs = v.Length >= 14 ? v[13] : 0,
                 TripDeaths = v.Length >= 15 ? (int)v[14] : 0, Roots = v.Length >= 16 ? (int)v[15] : 0,
                 RecentKillMs = v.Length >= 19 ? v[16] : 0, RecentN = v.Length >= 19 ? (int)v[17] : 0, PendingMs = v.Length >= 19 ? v[18] : 0,
-                TripFlights = v.Length >= 20 ? (int)v[19] : 0, MaxDisableMs = v.Length >= 21 ? v[20] : 0 };
+                TripFlights = v.Length >= 20 ? (int)v[19] : 0, MaxDisableMs = v.Length >= 21 ? v[20] : 0,
+                // (deaths saved before the time was kept fade from this load on)
+                LastDeathAt = v.Length >= 22 && v[21] > 0 ? v[21] : (v[4] > 0 ? unixNow : 0) };
         if (s.DisabledV < DisabledModelV)
             foreach (var id in _mobs.Keys.ToList())
             {
