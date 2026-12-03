@@ -91,6 +91,47 @@ public class RootedMidLegTests
     }
 }
 
+/// <summary>The trip waits out the mount's cooldown where it stands (MoveController.HoldUntil, set by the ride layer):
+/// L1Joker walked 400 u on foot from EldPri01's gate into a KingCall / Harkan pack while its mount cooled down
+/// (18:44:43-18:44:48). A held leg stops where we are, tells the game, and goes on from there when the hold ends; a move of
+/// the holding layer or above (a fight, a flight) is never held.</summary>
+public class MountWaitHoldTests
+{
+    [Fact]
+    public void A_held_trip_stops_mid_leg_and_goes_on_from_there_when_the_hold_ends()
+    {
+        using var t = new TestBot();
+        t.Tick(30);
+        t.Ctx.Move.Order(new MoveOrder(5600, 5000, false, 5, ActionId.None), t.Ctx, 1);
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
+        t.Clock.NowMs += 500; t.Tick();
+        t.Sent.Clear();
+        t.Ctx.Move.HoldUntil = t.Clock.NowMs + 3000; t.Ctx.Move.HoldLayer = 66;
+        t.Tick();
+        Assert.Contains(IntentEncoder.OpStop, t.Sent);                  // the game is told where we stop
+        var held = t.Ctx.World.Self.Pos;
+        t.Sent.Clear();
+        for (var i = 0; i < 10; i++) { t.Clock.NowMs += 200; t.Tick(); }
+        Assert.Equal(held, t.Ctx.World.Self.Pos);                       // did not run on
+        Assert.DoesNotContain(IntentEncoder.OpMoveRun, t.Sent);
+        t.Clock.NowMs += 1500;                                          // the hold ends
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
+        Assert.Contains(IntentEncoder.OpMoveRun, t.Sent);               // the leg is re-sent from where we stopped
+        Assert.True(t.Ctx.Move.Moving);
+    }
+
+    [Fact]
+    public void A_move_of_the_holding_layer_or_above_is_not_held()
+    {
+        using var t = new TestBot();
+        t.Tick(30);
+        t.Ctx.Move.HoldUntil = t.Clock.NowMs + 5000; t.Ctx.Move.HoldLayer = 66;
+        t.Ctx.Move.Order(new MoveOrder(5600, 5000, false, 5, ActionId.None), t.Ctx, 70);
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
+        Assert.Contains(IntentEncoder.OpMoveRun, t.Sent);
+    }
+}
+
 /// <summary>NC_QUEST_NOTIFY_MOB_KILL_CMD is {nMobID, nQuestID}: a credited kill counts on the kill objective
 /// for that mob. It was taken as the objective index and dropped - quest 83 sat at 0/8 Bats after 27 credited kills.</summary>
 public class QuestKillCreditTests

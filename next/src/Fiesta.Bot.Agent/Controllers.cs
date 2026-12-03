@@ -78,6 +78,14 @@ public sealed class MoveController
     /// <summary>When an order last arrived (agent clock ms, -inf never): a trip's next order follows within a tick or two,
     /// and in that gap Moving reads false (NavModule.OnTheMove).</summary>
     public long ArrivedAt { get; private set; } = long.MinValue / 2;
+    /// <summary>Until when (ctx.Now ms, -1 none) the legs of moves from layers below <see cref="HoldLayer"/> wait where we
+    /// stand - the trip waits out the mount's cooldown instead of walking on foot (NavModule.HoldForMount; the ride layer
+    /// decides when). Never while something attacks us.</summary>
+    public long HoldUntil { get; set; } = -1;
+    /// <summary>The layer that asked the hold: moves of this layer and above (combat, survival) are never held.</summary>
+    public int HoldLayer { get; set; }
+    private bool Held(AgentContext ctx) =>
+        ctx.Now < HoldUntil && _action.Value > 0 && ctx.Actions.Get(_action).Layer < HoldLayer && !UnderAttack(ctx);
     /// <summary>When the game last answered a move with MOVEFAIL (its position for us), -inf never.</summary>
     public long LastMoveFailAt { get; private set; } = long.MinValue / 2;
     /// <summary>Where the current order goes, null without one.</summary>
@@ -210,6 +218,18 @@ public sealed class MoveController
                 self.Pos = d > 1e-6 ? (_legFx + (_legTx - _legFx) / d * tt, _legFy + (_legTy - _legFy) / d * tt) : (_legTx, _legTy);
                 _awaitRoot = true;
                 if (ctx.Now - _rootLoggedAt > 5000) { _rootLoggedAt = ctx.Now; ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: rooted mid-leg at ({self.Pos.X:0},{self.Pos.Y:0}) - the leg waits for the state to end"); }
+                return;
+            }
+            // the trip waits for the mount (HoldUntil): stop where we are now - the game is told, unlike a root - and the leg
+            // is sent again from here when the hold ends (StartLeg)
+            if (Held(ctx))
+            {
+                var tt = Math.Min(t, d);
+                self.Pos = d > 1e-6 ? (_legFx + (_legTx - _legFx) / d * tt, _legFy + (_legTy - _legFy) / d * tt) : (_legTx, _legTy);
+                ctx.Actions.Send(IntentEncoder.Stop((uint)self.Pos.X, (uint)self.Pos.Y, -1));
+                self.ServerPos = ((uint)self.Pos.X, (uint)self.Pos.Y);
+                _awaitRoot = true;
+                if (ctx.Now - _rootLoggedAt > 5000) { _rootLoggedAt = ctx.Now; ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: held mid-leg at ({self.Pos.X:0},{self.Pos.Y:0}) - the trip waits {HoldUntil - ctx.Now} ms for the mount"); }
                 return;
             }
             if (t >= d)
@@ -373,6 +393,12 @@ public sealed class MoveController
         {
             _awaitRoot = true;
             if (ctx.Now - _rootLoggedAt > 5000) { _rootLoggedAt = ctx.Now; ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: held - we are rooted (an abnormal state that stops movement)"); }
+            return;
+        }
+        if (Held(ctx))
+        {
+            _awaitRoot = true;
+            if (ctx.Now - _rootLoggedAt > 5000) { _rootLoggedAt = ctx.Now; ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"move: held - the trip waits {HoldUntil - ctx.Now} ms for the mount"); }
             return;
         }
         // a mount's cast bar is running: any move cancels it (CANCELCASTBAR 0x2048 - NextA re-planned 0.45 s into the cast
