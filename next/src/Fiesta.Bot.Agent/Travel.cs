@@ -40,6 +40,10 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     /// way we come - and any farther for the route (operator 2026-12-01; the brain's judge.ARRIVAL_R).</summary>
     public const double ArrivalRadius = 2000;
 
+    /// <summary>The most a survived fight's mark weighs (a death weighs 2): one that cost a whole max HP or more, healed
+    /// through, is half a death (bot behaviour).</summary>
+    public const double SurvivedMaxWeight = 1;
+
     /// <summary>A danger mark's weight for a bot of this level and max HP: a death counts 2, a survived fight its HP lost
     /// (as a share of max HP); times the square root of the mobs that were on us; it halves with every level gained since
     /// (the operator: allow the leg back slowly on level-up), shrinks with the square of max HP grown since (better gear,
@@ -48,7 +52,11 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     public static double MarkWeight(DangerMark m, int level, double maxHp, double speed = 0, long nowUnixMs = 0)
     {
         if (m.MobLevel >= 0 && m.MobLevel + GameRules.MobIgnoresLevelGap < level) return 0;
-        var w = (m.Died ? 2 : m.HpLost) * Math.Sqrt(Math.Max(1, m.Attackers));
+        // (a survived fight weighs at most SurvivedMaxWeight - half a death: its HP lost counts what stones and heals put back
+        // mid-fight, and uncapped a near-miss weighed more than a death - 3,620 of 6,707 survived marks over 1, 1,162 over 2, one
+        // 'lost 1002 %' worth five deaths; L1Sentinel3's daily Urg -> Linkfield02 ride read 0.42 deaths a pass and it rode to
+        // Rou for a 50-exp event accept over its 65 exp/s grind, 2026-12-04 04:06)
+        var w = (m.Died ? 2 : Math.Min(m.HpLost, SurvivedMaxWeight)) * Math.Sqrt(Math.Max(1, m.Attackers));
         // ... and it fades with age (MarkHalfLifeMs): every bot's marks are kept and none aged, so a field many bots worked
         // read as tens of deaths, and capped at one a pick every route out of Eld read a whole death - L1Cleric took a
         // 0.06 exp/s grind over a hand-in (18:04). A mark with no time (an old file) counts as long faded.

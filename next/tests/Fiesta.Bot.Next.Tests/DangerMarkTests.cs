@@ -200,6 +200,21 @@ public class RouteDeathsPerPassTests
         Assert.Equal(once / 10, ten, 6);
     }
 
+    /// <summary>A survived fight, however much HP it cost with heals and stones between, weighs less than a death: uncapped,
+    /// a 'lost 1002 %' near-miss weighed five deaths and routes through grinds read 0.42 deaths a pass (2026-12-04).</summary>
+    [Fact]
+    public void A_survived_fight_weighs_less_than_a_death()
+    {
+        var died = new DangerMark(1, 0, 0, 60, 3, 1, true, 60, 2000, 0);
+        var heavy = new DangerMark(1, 0, 0, 60, 3, 10.02, false, 60, 2000, 0);
+        var light = new DangerMark(1, 0, 0, 60, 3, 0.4, false, 60, 2000, 0);
+        var wd = TravelProcedure.MarkWeight(died, 60, 2000);
+        var wh = TravelProcedure.MarkWeight(heavy, 60, 2000);
+        Assert.True(wh < wd, $"survived {wh} vs died {wd}");
+        Assert.Equal(wd / 2, wh, 6);
+        Assert.Equal(0.4 / 2 * wd, TravelProcedure.MarkWeight(light, 60, 2000), 6);
+    }
+
     /// <summary>A mark at the work's arrival is the work's (priced with the spot), not the route's: NextA's near-misses inside
     /// its own grind priced the ride back to it 1.31 deaths a pass (2026-12-04 02:50).</summary>
     [Fact]
