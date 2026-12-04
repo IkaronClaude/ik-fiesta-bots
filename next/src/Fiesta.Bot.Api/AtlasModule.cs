@@ -173,14 +173,17 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         if (Ctx.Data.Map(map ?? "") is not { } mi) return 0;
         var lv = W.Self.Level; var hp = W.Self.MaxHp; var sp = W.Self.RunSpeed;
         double sum = 0, reach = r + WorldAtlas.MarkRadius;
+        // ... its marks out to the arrival (TravelProcedure.ArrivalRadius): a death there counts for the work whichever way we
+        // come, and the route's price leaves it out (TravelProcedure.AtArrival)
+        var markReach = Math.Max(reach, TravelProcedure.ArrivalRadius);
         // ... read PER VISIT: the marks over the work visits that reached the area (WorldAtlas.VisitsNear, faded alike) - a
         // spot bots worked twenty times with one death is not one worked once (every dense pick read 'spot 1.00', 02:28)
-        var visits = Math.Max(1, Ctx.Atlas.VisitsNear(mi.Id, x, y, reach, SystemClock.UnixMs(Ctx.Now), lv));
+        var visits = Math.Max(1, Ctx.Atlas.VisitsNear(mi.Id, x, y, markReach, SystemClock.UnixMs(Ctx.Now), lv));
         foreach (var m in Ctx.Atlas.MarksOn(mi.Id))
             // only what mobs above us did: deaths to level-appropriate mobs are combat bugs to fix, never a reason to leave
             // the spot (operator rule) - priced, they cut NextM's in-band RouTemDn02 hunt to an 8 exp/s pick. 'Above us' is
             // a higher level OR a type on us that beats us one on one (Burst.OneOnOne; operator 2026-12-01)
-            if (MoveController.Dist(m.X, m.Y, x, y) <= reach && (m.MobLevel > lv || BeatsUs(m.Mobs)))
+            if (MoveController.Dist(m.X, m.Y, x, y) <= markReach && (m.MobLevel > lv || BeatsUs(m.Mobs)))
                 sum += TravelProcedure.MarkWeight(m, lv, hp, sp, SystemClock.UnixMs(Ctx.Now)) / TravelProcedure.MarkCost / 2;
         // ... at most one death for one pick: a death sends the work back to the plan, which prices the spot again (and a
         // hunt that ends in a death or a flight counts against its quest at that level). The marks are kept per map for
