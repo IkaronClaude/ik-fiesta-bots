@@ -1,5 +1,6 @@
 using Fiesta.Bot.Agent;
 using Fiesta.Bot.Services;
+using Fiesta.Bot.Services.Logging;
 
 namespace Fiesta.Bot.Api;
 
@@ -788,14 +789,17 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
             var res = Ctx.Jobs.Result(job);
             Ctx.Jobs.Forget(job);
             _routeJob.Remove(key);
-            var d = res is double v && !double.IsInfinity(v) && !double.IsNaN(v) ? v : RouteNone;
+            var (d, why) = res is ValueTuple<double, string> r && !double.IsInfinity(r.Item1) && !double.IsNaN(r.Item1) ? (r.Item1, r.Item2) : (RouteNone, "");
             _routeDanger[key] = (d, Ctx.Now);
+            // ... and what a priced route is made of, when it weighs (the plan's line says only the total)
+            if (d >= RouteWhyAt && d < RouteNone && Ctx.Log.IsEnabled(LogCategory.Nav, LogLevel.Note))
+                Ctx.Log.Log(LogCategory.Nav, LogLevel.Note, $"route to {map} ({(int)x},{(int)y}): {d:0.00} deaths a pass = {why}");
             return d;
         }
         // (one snapshot a tick, however many routes the plan asks for in it)
         if (_routePricerAt != Ctx.Now || _routePricer is null) { _routePricer = RoutePricer.Snapshot(Ctx); _routePricerAt = Ctx.Now; }
         var pricer = _routePricer; var atlas = Ctx.Atlas; var from = W.Map.MapId; var (px, py) = W.Self.Pos; var to = mi.Id;
-        var t = Ctx.Jobs.Submit(Ctx.BotIndex, JobKind.TravelPlan, _ => TravelProcedure.RouteDeaths(pricer, atlas, from, px, py, to, x, y),
+        var t = Ctx.Jobs.Submit(Ctx.BotIndex, JobKind.TravelPlan, _ => TravelProcedure.RouteDeathsExplained(pricer, atlas, from, px, py, to, x, y),
             (tk, ok) => Ctx.PostJobDone(tk, ok));
         // (the pool is saturated: asked again next tick)
         if (t.Value >= 0) _routeJob[key] = t;
@@ -806,6 +810,8 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     private RoutePricer? _routePricer; private long _routePricerAt = long.MinValue;
     /// <summary>What RouteDanger answers while a route is being priced for the first time.</summary>
     public const double RoutePending = -1;
+    /// <summary>A route priced at or above this many deaths a pass logs what it is made of (bot behaviour).</summary>
+    public const double RouteWhyAt = 0.1;
     /// <summary>How long a route's danger stands (bot behaviour).</summary>
     public const long RouteDangerCacheMs = 30000;
     /// <summary>What RouteDanger answers for no known route.</summary>

@@ -105,8 +105,13 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     /// <summary><see cref="RouteDeaths(AgentContext,int,double,double)"/> from (fromMap, px, py) with a pricer - off the tick
     /// with <see cref="RoutePricer.Snapshot"/> (the atlas locks its own search and its pass cells).</summary>
     public static double RouteDeaths(RoutePricer p, WorldAtlas atlas, int fromMap, double px, double py, int toMap, double x, double y)
+        => RouteDeathsExplained(p, atlas, fromMap, px, py, toMap, x, y).Deaths;
+    /// <summary><see cref="RouteDeaths(RoutePricer,WorldAtlas,int,double,double,int,double,double)"/> and what makes it up:
+    /// the danger marks' part and the three spawn-area types that weigh most (the route line said only the total, and
+    /// L1Sentinel3's Urg -> Linkfield02 ride read 0.42-0.46 deaths a pass with nothing to say whose - 04:06, 05:36).</summary>
+    public static (double Deaths, string Why) RouteDeathsExplained(RoutePricer p, WorldAtlas atlas, int fromMap, double px, double py, int toMap, double x, double y)
     {
-        if (p.Refused(toMap)) return double.PositiveInfinity;
+        if (p.Refused(toMap)) return (double.PositiveInfinity, "refused");
         var (avoid, hazard, marks) = Pricing(p);
         // ... the marks at the work's arrival (within ArrivalRadius of the spot, on its map) are the work's, priced with the spot
         // (AtlasModule.Danger: by what was above us there) - read as the route too, two near-misses of NextA's to lv-61 Pixies
@@ -116,7 +121,17 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
             m => AtArrival(m, toMap, x, y) ? 0
                 : marks(m) / MarkCost / 2 / Math.Max(1, atlas.PassesNear(m.MapId, m.X, m.Y, WorldAtlas.MarkRadius, p.NowUnix, p.Level)),
             a => p.TripDeathRate(a));
-        return route?.Deaths ?? double.PositiveInfinity;
+        if (route is null) return (double.PositiveInfinity, "no route");
+        var sb = new System.Text.StringBuilder();
+        sb.Append("marks ").Append(route.MarkDeaths.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+        if (route.AreaDeathsByMob is { Count: > 0 } am)
+        {
+            sb.Append(", areas");
+            foreach (var (mob, d) in am.OrderByDescending(kv => kv.Value).Take(3))
+                sb.Append(' ').Append(p.Data.Mob(mob)?.Name ?? mob.ToString()).Append('(').Append(mob).Append(") ")
+                  .Append(d.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        return (route.Deaths, sb.ToString());
     }
 
     /// <summary>Whether a mark lies at the work's arrival: on its map, within <see cref="ArrivalRadius"/> of its spot.</summary>
