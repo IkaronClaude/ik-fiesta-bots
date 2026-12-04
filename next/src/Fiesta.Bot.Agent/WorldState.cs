@@ -1568,6 +1568,18 @@ public sealed class WorldState
             case InboundKind.Souls:
                 Self.SoulTarget = e.Handle; Self.Souls = (int)e.A;
                 break;
+            case InboundKind.SkillUsed:
+            {
+                // our skill went off: its cooldown runs from here, as the client's does (it records the use on the blast, not
+                // on the cast's start) - started at the cast's start, Multi-Shot (a 1.45 s cast) was asked again its cast
+                // time early and refused 'still cooling' about 5 times an hour (L1Archer, 18:32-19:00)
+                if (e.Handle >= 0 && Self.Handle >= 0 && e.Handle != Self.Handle) break;
+                var sk = Data?.Skill((int)e.A);
+                if (sk is null || !Skills.Has((int)e.A)) break;
+                var cd = sk.CooldownMs(Skills.Empower((int)e.A).Cd);
+                Skills.Started((int)e.A, now, cd, sk.DelayGroup, sk is { DelayGroupMs: > 0 } ? cd : 0);
+                break;
+            }
             case InboundKind.SkillCastStart:
             {
                 var sk = Data?.Skill((int)e.A);
