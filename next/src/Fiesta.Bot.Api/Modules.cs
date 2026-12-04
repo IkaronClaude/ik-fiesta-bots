@@ -2505,15 +2505,25 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
                 {
                     var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
                     var md = MoveController.Dist(mx, my, x, y);
-                    if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) != 0)
+                    var aggro = (W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) != 0;
+                    var circle = aggro ? null : MobSight.AvoidCircle(Ctx, s[i]);
+                    // ... and one whose sight already covers where we stand counts as on us: every step started inside its
+                    // circle crosses it, so its sight told the directions nothing - L1Cleric's mounted flight ran past a
+                    // HeartTrumpy 39 u off (a caster that hits from ~500 u, not on it yet) and died 2 s later from 73 %
+                    // (EldFor01 18:26:26-28)
+                    if (aggro || (circle is { } c0 && MoveController.Dist(px, py, c0.X, c0.Y) < c0.R))
                     {
-                        // a run toward it passes closer than we stand now: that pass is what it is worth
+                        // a run toward it passes closer than we stand now: that pass is what it is worth - as the margin
+                        // outside its reach (its swing or spell, MobSight.Reach), not the bare distance: 577 u from a caster
+                        // that hits from 500 is 77 u of room, from a melee mob it is plenty
+                        var cur = MoveController.Dist(mx, my, px, py);
                         var pass = PassDistance(px, py, x, y, mx, my);
-                        if (pass < MoveController.Dist(mx, my, px, py)) through = true;
-                        nearOn = Math.Min(nearOn, pass < MoveController.Dist(mx, my, px, py) ? pass : md);
+                        if (pass < cur) through = true;
+                        var reach = MobSight.Reach(Ctx, W.Entities.MobId(s[i])) + GameRules.PlayerBody;
+                        nearOn = Math.Min(nearOn, (pass < cur ? pass : md) - reach);
                         continue;
                     }
-                    if (MobSight.AvoidCircle(Ctx, s[i]) is not { } c) continue;
+                    if (circle is not { } c) continue;
                     nearAny = Math.Min(nearAny, md);
                     // the run's closest pass to its sight, not where it ends: a 240 u step crossed two KingSpiders' sight and
                     // ended outside it - they joined from 179 and 107 u, 4 on L1Sentinel3 became 6 and it died (EldPriDn01
@@ -2582,7 +2592,9 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
         var n = W.Grid.Query(px, py, 1500, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
         for (var i = 0; i < n; i++)
         {
-            if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) == 0) continue;
+            // (on us, or noticing us where we stand - its sight covers us: FleeStep)
+            if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) == 0
+                && !(MobSight.AvoidCircle(Ctx, s[i]) is { } c0 && MoveController.Dist(px, py, c0.X, c0.Y) < c0.R)) continue;
             var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
             if (PassDistance(px, py, x, y, mx, my) < MoveController.Dist(mx, my, px, py) - 1) return (-1, -1);
         }
