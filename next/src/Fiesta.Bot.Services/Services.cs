@@ -1022,6 +1022,9 @@ public enum MobFact : byte
     /// <summary>How far from us a mob's skill hit us (lower bounds): a caster mob's spell range - its melee
     /// <see cref="Reach"/> says nothing of it (MasicStaff: reach 10 u, yet two of them hit a rider for 330 each from range).</summary>
     SpellReach,
+    /// <summary>Did a mob the burst predicted to join our fight join it (1) or not (0) within the join window - its mean is the
+    /// share of such predictions that came true for the type (JoinWatch).</summary>
+    JoinRate,
 }
 
 /// <summary>Host-wide learned knowledge (server-only facts estimated from the wire), persisted and shared.</summary>

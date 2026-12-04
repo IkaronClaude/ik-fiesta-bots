@@ -21,6 +21,8 @@ public static class Burst
     /// <summary>How many standard deviations of our damage the plan gives away (bot behaviour: one sd is the pessimistic
     /// side of ~84 % of hits; listed for review).</summary>
     public const double ConfidenceSd = 1.0;
+    /// <summary>Join outcomes of a type measured before its join rate weights its joiners (bot behaviour).</summary>
+    public const int JoinMinSamples = 5;
     /// <summary>Planned actions at most (bot behaviour: a cap on the simulation, far above any real fight's casts).</summary>
     public const int MaxSteps = 256;
     /// <summary>Casts of a skill before its measured damage over time per cast is credited (bot behaviour).</summary>
@@ -926,30 +928,45 @@ public static class Burst
             // the fight - a lone-looking HobB (lv 39) was a COMMIT at ttd 29 s, its partner 150 u away joined and the two
             // killed NextA in 4 s at EldGbl02's cemetery gate (00:22)
             // (fightX +inf: the fight on us only, no joiner predicted - the flee's question)
-            if (!onUs && i < n && !double.IsPositiveInfinity(fightX) && (w.Entities.TargetOf(sl) < 0 || w.Entities.TargetOf(sl) == w.Self.Handle) && MobSight.Notices(ctx, sl) && targetSlot >= 0)
+            // (fightX +inf: the flee's question - the fight we are in, where we stand: a joiner counts there only at a measured
+            // join rate, JoinWatch; no walk-in or roamer is predicted for it)
+            var fleeQ = double.IsPositiveInfinity(fightX);
+            if (!onUs && i < n && (w.Entities.TargetOf(sl) < 0 || w.Entities.TargetOf(sl) == w.Self.Handle) && MobSight.Notices(ctx, sl) && targetSlot >= 0)
             {
                 var (cx, cy, r) = MobSight.Circle(ctx, sl);
                 // the spot we fight from, except for the target's own kind: a packmate comes to help a hit one wherever we
                 // stand (four GoldrySlimes on L1Archer, who shot from range, RouVal02 23:30-23:32; it died) - judged where
                 // the target stands, as before the fight spot was used (a learned assist radius would replace this)
                 var sameKind = w.Entities.MobId(sl) == w.Entities.MobId(targetSlot);
-                var (tx, ty) = double.IsNaN(fightX) || sameKind ? w.Entities.Pos(targetSlot, ctx.Now) : (fightX, fightY);
+                var (tx, ty) = fleeQ ? w.Self.Pos : double.IsNaN(fightX) || sameKind ? w.Entities.Pos(targetSlot, ctx.Now) : (fightX, fightY);
                 var jd = MoveController.Dist(cx, cy, tx, ty);
                 // ... and a packmate along the target's run to the spot we fight on: the chase passes it and it comes too.
                 // L1Joker got off for a KaraTempler judged with its partner 2137 ~730 u from it; the chase ran past 2137 to
                 // where L1Joker stopped, 2137 joined with a 769 skill (55 % of its HP) and a Q_A_KaraTempler finished it
                 // (EldPri01 14:04:10-16)
-                if (sameKind && !double.IsNaN(fightX) && !double.IsPositiveInfinity(fightX))
+                if (sameKind && !double.IsNaN(fightX) && !fleeQ)
                     jd = Math.Min(jd, NavModule.PassDistance(tx, ty, fightX, fightY, cx, cy));
                 onUs = joins = jd < r;
-                if (!onUs && horizon > 0 && WalksIntoSight(ctx, sl, cx, cy, r, tx, ty, horizon) is var at and >= 0)
+                if (!fleeQ && !onUs && horizon > 0 && WalksIntoSight(ctx, sl, cx, cy, r, tx, ty, horizon) is var at and >= 0)
                 { onUs = joins = true; walkDelay = Math.Max(1e-3, at); }
-                if (!onUs && horizon > 0 && RoamsIntoSight(ctx, sl, tx, ty, horizon) is var rt and >= 0)
+                if (!fleeQ && !onUs && horizon > 0 && RoamsIntoSight(ctx, sl, tx, ty, horizon) is var rt and >= 0)
                 { onUs = joins = true; walkDelay = Math.Max(1e-3, rt); }
             }
             if (!onUs) continue;
+            // a predicted joiner counts at its type's measured join rate (JoinWatch: did the predicted ones join?), in full
+            // until measured - and for the flee's question not at all until measured (a predicted joiner once made L1Archer flee
+            // at 100 % HP, RouCos03 22:36:40)
+            var joinW = 1.0;
+            if (joins)
+            {
+                w.Entities.PredictJoin(sl, ctx.Now);
+                var jr = ctx.Fact(w.Entities.MobId(sl), MobFact.JoinRate);
+                joinW = jr.Samples >= JoinMinSamples ? Math.Clamp(jr.Value, 0, 1) : fleeQ ? 0 : 1;
+                if (joinW <= 0) continue;
+            }
             var hit = ctx.Hits.Of(ctx, w.Entities.MobId(sl));
             attackers?.Append(attackers.Length > 0 ? ", " : "").Append(ctx.Data.Mob(w.Entities.MobId(sl))?.Name ?? "?").Append(walkDelay > 0 ? " walks in" : joins ? " joins" : " on us");
+            if (joinW < 1) attackers?.Append(" x").Append(joinW.ToString("0.00"));
             if (hit.Samples == 0 || iv.Samples == 0)
             {
                 unknown++;
@@ -957,7 +974,7 @@ public static class Burst
                 var um = ctx.Data.Mob(w.Entities.MobId(sl));
                 if (lv <= 0) lv = um?.Level ?? -1;   // the type's level when the wire has not said (0 = not sent)
                 var (pd, pv) = LevelPrior(ctx, lv, um?.GradeType ?? -1, w.Entities.MobId(sl));
-                pd *= inPace; pv *= inPace;
+                pd *= inPace * joinW; pv *= inPace * joinW;
                 if (walkDelay > 0)
                 {
                     if (pn < MaxPack) { pSlot[pn] = sl; pUnknown[pn] = true; pPrior[pn] = pd; pPriorVar[pn] = pv; pDps[pn] = 0; pVar[pn] = 0; pDelay[pn] = walkDelay; pn++; }
@@ -976,7 +993,7 @@ public static class Burst
             // on foot (13:19:29-41), NextM 'ttd 2.2 s' at full HP against one PigBat (09:58). Before the spread is kept, the
             // gap to the highest seen stands in for it.
             var sd = hit.Sd >= 0 ? hit.Sd : hit.Samples > 1 ? Math.Max(0, hit.High - hit.Value) : 0;
-            var rate = inPace / Math.Max(1e-3, iv.Value / 1000.0);
+            var rate = inPace * joinW / Math.Max(1e-3, iv.Value / 1000.0);
             if (walkDelay > 0)
             {
                 attackers?.Append(' ').Append((hit.Value * rate).ToString("0")).Append(" from ").Append(walkDelay.ToString("0")).Append(" s");
