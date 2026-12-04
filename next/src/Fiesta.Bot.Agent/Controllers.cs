@@ -1338,10 +1338,10 @@ public static class MobSight
     }
     /// <summary>How far a mob type chases from where its chase began (<see cref="LeashLearner"/>): its own estimate once it
     /// has one, else the pooled one over all mobs, else -1 (unknown).</summary>
-    public static double ChaseDistance(AgentContext ctx, int mobId)
+    public static double ChaseRange(AgentContext ctx, int mobId)
     {
-        if (mobId >= 0 && ctx.Fact(mobId, MobFact.ChaseDistance) is { Samples: > 0 } own) return own.Value;
-        return ctx.Fact(PooledMob, MobFact.ChaseDistance) is { Samples: > 0 } all ? all.Value : -1;
+        if (mobId >= 0 && ctx.Fact(mobId, MobFact.ChaseRange) is { Samples: > 0 } own) return own.Value;
+        return ctx.Fact(PooledMob, MobFact.ChaseRange) is { Samples: > 0 } all ? all.Value : -1;
     }
     /// <summary>Share of the radius the centre sits ahead of the mob (~1.4 r ahead, ~0.6 r behind).</summary>
     public const double SightAhead = 0.4;
@@ -2187,13 +2187,20 @@ public sealed class LeashLearner : ILearner
         // ... and toward where it was first seen: a sample of its chase distance (a run elsewhere is not a leash)
         var (hx, hy) = en.SpawnPos(s);
         if (MoveController.Dist(e.X, e.Y, hx, hy) >= MoveController.Dist(e.A, e.B, hx, hy)) return;
+        // how far it got from its chase anchor (where it was last hit, else its home - EntityTable.ChaseAnchor), not from
+        // where the chase began: hits along a chase move the anchor on, and chase starts read KingCalls at 2051 u that
+        // turned home after 673 u (L1Joker, EldPri01 11:37)
+        var (ax, ay) = en.ChaseAnchor(s);
+        var range = MoveController.Dist(ax, ay, e.A, e.B);
         var chased = MoveController.Dist(en.ChaseFromX[s], en.ChaseFromY[s], e.A, e.B);
         en.ChaseFromX[s] = -1; en.ChaseFromY[s] = -1;
-        // it chased at least this far: a lower bound (the largest one that is not an outlier is the chase distance), for
-        // the type and pooled over all mobs (a type never shaken off yet chases like the others)
-        ctx.Knowledge.ObserveAtLeast(mob, MobFact.ChaseDistance, chased);
-        ctx.Knowledge.ObserveAtLeast(MobSight.PooledMob, MobFact.ChaseDistance, chased);
-        ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"LEASH: {en.NameOf(s) ?? "?"} ({e.Handle}) turned back after chasing {chased:0} u (its chase distance now {ctx.Knowledge.Mob(mob, MobFact.ChaseDistance).Value:0} u over {ctx.Knowledge.Mob(mob, MobFact.ChaseDistance).Samples})");
+        // its run home ends at its home: the anchor of its next chase until something hits it
+        en.AnchorX[s] = e.X; en.AnchorY[s] = e.Y;
+        // it got at least this far: a lower bound (the largest one that is not an outlier is the chase range), for the type
+        // and pooled over all mobs (a type never shaken off yet chases like the others)
+        ctx.Knowledge.ObserveAtLeast(mob, MobFact.ChaseRange, range);
+        ctx.Knowledge.ObserveAtLeast(MobSight.PooledMob, MobFact.ChaseRange, range);
+        ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"LEASH: {en.NameOf(s) ?? "?"} ({e.Handle}) turned back {range:0} u from its anchor ({ax:0},{ay:0}) after chasing {chased:0} u (its chase range now {ctx.Knowledge.Mob(mob, MobFact.ChaseRange).Value:0} u over {ctx.Knowledge.Mob(mob, MobFact.ChaseRange).Samples})");
     }
 }
 

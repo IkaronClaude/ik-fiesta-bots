@@ -273,6 +273,7 @@ public sealed class EntityTable
     /// target from before it no longer counts it on us.</summary>
     internal readonly long[] GaveUpAt = new long[Cap];
     internal readonly double[] HitPosX = new double[Cap], HitPosY = new double[Cap], SpawnX = new double[Cap], SpawnY = new double[Cap];
+    internal readonly double[] AnchorX = new double[Cap], AnchorY = new double[Cap];
     /// <summary>Where the entity was when its chase of us began (its first run leg at us, or its first hit), -1 none.</summary>
     internal readonly double[] ChaseFromX = new double[Cap], ChaseFromY = new double[Cap];
     internal readonly bool[] Dead = new bool[Cap];
@@ -390,6 +391,11 @@ public sealed class EntityTable
     public long SkillAtUsStartedAt(int slot) => SkillStartAt[slot];
     /// <summary>Where it was last damaged (leash origin), null never.</summary>
     public (double X, double Y)? LastHitPos(int slot) => DamagedAt[slot] >= 0 ? (HitPosX[slot], HitPosY[slot]) : null;
+    /// <summary>What its chase range is measured from: where it was last damaged (by anyone), else its home - first seen,
+    /// or where its last run home ended. A mob gives up a chase at a fixed distance from that spot, not from where the
+    /// chase began: a KingCall ridden 818 u off for a pull-out turned home after 673 u while a type figure taken from chase
+    /// starts read 2051 u (hits along those chases had moved the spot on; L1Joker, EldPri01 11:37:22).</summary>
+    public (double X, double Y) ChaseAnchor(int slot) => (AnchorX[slot], AnchorY[slot]);
     /// <summary>Where its chase of us began (its first run leg at us, or its first hit), null when not chasing.</summary>
     public (double X, double Y)? ChaseFrom(int slot) => ChaseFromX[slot] >= 0 ? (ChaseFromX[slot], ChaseFromY[slot]) : null;
     /// <summary>When it appeared through its spawn in our view (ms), -1 when it came into view already spawned.</summary>
@@ -407,7 +413,7 @@ public sealed class EntityTable
             _slotOf[handle] = (short)s;
             _livePos[s] = LiveN; Live[LiveN++] = s;
             Handle[s] = handle; HpV[s] = -1; MaxHpV[s] = -1; Lvl[s] = -1; TargetH[s] = -1; TargetAt[s] = -1; HitUsAt[s] = -1; DamagedAt[s] = -1; GaveUpAt[s] = -1;
-            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; LastHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
+            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; LastHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AnchorX[s] = x; AnchorY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
             LastSwingAt[s] = -1; SwingStartAt[s] = -1; SkillStartAt[s] = -1; HitDist[s] = -1; AbN[s] = 0; EngagedH[s] = -1; EngagedAt[s] = -1;
         }
         Kinds[s] = kind; Mob[s] = mob; X[s] = x; Y[s] = y; ToX[s] = x; ToY[s] = y; Spd[s] = 0; MoveAt[s] = now; Ran[s] = false;
@@ -1485,6 +1491,7 @@ public sealed class WorldState
                         Entities.DamagedAt[s] = now;
                         var (px, py) = Entities.Pos(s, now);
                         Entities.HitPosX[s] = px; Entities.HitPosY[s] = py;
+                        Entities.AnchorX[s] = px; Entities.AnchorY[s] = py;   // (its chase range counts from here now)
                         if (e.Handle == me && e.A > 0)
                         {
                             if (Entities.DamageByUs[s] == 0) { Entities.FirstHitByUsAt[s] = now; Economy.FightStart(Entities.Mob[s], now); }
