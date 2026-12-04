@@ -2036,9 +2036,12 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>Drops seen before an item's rate is trusted (bot behaviour).</summary>
     public const int MinDropsSeen = 2;
-    /// <summary>The fightable mob type seen dropping the item at the best rate, and the kills one item takes (deaths of the
-    /// type seen over its drops of the item seen, both from every bot's view - KnowledgeStore); (-1, 0) none seen
-    /// MinDropsSeen times. Gather nodes are not fought: they are left to the gathering.</summary>
+    /// <summary>The mob type seen dropping the item at the best rate, and the kills (for a gather node: the gathers) one item
+    /// takes (deaths of the type seen over its drops of the item seen, both from every bot's view - KnowledgeStore); (-1, 0)
+    /// none seen MinDropsSeen times. A gather node counts when we can gather it (its skill known, a tool of it in the bag -
+    /// GatherableType): its items are the gathering's, and the hunt for it walks the node type's spots while the gather
+    /// state gathers it. Left out, every quest wanting herbs, wood or ore read 'needs item(s) no mob drops' and stayed unscored
+    /// though the bots had learned which nodes yield them (L1Sentinel3 7 such quests, L1Cleric 6; 2026-12-04).</summary>
     [LuaFn]
     public (int Mob, double KillsPerItem) DropperOf(int itemId)
     {
@@ -2046,11 +2049,31 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
         int best = -1; double bestKpi = double.MaxValue;
         foreach (var (mob, n) in ks.DroppersOf(itemId))
         {
-            if (n < MinDropsSeen || Ctx.Data.Mob(mob) is not { } mi || GameRules.GatherTypes.Contains(mi.Type) || mi.IsNpc) continue;
+            if (n < MinDropsSeen || Ctx.Data.Mob(mob) is not { } mi || mi.IsNpc) continue;
+            if (GameRules.GatherTypes.Contains(mi.Type) && !GatherableType(mi.Type)) continue;
             var kpi = Math.Max(1.0, (double)ks.DeathsSeen(mob) / n);
             if (kpi < bestKpi) { best = mob; bestKpi = kpi; }
         }
         return best >= 0 ? (best, bestKpi) : (-1, 0);
+    }
+    /// <summary>Can we gather a node of this MobInfo type: its gather skill learned (herbs and wood need none:
+    /// GameRules.ProdSkillLearned) and one of its tools in the bag (client Gather data).</summary>
+    private bool GatherableType(int mobType)
+    {
+        if (Ctx.Data is not ClientData cd || cd.Gather(GameRules.GatherKind(mobType)) is not { } g) return false;
+        if (!GameRules.ProdSkillLearned(Ctx, g.Skill)) return false;
+        if (g.Tools.Length == 0) return true;
+        foreach (var tool in g.Tools) if (Ctx.World.Bag.Count(tool) > 0) return true;
+        return false;
+    }
+    /// <summary>Seconds one gather of a node of this type takes by the client data: its gather skill's cast time (-1 not a
+    /// gather node). The prior of a node's 'kill' time before our own gather cycle is measured (value.lua).</summary>
+    [LuaFn]
+    public double GatherSecs(int mob)
+    {
+        if (Ctx.Data.Mob(mob) is not { } mi || !GameRules.GatherTypes.Contains(mi.Type)) return -1;
+        if (Ctx.Data is not ClientData cd || cd.Gather(GameRules.GatherKind(mi.Type)) is not { } g) return -1;
+        return Ctx.Data.Skill(g.Skill) is { CastTimeMs: > 0 } sk ? sk.CastTimeMs / 1000.0 : -1;
     }
     /// <summary>Open item objectives that nothing we do supplies: no mob drops the item (no mob on the objective) and no
     /// script of the quest hands it over (QuestDef.ScriptItems); <paramref name="fresh"/> counts as from an accept (nothing
