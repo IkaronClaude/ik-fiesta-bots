@@ -859,6 +859,8 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public bool MarkNoKite(int mobId) { if (mobId < 0) return false; Ctx.World.Fight.MarkNoKite(mobId); return true; }
     /// <summary>Forget every 'caught us on a kite' mark (they were learned with a kite skill that stopped us).</summary>
     [LuaFn] public int ClearNoKite() => Ctx.World.Fight.ClearNoKite();
+    /// <summary>How many times this type's hits have rooted us (the economy record's Roots).</summary>
+    [LuaFn] public int Roots(int mobId) => mobId < 0 ? 0 : Ctx.World.Economy.Mob(mobId).Roots;
     /// <summary>May a fight with this type be a kite (Burst.Kites): the kite skill learned, never caught us on one, no spell
     /// reach past its swing, never rooted / stunned / feared us.</summary>
     [LuaFn] public bool Kites(int mobId) => mobId >= 0 && Fiesta.Bot.Api.Burst.Kites(Ctx, mobId);
