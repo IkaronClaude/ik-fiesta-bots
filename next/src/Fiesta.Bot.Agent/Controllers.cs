@@ -681,8 +681,20 @@ public sealed class CombatController
         if (ctx.Move.Moving || ctx.Now - _probeAt < ResyncGapMs) return;
         // ... and not when the fight cannot spare it: the step, the wait for the game's word and the run back hold our
         // actions (heals too: a cast while we move is refused) - L1Cleric stepped out at ~50 % HP under four, its heals were
-        // refused 'moving', and the re-sync ran it back into them at 13 %: dead 3 s later (Linkfield02 07:44:29-32)
-        if (!CanSpareResync(ctx)) return;
+        // refused 'moving', and the re-sync ran it back into them at 13 %: dead 3 s later (Linkfield02 07:44:29-32).
+        // A STOP where we believe we stand instead, which costs no time: the game answers it with where it holds us when it
+        // holds us elsewhere (MOVEFAIL, taken as the truth). Dropped outright, the desync stayed: L1Cleric under four had 10
+        // of its 12 casts refused out of reach at 27 u and died 6 s later (Linkfield02 09:53:35-41)
+        if (!CanSpareResync(ctx))
+        {
+            _probeAt = ctx.Now; _rangeN = 0; _rangeSkill = -1; _rangeMixed = false;
+            var (sx, sy) = ctx.World.Self.Pos;
+            ctx.Actions.Send(IntentEncoder.Stop((uint)sx, (uint)sy, -1));
+            ctx.World.Self.ServerPos = ((uint)sx, (uint)sy);
+            if (bash) { _bashTarget = targetHandle; _bashWanted = true; _rearm = true; _landedSinceStart = false; _refusedStarts = 0; }
+            ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"{what} refused out of reach of {targetHandle}: a desync, and {ctx.World.Self.Hp:0} HP under what is on us cannot spare the re-sync step - a STOP where we stand, for the game to say where it holds us");
+            return;
+        }
         var s = ctx.World.Entities.SlotOf(targetHandle); if (s < 0) return;
         var (tx, ty) = ctx.World.Entities.Pos(s, ctx.Now);
         var (px, py) = ctx.World.Self.Pos;
