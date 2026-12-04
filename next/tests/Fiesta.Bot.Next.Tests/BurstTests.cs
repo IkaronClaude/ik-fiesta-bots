@@ -382,6 +382,40 @@ public class BurstTests
         Assert.True(with > none, $"the heal skill holds us longer: ttd {none} -> {with}");
     }
 
+    /// <summary>The one-on-one judgement takes our heal skills as a rested fight starts - full SP, every heal ready - not the
+    /// moment's: read mid-fight with the heal on cooldown, L1Sentinel3's quest-440 spot priced 1.00 deaths, 0.47 three
+    /// minutes later (2026-12-04 02:59:52 / 03:02:46).</summary>
+    [Fact]
+    public void The_one_on_one_heals_are_a_rested_fights()
+    {
+        using var t = Fight(mobHp: 500, attackers: [2000]);
+        t.Ev(InboundKind.Damage, h: 2000, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+        t.Tick();
+        var me = t.Ctx.World.Self.Handle;
+        for (var i = 0; i < 3; i++)
+        {
+            var hp = (long)t.Ctx.World.Self.Hp;
+            t.Ev(InboundKind.SkillCastStart, h2: me, a: 1, b: 100 + i);
+            t.Tick();
+            t.Clock.NowMs += 300;
+            t.Ev(InboundKind.SelfHp, a: Math.Min(hp + 80, (long)t.Ctx.World.Self.MaxHp - 1));
+            t.Tick();
+            t.Clock.NowMs += 30_000;
+            t.Ev(InboundKind.SelfHp, a: hp);
+            t.Tick();
+        }
+        Assert.True(t.Ctx.World.Fight.Heal(1).N > 0, "the heal was measured");
+        var rested = Burst.HealSkills(t.Ctx, rested: true);
+        Assert.Single(rested);
+        Assert.Equal(0, rested[0].Ready, 6);
+        // the heal just cast: on cooldown now, ready at once when rested
+        t.Ev(InboundKind.SkillCastStart, h2: me, a: 1, b: 200);
+        t.Tick();
+        var cooling = Burst.HealSkills(t.Ctx);
+        Assert.True(cooling.Length == 0 || cooling[0].Ready > 0, "the moment's list sees the cooldown");
+        Assert.Equal(0, Burst.HealSkills(t.Ctx, rested: true)[0].Ready, 6);
+    }
+
     /// <summary>A heal skill is counted only once measured: its client-data amount at every cooldown out-healed packs on paper
     /// and L1Cleric died under four it read 'ttd inf' against (EldCem01 05:19).</summary>
     [Fact]
