@@ -2114,19 +2114,24 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
         return (pick, left);
     }
     private SortedDictionary<int, HashSet<int>>? _nodeTypes;
-    /// <summary>A map's level band: the mean level of its hostile spawn areas' types in the client data (-1 none).</summary>
-    private double MapBand(int mapId)
+    private double MapBand(int mapId) => MapLevelBand(Ctx, mapId);
+    /// <summary>A map's level band: the mean level of its hostile spawn areas' types in the client data (-1 none). Kept
+    /// host-wide (the client data and its spawn areas are the host's).</summary>
+    internal static double MapLevelBand(AgentContext ctx, int mapId)
     {
-        if (_mapBand.TryGetValue(mapId, out var b)) return b;
+        if (MapBands.TryGetValue(mapId, out var b)) return b;
         double sum = 0; var n = 0;
-        foreach (var a in Ctx.Atlas.SpawnsOn(mapId))
-            if (Ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } m && !GameRules.GatherTypes.Contains(m.Type) && m.Level > 0)
+        foreach (var a in ctx.Atlas.SpawnsOn(mapId))
+            if (ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } m && !GameRules.GatherTypes.Contains(m.Type) && m.Level > 0)
             { sum += m.Level; n++; }
         b = n > 0 ? sum / n : -1;
-        _mapBand[mapId] = b;
+        MapBands[mapId] = b;
         return b;
     }
-    private readonly Dictionary<int, double> _mapBand = new();
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, double> MapBands = new();
+    /// <summary>Is the map of our level band (its mean hostile level within GameRules.MobIgnoresLevelGap of ours)?</summary>
+    internal static bool MapInBand(AgentContext ctx, int mapId)
+        => MapLevelBand(ctx, mapId) is var b && b > 0 && Math.Abs(b - ctx.World.Self.Level) <= GameRules.MobIgnoresLevelGap;
     private ((long, int, int) Key, (int Node, int Left) Pick) _scout = ((-1, -1, -1), (-1, 0));
 
     /// <summary>Has a drop of this mob type (a gather node) been seen by any bot - are its yields known?</summary>

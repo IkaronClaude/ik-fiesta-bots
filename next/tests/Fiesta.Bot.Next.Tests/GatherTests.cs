@@ -193,6 +193,9 @@ public class GatherSourceTests
             return n > 0 ? sum / n : -1;
         }
         Assert.Contains(atlas.SpawnMaps, mapId => atlas.SpawnsOn(mapId).Any(a => a.MobId == hi) && Math.Abs(Band(mapId) - 67) <= GameRules.MobIgnoresLevelGap);
+        // ... and the hunt's spot for it is on a map of the band too, not its nearest area (L1Mage, EchoCave, 20:29)
+        var spot = new Fiesta.Bot.Api.AtlasModule(t.Ctx).MobSpot(hi);
+        if (spot.Map != "") Assert.True(Math.Abs(Band(d.Map(spot.Map)!.Id) - 67) <= GameRules.MobIgnoresLevelGap, $"{spot.Map} is out of band");
     }
 }
 
