@@ -171,6 +171,19 @@ public class GatherSourceTests
         var (next, left2) = q.DropperOf(2618);
         Assert.NotEqual(node, next);
         Assert.Equal(left - 1, left2);
+        // ... at level 67 only node types on maps of our band (their hostile spawns' mean level within 10 of ours): not the
+        // lowest-id type in a beginners' cave (NextA, EchoCave via RouVal01, 19:55)
+        t.Ctx.World.Self.Seed("Knight", 1, 1, 67);
+        var (hi, _) = q.DropperOf(2618);
+        Assert.True(hi >= 0, "no node type in band at 67");
+        double Band(int mapId)
+        {
+            double sum = 0; var n = 0;
+            foreach (var a in atlas.SpawnsOn(mapId))
+                if (d.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } m && !GameRules.GatherTypes.Contains(m.Type) && m.Level > 0) { sum += m.Level; n++; }
+            return n > 0 ? sum / n : -1;
+        }
+        Assert.Contains(atlas.SpawnMaps, mapId => atlas.SpawnsOn(mapId).Any(a => a.MobId == hi) && Math.Abs(Band(mapId) - 67) <= GameRules.MobIgnoresLevelGap);
     }
 }
 
