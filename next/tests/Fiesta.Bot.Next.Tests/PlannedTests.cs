@@ -703,6 +703,53 @@ public class ActionTests
     }
 
     [Fact]
+    public void A_damage_over_time_tick_is_no_hit_for_the_rest()
+    {
+        // NextA, diseased for 259 s, pitched and folded its tent 8 times in Eld - every tick read as 'attacked while resting'
+        using var t = new TestBot();
+        t.Tick();
+        var me = t.Ctx.World.Self.Handle;
+        var self = new Fiesta.Bot.Api.SelfModule(t.Ctx);
+        t.Ev(InboundKind.Damage, h: -1, h2: me, a: 100, b: (long)t.Ctx.World.Self.Hp - 100, c: 194);   // a disease tick
+        t.Tick();
+        Assert.Equal(-1, self.LastHitMs());
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5016, y: 5000);
+        t.Ev(InboundKind.Damage, h: 2000, h2: me, a: 50, b: (long)t.Ctx.World.Self.Hp - 50);              // a swing
+        t.Tick();
+        Assert.True(self.LastHitMs() >= 0);
+    }
+
+    [Fact]
+    public void Swings_wait_out_the_login_guard_and_its_ceases_are_no_desync()
+    {
+        // L1Archer sent STOP + swing start every tick for 3 s after its login, each ceased at once, and read them as a
+        // desync; the same start from the same spot was taken 4.5 s after the entry (EldFor01 12:00:54-58)
+        using var t = new TestBot();
+        t.Tick();
+        t.Ctx.Knowledge.ObserveAtLeast(-1, MobFact.LoginRefused, 4000);
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5016, y: 5000);
+        t.Tick();
+        Assert.True(GameRules.LoginGuardLeftMs(t.Ctx) > 0);
+        t.Sent.Clear();
+        var a = t.Ctx.Combat.Bash(2000, 1, t.Ctx);
+        Assert.Equal(ActionState.Refused, t.Ctx.Actions.Get(a).State);
+        t.Tick(3);
+        Assert.DoesNotContain(IntentEncoder.OpBashStart, t.Sent);
+        // a cease inside the guard (a stream begun before it was known): no refusal by range, no step, no re-arm yet
+        t.Ev(InboundKind.BashStop, h: t.Ctx.World.Self.Handle); t.Tick(3);
+        t.Ev(InboundKind.BashStop, h: t.Ctx.World.Self.Handle); t.Tick(3);
+        Assert.False(t.Ctx.Combat.Resyncing);
+        Assert.DoesNotContain(IntentEncoder.OpBashStart, t.Sent);
+        // past the guard the swings go out
+        t.Clock.NowMs += 5000; t.Tick();
+        Assert.Equal(0, GameRules.LoginGuardLeftMs(t.Ctx));
+        var b2 = t.Ctx.Combat.Bash(2000, 1, t.Ctx);
+        t.Tick();
+        Assert.NotEqual(ActionState.Refused, t.Ctx.Actions.Get(b2).State);
+        Assert.Contains(IntentEncoder.OpBashStart, t.Sent);
+    }
+
+    [Fact]
     public void Swing_starts_refused_on_a_moving_target_take_no_resync_step()
     {
         // a chasing mob slides out of reach and the game ends the stream: no desync (27 such steps in an hour, NextA 09:04)

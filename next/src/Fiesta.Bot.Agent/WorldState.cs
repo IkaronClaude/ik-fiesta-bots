@@ -111,6 +111,8 @@ public sealed class SelfState
     public int StatPoints { get; internal set; }
     /// <summary>Last time we were hit (ms), -1 never.</summary>
     public long LastHitAt { get; internal set; } = -1;
+    /// <summary>When something last hit us (ms) - a damage-over-time tick is no hit by anything (-1 never).</summary>
+    public long LastStruckAt { get; internal set; } = -1;
     // damage over time ticking on us (a DOTDAMAGE with no attacker), per abstate: its current run of ticks - the first tick's
     // time, the last's, the damage of the ticks after the first and how many ticks. Its rate is the run's damage over the
     // run's time. Each hit of a poisoning mob applies the state again with a tick of its own, so ticks come in bursts as
@@ -1438,6 +1440,7 @@ public sealed class WorldState
                     var dmg = e.A >= 0 ? e.A : Math.Max(0, (long)Self.Hp - e.B);
                     // a tick of damage over time (DOTDAMAGE: no attacker, its abstate)
                     if (e.Kind == InboundKind.Damage && e.Handle < 0 && e.C > 0) Self.DotTick((int)e.C, dmg, now);
+                    else Self.LastStruckAt = now;
                     if (e.B >= 0) { Self.Hp = e.B; ev.Raise(EventKind.HpChanged, e.B, (long)Self.MaxHp); }
                     var s = Entities.SlotOf(e.Handle);
                     // a swing begun before our last spawn (a revive, a map entry) was aimed at where we were then: the game

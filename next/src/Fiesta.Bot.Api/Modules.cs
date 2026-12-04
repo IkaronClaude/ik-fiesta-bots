@@ -116,7 +116,10 @@ public sealed partial class SelfModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Hit or hitting within 8 s.</summary>
     [LuaFn] public bool InCombat() => S.InCombat(Ctx.Now);
     /// <summary>Milliseconds since a hit last landed on us (-1 never).</summary>
-    [LuaFn] public double LastHitMs() => S.LastHitAt < 0 ? -1 : Ctx.Now - S.LastHitAt;
+    /// <summary>Ms since something hit us, -1 never. A damage-over-time tick is no hit: NextA, diseased for 259 s
+    /// (StaMob3Disease3), pitched and folded its tent 8 times in Eld, every tick read as 'attacked while resting'
+    /// (11:57-11:59).</summary>
+    [LuaFn] public double LastHitMs() => S.LastStruckAt < 0 ? -1 : Ctx.Now - S.LastStruckAt;
     /// <summary>Money (seeded at zone entry, never unknown).</summary>
     [LuaFn] public long Money() => S.Money;
     /// <summary>Free bag slots.</summary>

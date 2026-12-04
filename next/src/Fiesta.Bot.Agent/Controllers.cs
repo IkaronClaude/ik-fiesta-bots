@@ -992,6 +992,10 @@ public sealed class CombatController
     public ActionId Bash(int targetHandle, byte layer, AgentContext ctx)
     {
         if (GameRules.Stunned(ctx)) return ctx.Actions.Refuse(ActionKind.Bash, layer, LocalRefusal.NotReady);
+        // swings right after a map entry are ceased like casts are refused (the same guard): L1Archer sent STOP + swing
+        // start every tick for 3 s after its login, each ceased at once, and read them as a desync (EldFor01 12:00:54-57);
+        // the same start from the same spot was taken 4.5 s after the entry
+        if (GameRules.LoginGuardLeftMs(ctx) > 0) return ctx.Actions.Refuse(ActionKind.Bash, layer, LocalRefusal.NotReady);
         if (_rsPhase != 0) return ctx.Actions.Refuse(ActionKind.Bash, layer, LocalRefusal.Moving);   // the re-sync holds the legs
         var s = ctx.World.Entities.SlotOf(targetHandle);
         if (s < 0 || ctx.World.Entities.IsDead(s)) return ctx.Actions.Refuse(ActionKind.Bash, layer, LocalRefusal.InvalidTarget);
@@ -1057,7 +1061,7 @@ public sealed class CombatController
         // ... and not inside our own cast's window (the cast, its motion, a refusal's hold): a stream our skill ended is
         // re-armed after it - re-armed at once, each start drew another cease fire inside the window, not counted as refused,
         // and L1Archer sent STOP + swing start every tick, 51 times in 2.5 s (PriDn01 15:57:15-18)
-        if (_rearm && !ctx.Move.Moving && !Casting(ctx.Now))
+        if (_rearm && !ctx.Move.Moving && !Casting(ctx.Now) && GameRules.LoginGuardLeftMs(ctx) == 0)
         {
             _rearm = false;
             var (px, py) = ctx.World.Self.Pos;
@@ -1225,6 +1229,8 @@ public sealed class CombatController
                 else if (_bashWanted)
                 {
                     if (_landedSinceStart) { _refusedStarts = 0; _rearm = true; }
+                    // ceased inside the login guard: no refusal by range - re-armed once the guard ends
+                    else if (GameRules.LoginGuardLeftMs(ctx) > 0) _rearm = true;
                     // our own skill ends the swing stream (the game ceases it as the skill starts): no refusal - re-arm.
                     // Three skills back to back drew three such ceases with nothing landed between them, read as refused
                     // starts: a re-sync step away and back in most of NextA's fights (EldCem01 00:28:19-00:28:22)
