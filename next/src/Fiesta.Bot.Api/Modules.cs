@@ -857,6 +857,8 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public (double Kill, double Incoming) Paces() => (Ctx.World.Fight.KillPaceFactor, Ctx.World.Fight.IncomingPaceFactor);
     /// <summary>The type caught us on a kite: it is never kited again and its one-on-one strength stands (Burst.Kites).</summary>
     [LuaFn] public bool MarkNoKite(int mobId) { if (mobId < 0) return false; Ctx.World.Fight.MarkNoKite(mobId); return true; }
+    /// <summary>Forget every 'caught us on a kite' mark (they were learned with a kite skill that stopped us).</summary>
+    [LuaFn] public int ClearNoKite() => Ctx.World.Fight.ClearNoKite();
     /// <summary>May a fight with this type be a kite (Burst.Kites): the kite skill learned, never caught us on one, no spell
     /// reach past its swing, never rooted / stunned / feared us.</summary>
     [LuaFn] public bool Kites(int mobId) => mobId >= 0 && Fiesta.Bot.Api.Burst.Kites(Ctx, mobId);
@@ -1212,6 +1214,10 @@ public sealed partial class SkillsModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public int Targets(int id) => D.Skill(id)?.TargetNumber ?? -1;
     /// <summary>Castable while moving.</summary>
     [LuaFn] public bool IsMoving(int id) => D.Skill(id)?.IsMovingSkill ?? false;
+    /// <summary>Cast on the run: a moving skill (IsMovingSkill) with no cast time. One with a cast time stops us at its start
+    /// whatever its moving flag (operator 2026-12-04: Multi-Shot, IsMovingSkill 1 and a 1,450 ms cast, 'stops you at cast
+    /// start kinda like fighter moves') - picked as the archer's kite skill for it, every cast of it stood the kite still.</summary>
+    [LuaFn] public bool OnTheRun(int id) => D.Skill(id) is { IsMovingSkill: true, CastTimeMs: <= 0 };
     /// <summary>Has all tags of the mask.</summary>
     [LuaFn] public bool HasTag(int id, int tag) => (SkillTags.Of(D, id) & tag) == tag;
     /// <summary>Tag mask.</summary>

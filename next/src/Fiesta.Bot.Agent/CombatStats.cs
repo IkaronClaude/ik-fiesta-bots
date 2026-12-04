@@ -179,6 +179,8 @@ public sealed class CombatStats
     public bool NoKite(int mobId) => _noKite.Contains(mobId);
     /// <summary>The type caught us on a kite: it is not kited again.</summary>
     public void MarkNoKite(int mobId) => _noKite.Add(mobId);
+    /// <summary>Forget every mark; how many there were.</summary>
+    public int ClearNoKite() { var n = _noKite.Count; _noKite.Clear(); return n; }
     /// <summary>A gap between two of our casts of one skill on us counts at most this (bot behaviour: about a long fight).</summary>
     public const long SelfCastGapCapMs = 60000;
     /// <summary>Gaps the self-cast cadence follows (bot behaviour).</summary>
