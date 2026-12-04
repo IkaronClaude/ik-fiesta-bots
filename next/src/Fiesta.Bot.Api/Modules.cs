@@ -1640,6 +1640,9 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
 
     /// <summary>Buy price.</summary>
     [LuaFn] public int BuyPrice(int itemId) => Ctx.Data.Item(itemId)?.BuyPrice ?? -1;
+    /// <summary>A read shop's NPC that sells the item (this map's first, else any), -1 none seen: a gathering tool for the
+    /// quests whose items are gathered, not dropped (the Pickaxe: the Rou and Eld merchants, knowledge-shops).</summary>
+    [LuaFn] public int SellerOf(int itemId) => Ctx.Knowledge is KnowledgeStore ks ? ks.SellerOf(itemId, Ctx.World.Map.MapName) : -1;
     /// <summary>Is the item sold for a coin currency (client ItemMoney) whose coins our bag does not hold enough of? Such
     /// an offer is not ours to buy whatever cen we have: the shop answers 0x020F 'You cannot trade due to lack of coins.'
     /// (the client's text) - L1Cleric went back to RouVal01 for Safety Boots (3 Iyzel coins) at each level-up, and
