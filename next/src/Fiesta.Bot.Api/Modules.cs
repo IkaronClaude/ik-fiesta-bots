@@ -1653,15 +1653,21 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     /// stat points against +6) - readiness read 'gap 0' in every slot and no shop was ever searched for its jewelry (lv 52,
     /// lv-10-30 jewelry, 2026-12-04). None above: the old answer (the top level's best), which readiness reads as gap 0.</remarks>
     [LuaFn]
-    public int BestWearable(int equipSlot)
+    public int BestWearable(int equipSlot) => BestWearableOf(equipSlot, soldOnly: true);
+    /// <summary>As <see cref="BestWearable"/>, among every piece the client data prices (BuyPrice above 0), sold by a shop we
+    /// have read or not: what a shop whose list nobody read yet may sell - the search of the unread item merchants for gear
+    /// asks this (readiness asks only what the read shops sell, so it alone never sent the bots to an unread one).</summary>
+    [LuaFn]
+    public int BestWearableInData(int equipSlot) => BestWearableOf(equipSlot, soldOnly: false);
+    private int BestWearableOf(int equipSlot, bool soldOnly)
     {
         var lv = Ctx.World.Self.Level; var cls = Ctx.World.Self.ClassId;
         var worn = Equipped(equipSlot);
         // ... among what a shop we have read sells, once any is read: priced in the client data alone, drop-only jewelry
         // read as 'a known upgrade' - L1Mage (lv 44, 857 HP) showed 'gear gap 13 (slot 15) to a known upgrade' for hours, a
         // lv-43 ring no shop list holds, and its real gaps went unseen behind it (2026-12-04 08:24)
-        var offered = OfferedItems();
-        var key = (equipSlot, lv, cls, worn, offered?.Count ?? -1);
+        var offered = soldOnly ? OfferedItems() : null;
+        var key = (equipSlot, lv, cls, worn, soldOnly ? offered?.Count ?? -1 : -2);
         if (_bestWearable.TryGetValue(key, out var hit)) return hit;
         var wornScore = worn >= 0 ? GearScore(worn) : double.MinValue;
         int best = -1, bestLv = -1, up = -1, upLv = -1; double bestScore = double.MinValue, upScore = double.MinValue;

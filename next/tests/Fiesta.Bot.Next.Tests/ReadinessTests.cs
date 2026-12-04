@@ -108,6 +108,37 @@ public class RootedMidLegTests
     }
 }
 
+/// <summary>An order arrives where it is within its radius of its point, in the middle of a leg too: 'to the zone's edge'
+/// (its centre within its radius) ran one straight leg to the centre, into a WereBear pack (L1Mage, EldGbl01 08:14).</summary>
+public class MidLegArrivalTests
+{
+    [Fact]
+    public void A_wide_order_stops_mid_leg_at_its_radius_and_a_narrow_one_walks_the_leg_out()
+    {
+        using var t = new TestBot();
+        t.Tick(30);
+        var (x0, y0) = t.Ctx.World.Self.Pos;
+        var a = t.Ctx.Move.Order(new MoveOrder(x0 + 600, y0, false, 170, ActionId.None), t.Ctx, 6);
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
+        t.Sent.Clear();
+        for (var i = 0; i < 60 && t.Ctx.Move.Moving; i++) { t.Clock.NowMs += 100; t.Tick(); }
+        Assert.False(t.Ctx.Move.Moving);
+        Assert.Contains(IntentEncoder.OpStop, t.Sent);                  // the game is told where we stop
+        var left = x0 + 600 - t.Ctx.World.Self.Pos.X;
+        Assert.InRange(left, 100, 170);                                 // at the radius, not at the point
+        Assert.Equal(ActionState.Acked, t.Ctx.Actions.Get(a).State);   // the order arrived
+
+        // a narrow radius (the default 20) walks its leg out: no STOP for the last few units
+        var (x1, y1) = t.Ctx.World.Self.Pos;
+        t.Ctx.Move.Order(new MoveOrder(x1 + 300, y1, false, 20, ActionId.None), t.Ctx, 6);
+        t.TickUntil(() => t.Sent.Contains(IntentEncoder.OpMoveRun));
+        t.Sent.Clear();
+        for (var i = 0; i < 60 && t.Ctx.Move.Moving; i++) { t.Clock.NowMs += 100; t.Tick(); }
+        Assert.DoesNotContain(IntentEncoder.OpStop, t.Sent);
+        Assert.Equal(x1 + 300, t.Ctx.World.Self.Pos.X, 1);
+    }
+}
+
 /// <summary>The trip waits out the mount's cooldown where it stands (MoveController.HoldUntil, set by the ride layer):
 /// L1Joker walked 400 u on foot from EldPri01's gate into a KingCall / Harkan pack while its mount cooled down
 /// (18:44:43-18:44:48). A held leg stops where we are, tells the game, and goes on from there when the hold ends; a move of
