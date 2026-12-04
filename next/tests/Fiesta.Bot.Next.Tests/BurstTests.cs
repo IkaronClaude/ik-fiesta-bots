@@ -332,6 +332,35 @@ public class BurstTests
         Assert.True(p.TtdS <= gap + 0.01, $"dead before the next stone lands ({gap} s): ttd {p.TtdS}");
     }
 
+    /// <summary>A committed kill teaches the plan's pace: our real time from the first hit to the kill over the plan's
+    /// prediction (solo committed wins ran 0.47-0.76 of the plans, and the bots backed off fights they win - 12:30-14:48).</summary>
+    [Fact]
+    public void A_committed_kill_teaches_the_plans_pace_and_the_pace_scales_the_plan()
+    {
+        double Ttk(double pace, int samples)
+        {
+            using var t = Fight(mobHp: 90, attackers: [2000]);
+            for (var i = 0; i < samples; i++) t.Ctx.World.Fight.KillPaceSample(pace);
+            return Burst.Decide(t.Ctx, 2000, swings: false).TtkS;
+        }
+        var plain = Ttk(1, 0);
+        var paced = Ttk(0.5, CombatStats.KillPaceMin);
+        Assert.True(paced < plain * 0.75, $"paced {paced} vs plain {plain}");
+
+        using var b = Fight(mobHp: 90, attackers: [2000]);
+        var p = Burst.Decide(b.Ctx, 2000, swings: false);
+        Assert.True(p.Commit, p.Why);
+        var me = b.Ctx.World.Self.Handle;
+        b.Ev(InboundKind.Damage, h: me, h2: 2000, a: 250, b: 250);   // our first hit
+        b.Tick();
+        b.Clock.NowMs += 4000;
+        b.Ev(InboundKind.Damage, h: me, h2: 2000, a: 250, b: 0);
+        b.Ev(InboundKind.EntityDied, h: 2000, h2: me);
+        b.Tick();
+        Assert.Equal(1, b.Ctx.World.Fight.KillPace.N);
+        Assert.True(b.Ctx.World.Fight.KillPace.Mean > 0, $"pace {b.Ctx.World.Fight.KillPace.Mean}");
+    }
+
     /// <summary>A packmate of the target that its run to our fight spot passes joins: judged at the target's own spot only,
     /// L1Joker got off for a KaraTempler whose partner the chase then ran past - it joined and L1Joker died (EldPri01
     /// 14:04:10-16).</summary>

@@ -294,6 +294,7 @@ public sealed class EntityTable
     internal readonly long[] GaveUpAt = new long[Cap];
     internal readonly double[] HitPosX = new double[Cap], HitPosY = new double[Cap], SpawnX = new double[Cap], SpawnY = new double[Cap];
     internal readonly double[] AnchorX = new double[Cap], AnchorY = new double[Cap];
+    internal readonly double[] PredKillS = new double[Cap];
     /// <summary>Where the entity was when its chase of us began (its first run leg at us, or its first hit), -1 none.</summary>
     internal readonly double[] ChaseFromX = new double[Cap], ChaseFromY = new double[Cap];
     internal readonly bool[] Dead = new bool[Cap];
@@ -416,6 +417,9 @@ public sealed class EntityTable
     /// chase began: a KingCall ridden 818 u off for a pull-out turned home after 673 u while a type figure taken from chase
     /// starts read 2051 u (hits along those chases had moved the spot on; L1Joker, EldPri01 11:37:22).</summary>
     public (double X, double Y) ChaseAnchor(int slot) => (AnchorX[slot], AnchorY[slot]);
+    /// <summary>The burst plan's (unscaled) time from our first hit to the kill, recorded on a commit before we hit it
+    /// (CombatStats.KillPace); -1 none.</summary>
+    public void PredictKill(int slot, double secs) { if (slot >= 0 && DamageByUs[slot] == 0) PredKillS[slot] = secs; }
     /// <summary>Where its chase of us began (its first run leg at us, or its first hit), null when not chasing.</summary>
     public (double X, double Y)? ChaseFrom(int slot) => ChaseFromX[slot] >= 0 ? (ChaseFromX[slot], ChaseFromY[slot]) : null;
     /// <summary>When it appeared through its spawn in our view (ms), -1 when it came into view already spawned.</summary>
@@ -433,7 +437,7 @@ public sealed class EntityTable
             _slotOf[handle] = (short)s;
             _livePos[s] = LiveN; Live[LiveN++] = s;
             Handle[s] = handle; HpV[s] = -1; MaxHpV[s] = -1; Lvl[s] = -1; TargetH[s] = -1; TargetAt[s] = -1; HitUsAt[s] = -1; DamagedAt[s] = -1; GaveUpAt[s] = -1;
-            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; LastHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AnchorX[s] = x; AnchorY[s] = y; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
+            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; LastHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AnchorX[s] = x; AnchorY[s] = y; PredKillS[s] = -1; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
             LastSwingAt[s] = -1; SwingStartAt[s] = -1; SkillStartAt[s] = -1; HitDist[s] = -1; AbN[s] = 0; EngagedH[s] = -1; EngagedAt[s] = -1;
         }
         Kinds[s] = kind; Mob[s] = mob; X[s] = x; Y[s] = y; ToX[s] = x; ToY[s] = y; Spd[s] = 0; MoveAt[s] = now; Ran[s] = false;
@@ -1295,6 +1299,14 @@ public sealed class WorldState
                 if (mob >= 0 && Knowledge is KnowledgeStore kds) kds.SampleDeathSeen(mob);   // (the drop rates' denominator)
                 if (e.Handle2 == me || Entities.DamageByUs[s] > 0)
                 {
+                    // the plan's pace: our real time from the first hit to the kill over its prediction, on a target we did
+                    // nearly all the damage to (a kill shared with others is quicker than ours)
+                    var maxHp = Entities.MaxHpV[s] > 0 ? Entities.MaxHpV[s] : (Data?.Mob(mob)?.MaxHp ?? 0);
+                    if (Entities.PredKillS[s] > 0 && Entities.FirstHitByUsAt[s] >= 0 && maxHp > 0 && Entities.DamageByUs[s] >= 0.9 * maxHp)
+                    {
+                        var real = (now - Entities.FirstHitByUsAt[s]) / 1000.0;
+                        if (real >= 1) Fight.KillPaceSample(real / Entities.PredKillS[s]);
+                    }
                     Economy.Killed(mob, Entities.FirstHitByUsAt[s], now, Self.Level);
                     Self.Kills++;
                     ev.Raise(EventKind.Kill, e.Handle, mob);

@@ -217,6 +217,9 @@ public static class Burst
 
         // the cast queue
         Span<int> ids = stackalloc int[32]; Span<double> ready = stackalloc double[32]; Span<double> dmg = stackalloc double[32];
+        // our damage at the pace our kills measured against the plans (CombatStats.KillPace: real / predicted time, our first
+        // hit to the kill; 1 until measured)
+        var pace = f.KillPaceFactor;
         var k = 0; var skillReach = double.PositiveInfinity;
         foreach (var id in w.Skills.Learned)
         {
@@ -242,7 +245,7 @@ public static class Burst
             // ... and the damage over time it leaves on its target, per cast as measured (CombatStats.DotOf / CastsOf)
             low += DotPerCast(ctx, sk);
             if (low <= 0) continue;
-            ids[k] = id; dmg[k] = low;
+            ids[k] = id; dmg[k] = low / pace;
             // ready: its cooldown, the walk into its reach, and a target that spawned moments ago (skills wait out its guard)
             ready[k] = Math.Max(Math.Max(w.Skills.ReadyInMs(id, sk.DelayGroup, ctx.Now), GameRules.SpawnGuardLeftMs(ctx, slot)) / 1000.0,
                 Approach(GameRules.Skillable(ctx, sk, slot), GameRules.ClientSlack));
@@ -268,6 +271,7 @@ public static class Burst
             swingIv = f.SwingInterval.Mean / 1000.0;
         }
         else if (swings && weaponDmg > 0 && weaponIv > 0) { swingDmg = weaponDmg; swingIv = weaponIv / 1000.0; }
+        swingDmg /= pace;
         var nextSwing = swingDmg > 0
             ? Math.Max(Math.Max(0, swingIv - Math.Max(0, ctx.Now - ctx.Combat.LastSwingAt) / 1000.0), Approach(GameRules.Attackable(ctx, slot), GameRules.SwingStartSlack))
             : double.PositiveInfinity;
@@ -505,8 +509,9 @@ public static class Burst
 
         // (the model's own inputs first: the target's HP and the swing's credited damage and interval)
         sequence?.Append(" [hp ").Append(mobHp.ToString("0")).Append(", swing ").Append(swingDmg.ToString("0")).Append(" every ")
-            .Append(swingIv.ToString("0.00")).Append(" s]");
+            .Append(swingIv.ToString("0.00")).Append(" s, kill pace x").Append(pace.ToString("0.00")).Append(" over ").Append(f.KillPace.N).Append(']');
         double t = 0, left = on > 0 ? pHp[order[0]] : mobHp, sp = w.Self.Sp; var steps = 0; var first = -1; var killedAt = double.PositiveInfinity;
+        var firstDmgAt = double.NaN;
         var cur = 0; var allDeadAt = double.PositiveInfinity;
         while (left > 0 && steps < MaxSteps)
         {
@@ -523,6 +528,7 @@ public static class Burst
             if (nextSwing <= bestAt)
             {
                 t = nextSwing; left -= swingDmg; nextSwing += swingIv; steps++;
+                if (double.IsNaN(firstDmgAt)) firstDmgAt = t;
                 sequence?.Append(" swing@").Append(t.ToString("0.0"));
             }
             else
@@ -533,6 +539,7 @@ public static class Burst
                 var hit = Math.Max(sk.CastTimeMs, ctx.Combat.HitDelayMs(ids[best])) / 1000.0;
                 t = bestAt + hit;
                 left -= dmg[best]; sp -= sk.Sp; steps++;
+                if (double.IsNaN(firstDmgAt)) firstDmgAt = t;
                 // an area skill (ActiveSkill Area, TargetNumber) lands on the rest of the pack on us too, each its measured hit:
                 // killed one at a time, L1Mage (lv 44) backed off three or four lv-34-38 Ghosts / OldFoxes / BabyWereBears it
                 // takes with Magic Burst (300 u, 10 targets) - 'BACK OFF (the rest of the pack kills us): ttk 0.2 s vs ttd 5.5 s'
@@ -657,6 +664,9 @@ public static class Burst
         }
         // (a stun that kills sooner sets the time to die: the flee's question as well - 'window everywhere')
         if (stunDeath >= 0 && stunDeath < hi) hi = stunDeath;
+        // the prediction the plan's pace is measured on (its unscaled time from our first hit to the kill: CombatStats.KillPace)
+        if (commit && !double.IsPositiveInfinity(killedAt) && !double.IsNaN(firstDmgAt) && killedAt > firstDmgAt)
+            w.Entities.PredictKill(slot, (killedAt - firstDmgAt) / pace);
         return new(commit, killedAt, hi, first, steps, why, unknown, allDeadAt);
 
         // the first moment a stun window kills us (-1 none) up to 'until' and while a counted stunner lives
