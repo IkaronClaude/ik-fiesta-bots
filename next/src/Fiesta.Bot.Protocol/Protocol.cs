@@ -93,6 +93,10 @@ public enum InboundKind : ushort
     StoneUse,
     /// <summary>Pick up result: A item, B lot, C error, H item handle.</summary>
     PickAck,
+    /// <summary>Gather start answer (NC_ACT_GATHERSTART_ACK {picker, object, err}): A err (0x0B01 ok), B picker, H object.</summary>
+    GatherStartAck,
+    /// <summary>Gather end (NC_ACT_GATHERCOMPLETE_ACK {err, object}): A err (0x0B01 ok), H object.</summary>
+    GatherCompleteAck,
     /// <summary>Learned skill A, B = cooldown left ms.</summary>
     SkillLearned,
     /// <summary>A skill's empower allocation (A skill, B the SKILL_EMPOWER bitfield: damage, SP, keep, cool, 4 bits each).</summary>
@@ -718,7 +722,8 @@ public sealed class ItemDecoder : IPacketDecoder
 
     /// <inheritdoc/>
     public IReadOnlyList<ushort> Opcodes { get; } =
-        [0x1047, 0x104A, 0x3001, 0x3002, 0x3016, 0x3004, 0x3005, 0x5003, 0x5004, 0x5005, 0x5006, 0x5008, 0x500A, 0x300A, 0x0700, 0x3C07, 0x3C08, 0x300C, 0x300E, 0x304B, 0x3018];
+        [0x1047, 0x104A, 0x3001, 0x3002, 0x3016, 0x3004, 0x3005, 0x5003, 0x5004, 0x5005, 0x5006, 0x5008, 0x500A, 0x300A, 0x0700, 0x3C07, 0x3C08, 0x300C, 0x300E, 0x304B, 0x3018,
+         0x202E, 0x2033];
 
     /// <summary>The storage box id in item locations.</summary>
     public const int StorageBox = 6;
@@ -814,6 +819,14 @@ public sealed class ItemDecoder : IPacketDecoder
             case 0x300A:   // PICK_ACK {itemid, lot u32, error, itemhandle}
                 if (p.Length < 10) return;
                 e.Kind = InboundKind.PickAck; e.A = Rd.U16(p, 0); e.B = Rd.U32(p, 2); e.C = Rd.U16(p, 6); e.Handle = Rd.U16(p, 8);
+                break;
+            case 0x202E:   // ACT_GATHERSTART_ACK {picker u16, object u16, err u16} - err 0x0B01 ok (the client opens its gather bar)
+                if (p.Length < 6) return;
+                e.Kind = InboundKind.GatherStartAck; e.B = Rd.U16(p, 0); e.Handle = Rd.U16(p, 2); e.A = Rd.U16(p, 4);
+                break;
+            case 0x2033:   // ACT_GATHERCOMPLETE_ACK {err u16, object u16} - the node then drops its items on the ground
+                if (p.Length < 4) return;
+                e.Kind = InboundKind.GatherCompleteAck; e.A = Rd.U16(p, 0); e.Handle = Rd.U16(p, 2);
                 break;
             default: return;
         }
@@ -1131,7 +1144,7 @@ public static class IntentEncoder
     /// <summary>Opcodes the encoder uses (shared by both packet sets).</summary>
     public const ushort OpMoveRun = 0x2019, OpMoveWalk = 0x2017, OpStop = 0x2012, OpTarget = 0x2401, OpUntarget = 0x2408,
         OpChangeMode = 0x2008, OpCastObj = 0x2440, OpCastFld = 0x2441, OpBashStart = 0x242B, OpBashStop = 0x2432,
-        OpItemUse = 0x3015, OpBuy = 0x3003, OpSell = 0x3006, OpNpcClick = 0x200A, OpChat = 0x2001, OpPick = 0x3009,
+        OpItemUse = 0x3015, OpBuy = 0x3003, OpSell = 0x3006, OpNpcClick = 0x200A, OpChat = 0x2001, OpPick = 0x3009, OpGatherStart = 0x202D,
         OpServerMenuAck = 0x3C02, OpNpcMenuAck = 0x201D, OpEndOfTrade = 0x200B, OpTownPortal = 0x181A, OpQuestScriptAck = 0x4402,
         OpQuestSelectStart = 0x440F, OpRevive = 0x104E, OpHeartbeatAck = 0x0805, OpStoneHp = 0x5007, OpStoneSp = 0x5009, OpStoneBuyHp = 0x5001, OpStoneBuySp = 0x5002, OpStatPoint = 0x105C, OpEmpowAlloc = 0x4811, OpEquip = 0x300F, OpPartyAllow = 0x3804, OpFriendConfirm = 0x5404, OpQuestGiveUp = 0x4407, OpQuestRewardSelect = 0x4411, OpReloc = 0x300B, OpSplit = 0x300D, OpAreaEntryAck = 0x6C06, OpProduceCast = 0x2035, OpProductField = 0x4822, OpPitchTent = 0x2027, OpFoldTent = 0x202A, OpBagSort = 0x304A, OpUpgrade = 0x3017,
         OpLoginComplete = 0x1803;
@@ -1204,6 +1217,8 @@ public static class IntentEncoder
     /// <summary>NPCCLICK {handle}.</summary>
     public static Intent NpcClick(ushort handle, int actionId) { Span<byte> b = stackalloc byte[2]; BinaryPrimitives.WriteUInt16LittleEndian(b, handle); return Make(OpNpcClick, actionId, b); }
     /// <summary>ITEM_PICK {handle}.</summary>
+    /// <summary>NC_ACT_GATHERSTART_REQ {objhandle u16} (ACT 0x2D).</summary>
+    public static Intent GatherStart(ushort handle, int actionId) { Span<byte> b = stackalloc byte[2]; BinaryPrimitives.WriteUInt16LittleEndian(b, handle); return Make(OpGatherStart, actionId, b); }
     public static Intent Pick(ushort handle, int actionId) { Span<byte> b = stackalloc byte[2]; BinaryPrimitives.WriteUInt16LittleEndian(b, handle); return Make(OpPick, actionId, b); }
     /// <summary>A one-byte reply (server menu / npc menu ack).</summary>
     public static Intent Reply(ushort op, byte reply, int actionId) { Span<byte> b = [reply]; return Make(op, actionId, b); }

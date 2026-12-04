@@ -1365,6 +1365,17 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public int StoneSp() => One(ActionKind.StoneSp, 1, 0, IntentEncoder.Raw(IntentEncoder.OpStoneSp, default, -1));
     /// <summary>Pick up a drop.</summary>
     [LuaFn] public int Loot(int h) => One(ActionKind.Loot, h, 0, IntentEncoder.Pick((ushort)h, -1));
+    /// <summary>Gather a node (herb, ore, wood) in reach: as the real client does it - target it, STOP where we stand, then
+    /// GATHERSTART_REQ; the game ends it (GATHERCOMPLETE_ACK) and the node drops its items for <see cref="Loot"/>. The client
+    /// sends it only with the node type's gather skill learned (Gather.shn GatherID) and not riding (GatheringTask).</summary>
+    [LuaFn]
+    public int Gather(int h)
+    {
+        var (x, y) = Ctx.World.Self.Pos;
+        _gather[0] = IntentEncoder.Target((ushort)h, -1); _gather[1] = IntentEncoder.Stop((uint)x, (uint)y, -1); _gather[2] = IntentEncoder.GatherStart((ushort)h, -1);
+        return Ctx.Actions.Issue(ActionKind.Gather, CallingLayer, h, 0, _gather).Value;
+    }
+    private readonly Intent[] _gather = new Intent[3];
     /// <summary>Revive (procedure).</summary>
     [LuaFn] public int Revive() => Id(Ctx.Procedures.Start(new ReviveProcedure(), ActionKind.Revive, CallingLayer, Ctx));
     /// <summary>Say a chat line.</summary>
