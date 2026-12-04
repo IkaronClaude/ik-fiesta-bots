@@ -829,12 +829,19 @@ public sealed class CombatController
             for (var i = 0; i < learned.Count; i++)
             {
                 var a = ctx.Data.Skill(learned[i]);
-                if (a is null || a.DelayGroup <= 0 || a.StaNameA is not { Length: > 1 }) continue;
+                if (a is null || a.DelayGroup <= 0) continue;
+                // ... and with no state, ranks of one damage skill: Magic Burst [01] (126-320) was cast beside a learned
+                // [03] (347-869) of the same group and cooldown, and spent it - the stateless were never compared (L1Mage
+                // EldGbl02 12:12). Damage skills only, and area with area (a single-target and an area skill of one group
+                // are no ranks of each other)
+                var stateless = a.StaNameA is not { Length: > 1 };
+                if (stateless && a.MaxWc + a.MaxMa <= 0) continue;
                 for (var j = 0; j < learned.Count; j++)
                 {
                     if (i == j) continue;
                     var b = ctx.Data.Skill(learned[j]);
                     if (b is null || b.DelayGroup != a.DelayGroup || b.StaNameA != a.StaNameA) continue;
+                    if (stateless && (b.Area > 0) != (a.Area > 0)) continue;
                     if (b.MaxWc + b.MaxMa > a.MaxWc + a.MaxMa) { _superseded.Add(a.Id); break; }
                 }
             }
