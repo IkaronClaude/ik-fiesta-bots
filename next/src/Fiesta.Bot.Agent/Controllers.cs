@@ -2039,6 +2039,9 @@ public sealed class AggroLearner : ILearner
     /// <summary>A run this soon after the mob came into view is the leg it was on as it came in (bot behaviour: the
     /// appearance and its move arrive together).</summary>
     public const long AppearedRunMs = 1000;
+    /// <summary>How far past its learned attack reach a caster's first stop may end and still be one aimed at us (bot
+    /// behaviour: a step's rounding).</summary>
+    public const double CasterStopMargin = 50;
     /// <inheritdoc/>
     public void Observe(in InboundEvent e, AgentContext ctx)
     {
@@ -2064,7 +2067,15 @@ public sealed class AggroLearner : ILearner
         var (px, py) = w.Self.Pos;
         double d0 = MoveController.Dist(e.A, e.B, px, py), d1 = MoveController.Dist(e.X, e.Y, px, py);
         // the sight circle sits 0.4 r ahead of the mob: one that saw us from d has r >= d / 1.4 (its facing then unknown)
-        if (d1 < d0 - 50 && d1 < 200)
+        // ... and a caster's first contact too: it stops within its own attack reach of us (learned Reach / SpellReach) and
+        // casts, it does not run in. Counted only for runs that end within 200 u, GoblinMages kept a sight of 45 u from
+        // one sample while they noticed us from ~250 u again and again - the pulls and the ring walks read them nearly
+        // blind, and L1Joker walked into one's 259 u, which brought three GoblinCaptains (EldGbl01 05:08:54, dead at 05:09:02)
+        var mob = w.Entities.MobId(s);
+        var atkReach = Math.Max(ctx.Fact(mob, MobFact.Reach) is { Samples: > 0 } rr ? rr.Value : 0,
+            ctx.Fact(mob, MobFact.SpellReach) is { Samples: > 0 } sr ? sr.Value : 0);
+        var caster = atkReach > 200 && d1 <= d0 + 1 && d1 <= atkReach + CasterStopMargin;
+        if ((d1 < d0 - 50 && d1 < 200) || caster)
         {
             var r = d0 / (1 + MobSight.SightAhead);
             ctx.Knowledge.ObserveAtLeast(w.Entities.MobId(s), MobFact.DetectRadius, r);

@@ -149,6 +149,30 @@ public class AggroLearnerTests
         Assert.Equal(280 / 1.4, e.Value, 0);
     }
 
+    /// <summary>A caster's first contact is a stop within its attack reach of us, not a run in: GoblinMages noticed L1Joker
+    /// from ~250 u while their sight read 45 u (EldGbl01 2026-12-04 05:08:54).</summary>
+    [Fact]
+    public void A_caster_that_stops_within_its_reach_of_us_teaches_its_sight_and_a_melee_mob_does_not()
+    {
+        using var t = Bot();
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ctx.World.Knowledge = t.Ctx.Knowledge;   // (the host hands the world its store; TestBot does not)
+        t.Ctx.Knowledge.ObserveAtLeast(1, MobFact.Reach, 280);
+        t.Ev(InboundKind.EntityAppeared, h: 3010, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 259), y: (uint)py);
+        t.Ev(InboundKind.EntityAppeared, h: 3011, a: (long)EntityKind.Mob, b: 2, x: (uint)(px - 259), y: (uint)py);
+        t.Tick();
+        t.Clock.NowMs += 5000; t.Tick();
+        // each steps 2 u toward us and stops there
+        t.Ev(InboundKind.EntityMoved, h: 3010, h2: 1, a: (uint)(px + 259), b: (uint)py, x: (uint)(px + 257), y: (uint)py, c: 110);
+        t.Tick();
+        t.Ev(InboundKind.EntityMoved, h: 3011, h2: 1, a: (uint)(px - 259), b: (uint)py, x: (uint)(px - 257), y: (uint)py, c: 110);
+        t.Tick();
+        var e = t.Ctx.Knowledge.Mob(1, MobFact.DetectRadius);
+        Assert.Equal(1, e.Samples);
+        Assert.Equal(259 / 1.4, e.Value, 0);
+        Assert.Equal(0, t.Ctx.Knowledge.Mob(2, MobFact.DetectRadius).Samples);
+    }
+
     [Fact]
     public void A_mob_that_comes_into_view_running_teaches_nothing()
     {
