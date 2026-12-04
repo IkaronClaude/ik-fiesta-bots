@@ -82,10 +82,15 @@ public static class Burst
     }
 
     /// <summary>May a fight with this type be a kite: we have the kite skill (<see cref="HasKiteSkill"/>), the type never caught
-    /// us on one (CombatStats.NoKite) and does not hit from beyond its swing (a learned spell reach past its melee reach).</summary>
+    /// us on one (CombatStats.NoKite), does not hit from beyond its swing (a learned spell reach past its melee reach), and
+    /// never rooted, stunned or feared us with its hits (the economy record's Roots / DisabledShare): a kite runs, and a hold
+    /// stops it among the train. L1Archer kited three GiantElvenTrees and a pack with Noxes - their entangles had held it
+    /// before (Nox 3 times) - and died rooted under both (EldSleep01 19:12:48, EldPriDn01 19:22:12).</summary>
     public static bool Kites(AgentContext ctx, int mobId)
     {
         if (ctx.World.Fight.NoKite(mobId) || !HasKiteSkill(ctx)) return false;
+        var rec = ctx.World.Economy.Mob(mobId);
+        if (rec.Roots > 0 || rec.DisabledShare > 0) return false;
         var sr = ctx.Fact(mobId, MobFact.SpellReach);
         var re = ctx.Fact(mobId, MobFact.Reach);
         return !(sr.Samples > 0 && sr.Value > 0 && sr.Value > (re.Samples > 0 ? re.Value : 0));
