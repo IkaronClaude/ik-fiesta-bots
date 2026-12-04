@@ -145,6 +145,24 @@ public sealed class SelfState
         }
         return s;
     }
+    /// <summary>Ms until the damage over time ticking on us now ends: the longest time left of the states still ticking
+    /// (DotDps's test), int.MaxValue when one's end is not known, 0 none. A 301 s StaMob4Poison took ~130 HP every 3 s while
+    /// the tent gave ~125 back, and NextA rested 4 min at ~35 % for nothing (EldFor01 12:37-12:41).</summary>
+    public long DotLeftMs(long now)
+    {
+        long best = 0;
+        foreach (var kv in _dots)
+        {
+            var (first, last, _, n) = kv.Value;
+            if (n < 2 || last <= first) continue;
+            var gap = (last - first) / (double)(n - 1);
+            if (now - last > gap * 1.5) continue;
+            var left = AbstateLeftMs(kv.Key, now);
+            if (left == long.MaxValue) return int.MaxValue;
+            if (left > best) best = left;
+        }
+        return best;
+    }
     /// <summary>Last time we hit something (ms), -1 never.</summary>
     public long LastHitOutAt { get; internal set; } = -1;
     /// <summary>Resting in the tent (pitched, acked by the server): HP and SP come back; the character cannot act.</summary>
