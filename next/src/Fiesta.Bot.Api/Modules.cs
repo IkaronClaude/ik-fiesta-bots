@@ -864,6 +864,8 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>May a fight with this type be a kite (Burst.Kites): the kite skill learned, never caught us on one, no spell
     /// reach past its swing, never rooted / stunned / feared us.</summary>
     [LuaFn] public bool Kites(int mobId) => mobId >= 0 && Fiesta.Bot.Api.Burst.Kites(Ctx, mobId);
+    /// <summary>Why this type is no kite ('' when it is one): the reason and its measure (Burst.KiteRefusal).</summary>
+    [LuaFn(Alloc = Alloc.LuaString)] public string KiteRefusal(int mobId) => mobId < 0 ? "" : Fiesta.Bot.Api.Burst.KiteRefusal(Ctx, mobId) ?? "";
     private WorldState W => Ctx.World;
     /// <summary>Are we clearly faster than h (its run speed from MobInfo over ours below MobSight.OutrunRatio) and out of
     /// its reach (its learned swing or spell reach, MobSight.Reach)? A rider passes such a mob: it may see us, it cannot
