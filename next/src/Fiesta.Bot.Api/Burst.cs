@@ -664,8 +664,11 @@ public static class Burst
         }
         // (a stun that kills sooner sets the time to die: the flee's question as well - 'window everywhere')
         if (stunDeath >= 0 && stunDeath < hi) hi = stunDeath;
-        // the prediction the plan's pace is measured on (its unscaled time from our first hit to the kill: CombatStats.KillPace)
-        if (commit && !double.IsPositiveInfinity(killedAt) && !double.IsNaN(firstDmgAt) && killedAt > firstDmgAt)
+        // the prediction the plan's pace is measured on (its unscaled time from our first hit to the kill: CombatStats.KillPace),
+        // whatever the decision: the time to kill does not depend on it, and a fight backed off and won anyway is the one the
+        // pace most needs - L1Joker committed once in 19 decisions (it would have reached 10 samples in hours) and backed off
+        // a KingCall predicted at 7.2 s that it then killed in 3 s (EldPri02 14:55:22)
+        if (!double.IsPositiveInfinity(killedAt) && !double.IsNaN(firstDmgAt) && killedAt > firstDmgAt)
             w.Entities.PredictKill(slot, (killedAt - firstDmgAt) / pace);
         return new(commit, killedAt, hi, first, steps, why, unknown, allDeadAt);
 
