@@ -883,7 +883,7 @@ public sealed class CombatController
     }
 
     /// <summary>Cast a skill at an object; sequencing (target, mode, stop, face) is handled here.</summary>
-    public ActionId Cast(int skillId, int targetHandle, byte layer, AgentContext ctx)
+    public ActionId Cast(int skillId, int targetHandle, byte layer, AgentContext ctx, bool onRun = false)
     {
         if (_rsPhase != 0) return ctx.Actions.Refuse(ActionKind.Cast, layer, LocalRefusal.Moving);   // the re-sync holds the legs
         var why = GameRules.CanUse(ctx, skillId, targetHandle);
@@ -898,7 +898,9 @@ public sealed class CombatController
         EnsureMode(ctx, buf, ref n, -1);
         // the client stops before a cast, except a moving skill (ActiveSkill IsMovingSkill) cast on the way somewhere else:
         // one cast while walking into the target's range stops first too (its STOP_REQ before the cast)
-        if (ctx.Move.Moving && (!sk.IsMovingSkill || Approaching(ctx, targetHandle))) { ctx.Move.Stop(ctx); }
+        // ... but not a cast on a run of our own (onRun: a kite's or a flight's leg) that happens to head the target's way: a
+        // kite's Nature's Mist into a group at its side drew a STOP the moment its leg pointed there (L1Archer 21:23:35)
+        if (ctx.Move.Moving && (!sk.IsMovingSkill || (!onRun && Approaching(ctx, targetHandle)))) { ctx.Move.Stop(ctx); }
         // inside an instance, while our swings on this target land, we already face it (the swing stream turns us): the
         // face step's MOVERUN is refused in tight rooms and turns us away again (all casts refused 0x0FCA there)
         else if (ctx.World.Map.IsInstance && Bashing && BashTarget == targetHandle && LastSwingAt >= 0 && ctx.Now - LastSwingAt < 2500) { }

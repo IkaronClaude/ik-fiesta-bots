@@ -1264,6 +1264,9 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
     private int One(ActionKind k, long a0, long a1, in Intent i) { _one[0] = i; return Ctx.Actions.Issue(k, CallingLayer, a0, a1, _one).Value; }
     /// <summary>Cast at an object (target/mode/face/stop sequencing included).</summary>
     [LuaFn] public int Cast(int skill, int h) => Id(Ctx.Combat.Cast(skill, h, CallingLayer, Ctx));
+    /// <summary>As <see cref="Cast"/>, on a run of our own (a kite, a flight): a moving skill is not stopped for because the leg
+    /// heads the target's way (only the client's own walk into range stops for it).</summary>
+    [LuaFn] public int CastOnRun(int skill, int h) => Id(Ctx.Combat.Cast(skill, h, CallingLayer, Ctx, onRun: true));
     /// <summary>Ground cast.</summary>
     [LuaFn] public int CastAt(int skill, double x, double y) => Id(Ctx.Combat.CastAt(skill, x, y, CallingLayer, Ctx));
     /// <summary>Auto-attack h (walk into bash reach first).</summary>
