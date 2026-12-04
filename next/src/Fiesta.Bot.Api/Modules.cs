@@ -1376,6 +1376,42 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
         return Ctx.Actions.Issue(ActionKind.Gather, CallingLayer, h, 0, _gather).Value;
     }
     private readonly Intent[] _gather = new Intent[3];
+    /// <summary>The gather kind of an entity (Gather.shn Type: 0 herbing, 1 mining, 2 woodcutting), -1 when it is no gather
+    /// object (GameRules.GatherKind of its MobInfo Type).</summary>
+    [LuaFn]
+    public int GatherKind(int h)
+    {
+        var s = Ctx.World.Entities.SlotOf(h);
+        return s >= 0 && Ctx.Data.Mob(Ctx.World.Entities.MobId(s)) is { } m ? GameRules.GatherKind(m.Type) : -1;
+    }
+    /// <summary>Can we gather this node now, as the client decides before it sends one (GatheringTask::DirectMessage):
+    /// 0 yes; 1 no gather object; 2 its gather skill not learned (Gather.shn GatherID); 3 none of its tools in the bag
+    /// (NeededTool0-2); 4 riding.</summary>
+    [LuaFn]
+    public int GatherBlock(int h)
+    {
+        var kind = GatherKind(h);
+        if (kind < 0 || Ctx.Data is not ClientData cd || cd.Gather(kind) is not { } g) return 1;
+        if (!Ctx.World.Skills.Has(g.Skill)) return 2;
+        if (g.Tools.Length > 0)
+        {
+            var has = false;
+            foreach (var tool in g.Tools) if (Ctx.World.Bag.Count(tool) > 0) { has = true; break; }
+            if (!has) return 3;
+        }
+        return Ctx.World.Self.Mounted ? 4 : 0;
+    }
+    /// <summary>The gather skill a kind needs (Gather.shn GatherID), -1 unknown.</summary>
+    [LuaFn] public int GatherSkill(int kind) => Ctx.Data is ClientData cd && cd.Gather(kind) is { } g ? g.Skill : -1;
+    /// <summary>The cheapest tool (by its client BuyPrice) a kind needs, -1 none needed or unknown.</summary>
+    [LuaFn]
+    public int GatherTool(int kind)
+    {
+        if (Ctx.Data is not ClientData cd || cd.Gather(kind) is not { } g) return -1;
+        int best = -1; long price = long.MaxValue;
+        foreach (var t in g.Tools) if (cd.Item(t) is { } it && it.BuyPrice > 0 && it.BuyPrice < price) { best = t; price = it.BuyPrice; }
+        return best;
+    }
     /// <summary>Revive (procedure).</summary>
     [LuaFn] public int Revive() => Id(Ctx.Procedures.Start(new ReviveProcedure(), ActionKind.Revive, CallingLayer, Ctx));
     /// <summary>Say a chat line.</summary>

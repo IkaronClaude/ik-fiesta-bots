@@ -1511,6 +1511,10 @@ public static class GameRules
     public static readonly HashSet<int> GatherTypes = [8, 9, 10, 21, 22];
     /// <summary>Is the entity in slot sl a gather object (herb, flower, tree: it never attacks, sees or chases)?</summary>
     public static bool IsGather(AgentContext ctx, int sl) => ctx.Data.Mob(ctx.World.Entities.MobId(sl)) is { } m && GatherTypes.Contains(m.Type);
+    /// <summary>The gather kind of a MobInfo Type (Gather.shn Type), as the client's GatherInfoTable::MapMobTypeToGatherType
+    /// maps it for a resource: MT_HERB 9 / MT_BOX_HERB 21 herbing (0), MT_WOOD 10 woodcutting (2), the rest (MT_MINE 8,
+    /// MT_BOX_MINE 22) mining (1); -1 for a type that is no gather object.</summary>
+    public static int GatherKind(int mobType) => !GatherTypes.Contains(mobType) ? -1 : mobType is 9 or 21 ? 0 : mobType == 10 ? 2 : 1;
     /// <summary>Maximum distance between our move's `from` and the game's position.</summary>
     public const double MoveFromTolerance = 200;
     /// <summary>A mob further than this from its spawn stops acquiring new targets.</summary>
