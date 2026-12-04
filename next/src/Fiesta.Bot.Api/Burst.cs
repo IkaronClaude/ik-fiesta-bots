@@ -511,7 +511,8 @@ public static class Burst
 
         // (the model's own inputs first: the target's HP and the swing's credited damage and interval)
         sequence?.Append(" [hp ").Append(mobHp.ToString("0")).Append(", swing ").Append(swingDmg.ToString("0")).Append(" every ")
-            .Append(swingIv.ToString("0.00")).Append(" s, kill pace x").Append(pace.ToString("0.00")).Append(" over ").Append(f.KillPace.N).Append(']');
+            .Append(swingIv.ToString("0.00")).Append(" s, kill pace x").Append(pace.ToString("0.00")).Append(" over ").Append(f.KillPace.N)
+            .Append(", incoming x").Append(f.IncomingPaceFactor.ToString("0.00")).Append(" over ").Append(f.IncomingPace.N).Append(']');
         double t = 0, left = on > 0 ? pHp[order[0]] : mobHp, sp = w.Self.Sp; var steps = 0; var first = -1; var killedAt = double.PositiveInfinity;
         var firstDmgAt = double.NaN;
         var cur = 0; var allDeadAt = double.PositiveInfinity;
