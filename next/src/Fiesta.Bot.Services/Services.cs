@@ -1010,7 +1010,7 @@ public sealed record Estimate(double Value, double Low, double High, int Samples
 /// <summary>What a mob estimator tracks.</summary>
 public enum MobFact : byte
 {
-    DetectRadius, ChaseDistance, Reach, AttackInterval, Armour, MagicResist, HitAvg, HitMax,
+    DetectRadius, ChaseRange, Reach, AttackInterval, Armour, MagicResist, HitAvg, HitMax,
     /// <summary>Ms after a mob spawns in view during which skills at it are refused (0x0FCD): the ages of refused casts
     /// (lower bounds). Mob id -1 holds the value over all mobs (for mobs never fought).</summary>
     SpawnRefused,

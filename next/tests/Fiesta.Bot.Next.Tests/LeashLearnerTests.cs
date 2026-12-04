@@ -27,14 +27,43 @@ public class LeashLearnerTests
         // it runs at us from its spot (5400,5000) ...
         t.Ev(InboundKind.EntityMoved, h: 3000, h2: 1, a: 5400, b: 5000, x: (uint)(px + 6), y: (uint)(py - 4), c: 138);
         t.Tick();
-        Assert.Equal(0, t.Ctx.Knowledge.Mob(mob, MobFact.ChaseDistance).Samples);
+        Assert.Equal(0, t.Ctx.Knowledge.Mob(mob, MobFact.ChaseRange).Samples);
         // ... and, out of its sight of us (we outran it), turns and runs back home - away from us
         double tx = px + (5400 - px) * 0.9, ty = py + (5000 - py) * 0.9;
         t.Ev(InboundKind.EntityMoved, h: 3000, h2: 1, a: (uint)tx, b: (uint)ty, x: 5400, y: 5000, c: 138);
         t.Tick();
-        var e = t.Ctx.Knowledge.Mob(mob, MobFact.ChaseDistance);
+        var e = t.Ctx.Knowledge.Mob(mob, MobFact.ChaseRange);
         Assert.Equal(1, e.Samples);
         Assert.Equal(Math.Sqrt((5400 - (uint)tx) * (5400 - (uint)tx) + (5000 - (uint)ty) * (5000 - (uint)ty)), e.Value, 1);
+    }
+
+    /// <summary>A hit moves the spot a chase range counts from: a KingCall ridden 818 u for a pull-out turned home after
+    /// 673 u while the figure taken from chase starts read 2051 u (L1Joker, EldPri01 11:37:22).</summary>
+    [Fact]
+    public void A_chaser_hit_on_the_way_counts_its_range_from_the_hit_and_its_run_home_ends_at_its_home()
+    {
+        using var t = Near(3004, 5400, 5000);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        var en = t.Ctx.World.Entities; var sl = en.SlotOf(3004);
+        var mob = en.MobId(sl);
+        t.Ev(InboundKind.EntityMoved, h: 3004, h2: 1, a: 5400, b: 5000, x: (uint)(px + 6), y: (uint)(py - 4), c: 138);
+        t.Tick();
+        // (standing beside us)
+        t.Ev(InboundKind.EntityMoved, h: 3004, h2: 1, a: (uint)(px + 6), b: (uint)(py - 4), x: (uint)(px + 6), y: (uint)(py - 4), c: 138);
+        t.Tick();
+        // we hit it where it stands beside us
+        t.Ev(InboundKind.Damage, h: t.Ctx.World.Self.Handle, h2: 3004, a: 50, b: 400);
+        t.Tick();
+        var (hx, hy) = en.ChaseAnchor(sl);
+        Assert.True(Math.Abs(hx - (px + 6)) < 2 && Math.Abs(hy - (py - 4)) < 2, $"the anchor moved to the hit: ({hx:0},{hy:0})");
+        // ... it turns home half-way back, out of its sight of us
+        double tx = px + (5400 - px) * 0.5, ty = py + (5000 - py) * 0.5;
+        t.Ev(InboundKind.EntityMoved, h: 3004, h2: 1, a: (uint)tx, b: (uint)ty, x: 5400, y: 5000, c: 138);
+        t.Tick();
+        var e = t.Ctx.Knowledge.Mob(mob, MobFact.ChaseRange);
+        Assert.Equal(1, e.Samples);
+        Assert.Equal(Math.Sqrt((hx - (uint)tx) * (hx - (uint)tx) + (hy - (uint)ty) * (hy - (uint)ty)), e.Value, 1);
+        Assert.Equal((5400.0, 5000.0), en.ChaseAnchor(sl));
     }
 
     [Fact]
@@ -49,7 +78,7 @@ public class LeashLearnerTests
         double tx = px + (5400 - px) * 0.1, ty = py + (5000 - py) * 0.1;
         t.Ev(InboundKind.EntityMoved, h: 3002, h2: 1, a: (uint)(px + 6), b: (uint)(py - 4), x: (uint)tx, y: (uint)ty, c: 138);
         t.Tick();
-        Assert.Equal(0, t.Ctx.Knowledge.Mob(mob, MobFact.ChaseDistance).Samples);
+        Assert.Equal(0, t.Ctx.Knowledge.Mob(mob, MobFact.ChaseRange).Samples);
     }
 
     [Fact]
@@ -58,7 +87,7 @@ public class LeashLearnerTests
         using var t = Near(3003, 5400, 5000);
         var (px, py) = t.Ctx.World.Self.Pos;
         var mob = t.Ctx.World.Entities.MobId(t.Ctx.World.Entities.SlotOf(3003));
-        t.Ctx.Knowledge.ObserveAtLeast(mob, MobFact.ChaseDistance, 1200);
+        t.Ctx.Knowledge.ObserveAtLeast(mob, MobFact.ChaseRange, 1200);
         // it runs at us from its spot: its chase began there
         t.Ev(InboundKind.EntityMoved, h: 3003, h2: 1, a: 5400, b: 5000, x: (uint)(px + 6), y: (uint)(py - 4), c: 138);
         t.Tick();
@@ -94,7 +123,7 @@ public class LeashLearnerTests
         t.Tick();
         t.Ev(InboundKind.EntityMoved, h: 3001, h2: 1, a: (uint)(px + 6), b: (uint)(py - 4), x: (uint)(px + 2), y: (uint)py, c: 138);
         t.Tick();
-        Assert.Equal(0, t.Ctx.Knowledge.Mob(mob, MobFact.ChaseDistance).Samples);
+        Assert.Equal(0, t.Ctx.Knowledge.Mob(mob, MobFact.ChaseRange).Samples);
     }
 }
 

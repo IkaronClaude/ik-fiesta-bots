@@ -737,7 +737,7 @@ public static class ObservationEndpoints
             double[] A(Estimate e) => [e.Value, e.Low, e.High, e.Samples, e.Sd];   // sd -1: no spread kept yet
             return Results.Json(new
             {
-                mobId, name = h.Data.Mob(mobId)?.Name, detect = A(E(MobFact.DetectRadius)), leash = A(E(MobFact.ChaseDistance)), reach = A(E(MobFact.Reach)), spellReach = A(E(MobFact.SpellReach)),
+                mobId, name = h.Data.Mob(mobId)?.Name, detect = A(E(MobFact.DetectRadius)), leash = A(E(MobFact.ChaseRange)), reach = A(E(MobFact.Reach)), spellReach = A(E(MobFact.SpellReach)),
                 interval = A(E(MobFact.AttackInterval)), hit = A(E(MobFact.HitAvg)),
             }, Http.Json);
         });

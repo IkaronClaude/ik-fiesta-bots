@@ -474,11 +474,10 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
     public double LeashLeft(int h)
     {
         var sl = W.Entities.SlotOf(h); if (sl < 0) return -1;
-        var chase = MobSight.ChaseDistance(Ctx, W.Entities.MobId(sl));
+        var chase = MobSight.ChaseRange(Ctx, W.Entities.MobId(sl));
         if (chase < 0) return -1;
-        // measured from where its chase began (LeashLearner's anchor), else where we last hit it
-        if ((W.Entities.ChaseFrom(sl) ?? W.Entities.LastHitPos(sl)) is not { } a) return -1;
-        var (ax, ay) = a;
+        // measured from its chase anchor: where it was last hit, else its home (EntityTable.ChaseAnchor)
+        var (ax, ay) = W.Entities.ChaseAnchor(sl);
         var (x, y) = W.Entities.Pos(sl, Ctx.Now);
         return GameRules.LeashLeft(x, y, ax, ay, chase);
     }
@@ -592,8 +591,8 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
             if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) == 0) continue;
             var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
             cxs[c] = mx; cys[c] = my; cd[c] = MoveController.Dist(mx, my, px, py);
-            var (ax, ay) = W.Entities.ChaseFrom(s[i]) ?? W.Entities.LastHitPos(s[i]) ?? (mx, my);
-            axs[c] = ax; ays[c] = ay; lim[c] = MobSight.ChaseDistance(Ctx, W.Entities.MobId(s[i]));
+            var (ax, ay) = W.Entities.ChaseAnchor(s[i]);
+            axs[c] = ax; ays[c] = ay; lim[c] = MobSight.ChaseRange(Ctx, W.Entities.MobId(s[i]));
             // the shortest run that leaves its leash circle (we are inside it while it chases)
             if (lim[c] >= 0) need = Math.Max(need, lim[c] - MoveController.Dist(ax, ay, px, py) + GameRules.PlayerBody);
             c++;
@@ -2741,7 +2740,7 @@ public sealed partial class KnowModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Detect radius.</summary>
     [LuaFn] public (double V, double Lo, double Hi, int N) Detect(int mobId) => E(mobId, MobFact.DetectRadius);
     /// <summary>Chase distance.</summary>
-    [LuaFn] public (double V, double Lo, double Hi, int N) Leash(int mobId) => E(mobId, MobFact.ChaseDistance);
+    [LuaFn] public (double V, double Lo, double Hi, int N) Leash(int mobId) => E(mobId, MobFact.ChaseRange);
     /// <summary>Attack reach.</summary>
     [LuaFn] public (double V, double Lo, double Hi, int N) Reach(int mobId) => E(mobId, MobFact.Reach);
     /// <summary>How far its skills reached us (lower bounds; a caster mob's spell range).</summary>
