@@ -73,14 +73,17 @@ public class GatherTests
         Assert.Equal(new ushort[] { IntentEncoder.OpTarget, IntentEncoder.OpStop, IntentEncoder.OpGatherStart }, t.Sent.Where(o => o is IntentEncoder.OpTarget or IntentEncoder.OpStop or IntentEncoder.OpGatherStart).ToArray());
         t.Ev(InboundKind.GatherStartAck, h: 7993, a: 0x0B01, b: 0xFFFF); t.Tick();
         Assert.True(t.Ctx.Actions.Get(new ActionId(a)).Pending);                     // started: the game has not ended it yet
+        Assert.Contains(IntentEncoder.OpGatherComplete, t.Sent);                      // ... and the gather bar is pressed at once
         t.Ev(InboundKind.GatherCompleteAck, h: 7993, a: 0x0B01); t.Tick();
         Assert.Equal(ActionState.Acked, t.Ctx.Actions.Get(new ActionId(a)).State);
 
         // a start the game refuses (no gather skill, a tool missing, out of reach) is the action's refusal, with its code
         var b = act.Gather(7993);
         t.Tick();
+        t.Sent.Clear();
         t.Ev(InboundKind.GatherStartAck, h: 7993, a: 0x0B02, b: 0xFFFF); t.Tick();
         Assert.Equal(ActionState.Refused, t.Ctx.Actions.Get(new ActionId(b)).State);
+        Assert.DoesNotContain(IntentEncoder.OpGatherComplete, t.Sent);                // (nothing to end)
     }
 }
 
