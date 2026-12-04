@@ -1626,24 +1626,32 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     /// our class, the highest demand level at most ours, the best <see cref="GearScore"/> of that level; -1 none. (By
     /// level first: the level-1 tutorial shirt outscores the level-2 Novice Shirt but no shop sells it.) Cached per (slot, level,
     /// class), so a readiness check costs a lookup.</summary>
+    /// <remarks>... among the pieces that score above the one we wear (GearScore), when any does: by level first alone, the
+    /// top-level buyable ring scored below L1Joker's worn Metal Ring (lv 30) and hid the lv-46 Brave Ring of Elderine (+50
+    /// stat points against +6) - readiness read 'gap 0' in every slot and no shop was ever searched for its jewelry (lv 52,
+    /// lv-10-30 jewelry, 2026-12-04). None above: the old answer (the top level's best), which readiness reads as gap 0.</remarks>
     [LuaFn]
     public int BestWearable(int equipSlot)
     {
         var lv = Ctx.World.Self.Level; var cls = Ctx.World.Self.ClassId;
-        var key = ((long)equipSlot << 32) | ((long)lv << 16) | (uint)(cls & 0xFFFF);
+        var worn = Equipped(equipSlot);
+        var key = (equipSlot, lv, cls, worn);
         if (_bestWearable.TryGetValue(key, out var hit)) return hit;
-        var best = -1; var bestLv = -1; var bestScore = double.MinValue;
+        var wornScore = worn >= 0 ? GearScore(worn) : double.MinValue;
+        int best = -1, bestLv = -1, up = -1, upLv = -1; double bestScore = double.MinValue, upScore = double.MinValue;
         if (Ctx.Data is ClientData cd)
             foreach (var i in cd.AllItems)
                 if (i.Equip == equipSlot && i.BuyPrice > 0 && i.DemandLevel <= lv && cd.ClassAllowed(i.UseClass, cls) != false)
                 {
                     var sc = GearScore(i.Id);
                     if (i.DemandLevel > bestLv || (i.DemandLevel == bestLv && sc > bestScore)) { best = i.Id; bestLv = i.DemandLevel; bestScore = sc; }
+                    if (sc > wornScore && (i.DemandLevel > upLv || (i.DemandLevel == upLv && sc > upScore))) { up = i.Id; upLv = i.DemandLevel; upScore = sc; }
                 }
-        _bestWearable[key] = best;
-        return best;
+        var r = up >= 0 ? up : best;
+        _bestWearable[key] = r;
+        return r;
     }
-    private readonly Dictionary<long, int> _bestWearable = new();
+    private readonly Dictionary<(int Slot, int Level, int Class, int Worn), int> _bestWearable = new();
 
     /// <summary>Is the item an upgrade over what it would replace (usable by our class at our level)? See
     /// <see cref="UpgradeGain"/>.</summary>
