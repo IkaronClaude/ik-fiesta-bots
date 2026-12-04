@@ -1700,18 +1700,28 @@ public sealed class DangerLearner : ILearner
     private int _attackers, _mobLevel = -1;
     private readonly List<int> _mobTypes = new();
     private (int Map, int Cx, int Cy) _cell = (-1, 0, 0);
+    private double _cellX, _cellY;
+    private long _cellAt = -1;
 
     /// <inheritdoc/>
     public void Observe(in InboundEvent e, AgentContext ctx)
     {
         var w = ctx.World; var self = w.Self;
         if (e.Kind is InboundKind.MapLink or InboundKind.MapLoginAck) { _fight = false; _lastHp = -1; _cell = (-1, 0, 0); return; }
-        // the passes the marks are read against (WorldAtlas.AddPass): one for each pass cell we come into, alive and in the world
+        // the passes the marks are read against (WorldAtlas.AddPass): one for each pass cell we leave, alive and in the world,
+        // with no hit taken while we were in it - a pass that was hit (a fight, a flight under a chaser) is the bad outcome a
+        // mark records, not a safe one. Counted on entry, L1Joker's own loop through EldPri01's PriDn01 gate - in, hit by
+        // KingCall1stBrother, back out, again - added passes that diluted its own deaths there to 0.01 a pass (02:15-02:18)
         if (self.InWorld && !self.Dead && w.Map.MapId >= 0)
         {
             var (px, py) = self.Pos;
             var cell = (w.Map.MapId, (int)Math.Floor(px / WorldAtlas.PassCell), (int)Math.Floor(py / WorldAtlas.PassCell));
-            if (cell != _cell) { _cell = cell; ctx.Atlas.AddPass(cell.Item1, px, py, SystemClock.UnixMs(ctx.Now), self.Level); }
+            if (cell != _cell)
+            {
+                if (_cell.Map == cell.Item1 && _cellAt >= 0 && self.LastHitAt < _cellAt)
+                    ctx.Atlas.AddPass(_cell.Map, _cellX, _cellY, SystemClock.UnixMs(ctx.Now), self.Level);
+                _cell = cell; _cellX = px; _cellY = py; _cellAt = ctx.Now;
+            }
         }
         if (e.Kind == InboundKind.DeadMenu)
         {
