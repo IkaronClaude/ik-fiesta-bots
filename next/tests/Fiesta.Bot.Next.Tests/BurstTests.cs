@@ -1569,3 +1569,25 @@ public class HotMeasureTests
         f.HotLinePct = 80; Assert.Equal(80, f.HotLinePct);
     }
 }
+
+/// <summary>A type one of whose hits on us was as big as our whole HP beats us one on one, whatever the averages say
+/// (GiantElvenTree's 1,474 on L1Cleric's 1,474 HP, EldFor01 22:54:09).</summary>
+public class OneShotTests
+{
+    [Fact]
+    public void A_type_that_hit_us_for_our_whole_hp_beats_us()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Cleric", 1, 1, 10);
+        t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 100000, 0, 500, 0] }), 0, 0);
+        for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000);
+        for (var i = 0; i < 40; i++) t.Ctx.Knowledge.SampleHitOn(1, "Cleric", 5);
+        t.Tick();
+        Assert.False(Burst.OneOnOne(t.Ctx, 1).Stronger);
+        t.Ctx.Knowledge.SampleHitOn(1, "Cleric", 1000);
+        t.Tick();
+        Assert.True(Burst.OneOnOne(t.Ctx, 1).Stronger);
+    }
+}
