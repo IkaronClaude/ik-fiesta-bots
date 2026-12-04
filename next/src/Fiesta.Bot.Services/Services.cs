@@ -72,6 +72,9 @@ public sealed record ActiveSkillRow(int Id, string InxName, string Name, int Ste
     public int Last { get; init; }
     /// <summary>ActiveSkill DemandSoul: souls on the target the skill needs and spends (0 none; the Joker's finishers).</summary>
     public int DemandSoul { get; init; }
+    /// <summary>ActiveSkill DemandSk: the InxName of the skill that must be learned before this one ('-' or empty none) - a
+    /// rank's book is refused (ITEM_USE 0x070C) while the rank before it is missing.</summary>
+    public string DemandSk { get; init; } = "";
     /// <summary>The empower points each category takes at most (ActiveSkill nIMPT and the three columns after it, in the
     /// order of the wire's SKILL_EMPOWER bitfield: damage, SP, keep time, cool time; 0 = not empowerable there).</summary>
     public (int Dmg, int Sp, int Keep, int Cool) EmpowerMax { get; init; }
@@ -606,6 +609,7 @@ public sealed class ClientData : IClientData
                 t.Str(r, "StaNameA") ?? "-", t.Str(r, "StaNameB") ?? "-", t.Str(r, "StaNameC") ?? "-", t.Str(r, "StaNameD") ?? "-")
             { SpecialIndexA = I("SpecialIndexA"), SpecialValueA = I("SpecialValueA"), MaxStep = I("MaxStep"), First = I("First"), Last = I("Last"),
               DemandSoul = t.Col("DemandSoul") >= 0 ? I("DemandSoul") : 0,
+              DemandSk = t.Col("DemandSk") >= 0 ? t.Str(r, "DemandSk") ?? "" : "",
               // (the three after nIMPT carry no name in the file: read by position)
               EmpowerMax = t.Col("nIMPT") is var ei and >= 0 && ei + 3 < t.Columns.Length
                   ? ((int)t.Num(r, ei), (int)t.Num(r, ei + 1), (int)t.Num(r, ei + 2), (int)t.Num(r, ei + 3)) : (0, 0, 0, 0),
