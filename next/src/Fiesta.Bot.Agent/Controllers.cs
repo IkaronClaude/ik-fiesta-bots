@@ -67,6 +67,9 @@ public sealed class MoveController
     public const int InstanceBlockMs = 30_000;
     /// <summary>Maximum leg length sent in one MOVERUN (longer funnel legs are split).</summary>
     public const double MaxLeg = 800;
+    /// <summary>An order arrives mid-leg (within its ArriveWithin of its point) only when more of the leg than this is left
+    /// and its radius is wider than this: a short remainder is walked out, no STOP for it (bot behaviour).</summary>
+    public const double MidLegArriveMin = 25;
     /// <summary>After a spawn (map login, link, revive) the game refuses moves for about a second (measured on the
     /// live bots: 63 % of MOVEFAILs were moves sent within 1 s of a spawn); orders wait this long.</summary>
     public const int SpawnSettleMs = 1000;
@@ -238,7 +241,23 @@ public sealed class MoveController
                 self.Pos = (_legTx, _legTy);
                 NextLeg(ctx);
             }
-            else self.Pos = (_legFx + (_legTx - _legFx) / d * t, _legFy + (_legTy - _legFy) / d * t);
+            else
+            {
+                self.Pos = (_legFx + (_legTx - _legFx) / d * t, _legFy + (_legTy - _legFy) / d * t);
+                // within the order's radius in the middle of a leg: stop here (a STOP where we stand) and arrive. Checked only
+                // at the order and between legs, an order 'to the zone's edge' (its centre, within its radius) ran a straight
+                // leg to the centre: L1Mage walked 537 u into a WereBear pack's middle and two of them landed 651 of its
+                // 857 HP in one volley (EldGbl01 08:14:08-13). Only with a real stretch of the leg left (MidLegArriveMin).
+                if (_order is { } ord && ord.ArriveWithin > MidLegArriveMin && d - t > MidLegArriveMin
+                    && Dist(self.Pos.X, self.Pos.Y, ord.X, ord.Y) <= ord.ArriveWithin)
+                {
+                    var id = _action;
+                    Stop(ctx, resolveCancelled: false);
+                    _action = id;
+                    Arrive(ctx);
+                    return;
+                }
+            }
             CheckAhead(ctx);
             return;
         }
