@@ -1371,7 +1371,12 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
     /// <summary>Fold the tent (FOLDTENT_REQ) before acting again.</summary>
     [LuaFn] public int FoldTent() => One(ActionKind.Tent, 0, 0, IntentEncoder.Raw(IntentEncoder.OpFoldTent, default, -1));
     /// <summary>HP soul stone.</summary>
-    [LuaFn] public int StoneHp() => One(ActionKind.StoneHp, 0, 0, IntentEncoder.Raw(IntentEncoder.OpStoneHp, default, -1));
+    /// <summary>Use an HP soul stone. Refused here with HP full: the game refuses one into a full bar (STONE_USEFAIL 0x5006) -
+    /// of five bots' stones on 2026-12-04 every accepted one came below max HP and the refusals at max (L1Joker 105 of its
+    /// 107), each re-sent 3 s later, the cooldown never started.</summary>
+    [LuaFn] public int StoneHp() => Ctx.World.Self.MaxHp > 0 && Ctx.World.Self.Hp >= Ctx.World.Self.MaxHp
+        ? Id(Ctx.Actions.Refuse(ActionKind.StoneHp, CallingLayer, LocalRefusal.NotReady))
+        : One(ActionKind.StoneHp, 0, 0, IntentEncoder.Raw(IntentEncoder.OpStoneHp, default, -1));
     /// <summary>SP soul stone.</summary>
     [LuaFn] public int StoneSp() => One(ActionKind.StoneSp, 1, 0, IntentEncoder.Raw(IntentEncoder.OpStoneSp, default, -1));
     /// <summary>Pick up a drop.</summary>
