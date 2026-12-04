@@ -36,6 +36,23 @@ public class ReadinessTests
         Assert.Equal(1751, items.BestWearable(12));
     }
 
+    /// <summary>Once any shop list is read, the best wearable is among what those shops sell: priced in the client data
+    /// alone, drop-only jewelry read as 'a known upgrade' and hid the real gaps (L1Mage, 2026-12-04).</summary>
+    [Fact]
+    public void Once_a_shop_list_is_read_the_best_wearable_is_one_a_shop_sells()
+    {
+        if (Client() is not { } c) return;
+        using var t = new TestBot(c);
+        t.Ctx.World.Self.Seed("m", 16, 16, 15);
+        var items = new ItemsModule(t.Ctx);
+        Assert.Equal(1504, items.BestWearable(21));
+        var ks = (KnowledgeStore)t.Ctx.Knowledge;
+        ks.ShopOpened(9001, "Rou", 0, 0);
+        ks.ShopSells(9001, 1505);
+        Assert.Equal(1505, items.BestWearable(1));    // sold: still the best
+        Assert.Equal(-1, items.BestWearable(21));     // no read shop sells boots: none known
+    }
+
     [Fact]
     public void Skills_behind_counts_class_books_up_to_our_level_and_drops_as_we_learn()
     {

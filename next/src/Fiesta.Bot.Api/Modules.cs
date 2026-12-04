@@ -1657,13 +1657,18 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     {
         var lv = Ctx.World.Self.Level; var cls = Ctx.World.Self.ClassId;
         var worn = Equipped(equipSlot);
-        var key = (equipSlot, lv, cls, worn);
+        // ... among what a shop we have read sells, once any is read: priced in the client data alone, drop-only jewelry
+        // read as 'a known upgrade' - L1Mage (lv 44, 857 HP) showed 'gear gap 13 (slot 15) to a known upgrade' for hours, a
+        // lv-43 ring no shop list holds, and its real gaps went unseen behind it (2026-12-04 08:24)
+        var offered = OfferedItems();
+        var key = (equipSlot, lv, cls, worn, offered?.Count ?? -1);
         if (_bestWearable.TryGetValue(key, out var hit)) return hit;
         var wornScore = worn >= 0 ? GearScore(worn) : double.MinValue;
         int best = -1, bestLv = -1, up = -1, upLv = -1; double bestScore = double.MinValue, upScore = double.MinValue;
         if (Ctx.Data is ClientData cd)
             foreach (var i in cd.AllItems)
-                if (i.Equip == equipSlot && i.BuyPrice > 0 && i.DemandLevel <= lv && cd.ClassAllowed(i.UseClass, cls) != false)
+                if (i.Equip == equipSlot && i.BuyPrice > 0 && i.DemandLevel <= lv && cd.ClassAllowed(i.UseClass, cls) != false
+                    && (offered is null || offered.Contains(i.Id)))
                 {
                     var sc = GearScore(i.Id);
                     if (i.DemandLevel > bestLv || (i.DemandLevel == bestLv && sc > bestScore)) { best = i.Id; bestLv = i.DemandLevel; bestScore = sc; }
@@ -1673,7 +1678,18 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
         _bestWearable[key] = r;
         return r;
     }
-    private readonly Dictionary<(int Slot, int Level, int Class, int Worn), int> _bestWearable = new();
+    private readonly Dictionary<(int Slot, int Level, int Class, int Worn, int Offered), int> _bestWearable = new();
+    // every item the shops we have read sell (host-wide, kept per ShopVersion); null while no shop list is read yet
+    private HashSet<int>? OfferedItems()
+    {
+        if (Ctx.Knowledge is not KnowledgeStore ks) return null;
+        if (_offered is not null && _offeredVersion == ks.ShopVersion) return _offered.Count > 0 ? _offered : null;
+        var set = new HashSet<int>();
+        foreach (var o in ks.ShopOffers()) set.Add(o.ItemId);
+        _offered = set; _offeredVersion = ks.ShopVersion;
+        return set.Count > 0 ? set : null;
+    }
+    private HashSet<int>? _offered; private long _offeredVersion = -1;
 
     /// <summary>Is the item an upgrade over what it would replace (usable by our class at our level)? See
     /// <see cref="UpgradeGain"/>.</summary>
