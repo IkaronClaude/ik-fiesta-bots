@@ -1400,7 +1400,8 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
         var s = Ctx.World.Entities.SlotOf(h);
         return s >= 0 && Ctx.Data.Mob(Ctx.World.Entities.MobId(s)) is { } m ? GameRules.GatherKind(m.Type) : -1;
     }
-    /// <summary>Can we gather this node now, as the client decides before it sends one (GatheringTask::DirectMessage):
+    /// <summary>Can we gather this node now, as the client decides before it sends one (GatheringTask::DirectMessage; its
+    /// skill test is Skill::IsLearnProdSkill - herbs and wood need none, GameRules.ProdSkillLearned):
     /// 0 yes; 1 no gather object; 2 its gather skill not learned (Gather.shn GatherID); 3 none of its tools in the bag
     /// (NeededTool0-2); 4 riding.</summary>
     [LuaFn]
@@ -1408,7 +1409,7 @@ public sealed partial class ActModule(AgentContext ctx) : ApiModule(ctx)
     {
         var kind = GatherKind(h);
         if (kind < 0 || Ctx.Data is not ClientData cd || cd.Gather(kind) is not { } g) return 1;
-        if (!Ctx.World.Skills.Has(g.Skill)) return 2;
+        if (!GameRules.ProdSkillLearned(Ctx, g.Skill)) return 2;
         if (g.Tools.Length > 0)
         {
             var has = false;

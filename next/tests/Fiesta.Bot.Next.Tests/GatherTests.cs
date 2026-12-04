@@ -1,6 +1,7 @@
 using Fiesta.Bot.Agent;
 using Fiesta.Bot.Api;
 using Fiesta.Bot.Protocol;
+using Fiesta.Bot.Services;
 using Xunit;
 
 namespace Fiesta.Bot.Next.Tests;
@@ -40,6 +41,21 @@ public class GatherTests
         Assert.Equal(29000, herb.Skill); Assert.Empty(herb.Tools);           // Herbalism, no tool
         Assert.Equal(29001, mine.Skill);                                       // Mining, a pickaxe in the bag
         Assert.Contains(mine.Tools, t => d.Item(t)!.InxName == "Pickaxe");
+    }
+
+    /// <summary>The client counts Herbing and WoodCutting as learned whoever we are (Skill::IsLearnProdSkill): herbs,
+    /// mushrooms and wood need no skill (operator 2026-12-04); Mining still needs its skill learned.</summary>
+    [Fact]
+    public void Herbing_and_woodcutting_need_no_learned_skill()
+    {
+        using var t = new TestBot(new ProdSkillData());
+        t.Tick(2);
+        Assert.True(GameRules.ProdSkillLearned(t.Ctx, 29000));
+        Assert.True(GameRules.ProdSkillLearned(t.Ctx, 29002));
+        Assert.False(GameRules.ProdSkillLearned(t.Ctx, 29001));
+        t.Ev(InboundKind.SkillLearned, a: 29001);
+        t.Tick();
+        Assert.True(GameRules.ProdSkillLearned(t.Ctx, 29001));
     }
 
     [Fact]
@@ -101,4 +117,27 @@ public class DropLearningTests
         Assert.Equal(6, ks2.DeathsSeen(1));
         Assert.Contains(ks2.DroppersOf(3048), x => x.Mob == 1 && x.Count == 2);
     }
+}
+
+/// <summary>The three production skills by their client names.</summary>
+public sealed class ProdSkillData : IClientData
+{
+    private readonly BurstData _b = new();
+    public MobInfoRow? Mob(int id) => _b.Mob(id);
+    public ActiveSkillRow? Skill(int id) => id switch
+    {
+        29000 => BurstData.S1 with { Id = 29000, InxName = "Herbing", Name = "Herbalism" },
+        29001 => BurstData.S1 with { Id = 29001, InxName = "Mining", Name = "Mining" },
+        29002 => BurstData.S1 with { Id = 29002, InxName = "WoodCutting", Name = "Wood Cutting" },
+        _ => _b.Skill(id),
+    };
+    public ItemInfoRow? Item(int id) => _b.Item(id);
+    public MapInfoRow? Map(int id) => _b.Map(id);
+    public MapInfoRow? Map(string mapName) => _b.Map(mapName);
+    public QuestDef? Quest(int id) => _b.Quest(id);
+    public string? Dialog(int id) => null;
+    public int ClassFamily(int classId) => 1;
+    public string ClassName(int classId) => "";
+    public IReadOnlyCollection<QuestDef> Quests => [];
+    public string Dir => "";
 }
