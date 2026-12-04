@@ -703,6 +703,29 @@ public class ActionTests
     }
 
     [Fact]
+    public void The_damage_over_time_on_us_says_how_long_it_has_left()
+    {
+        // NextA under a 301 s poison ticking ~130 every 3 s rested 4 min for nothing (EldFor01 12:37-12:41)
+        using var t = new TestBot();
+        t.Tick();
+        var me = t.Ctx.World.Self.Handle;
+        var self = new Fiesta.Bot.Api.SelfModule(t.Ctx);
+        t.Ev(InboundKind.SelfAbstate, h: me, a: 176, b: 1, c: 301000);   // StaMob4Poison on us for 301 s
+        t.Tick();
+        Assert.Equal(0, self.DotLeftMs());                                  // on us, nothing ticked yet
+        for (var i = 0; i < 3; i++)
+        {
+            t.Ev(InboundKind.Damage, h: -1, h2: me, a: 130, b: (long)t.Ctx.World.Self.Hp - 130, c: 176);
+            t.Tick(1, 3000);
+        }
+        Assert.True(self.DotDps() > 30 && self.DotDps() < 60, $"dps {self.DotDps()}");
+        var left = self.DotLeftMs();
+        Assert.True(left > 280000 && left <= 301000, $"left {left}");
+        t.Tick(1, 10000);                                                     // no tick for 10 s: it stopped
+        Assert.Equal(0, self.DotLeftMs());
+    }
+
+    [Fact]
     public void A_damage_over_time_tick_is_no_hit_for_the_rest()
     {
         // NextA, diseased for 259 s, pitched and folded its tent 8 times in Eld - every tick read as 'attacked while resting'

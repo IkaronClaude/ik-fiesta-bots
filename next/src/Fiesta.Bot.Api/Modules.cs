@@ -101,6 +101,10 @@ public sealed partial class SelfModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public long Fame() => S.Fame;
     /// <summary>Resting in the tent now (pitched and acked)?</summary>
     [LuaFn] public bool InTent() => S.TentPitched;
+    /// <summary>Damage per second of the damage over time ticking on us now (0 none).</summary>
+    [LuaFn] public double DotDps() => S.DotDps(Ctx.Now);
+    /// <summary>Ms until the damage over time ticking on us ends (int.MaxValue unknown, 0 none).</summary>
+    [LuaFn] public long DotLeftMs() => S.DotLeftMs(Ctx.Now);
     /// <summary>Instance map?</summary>
     [LuaFn] public bool IsInstance() => Ctx.World.Map.IsInstance;
     /// <summary>Facing unit vector.</summary>
