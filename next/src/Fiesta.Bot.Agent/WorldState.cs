@@ -1281,9 +1281,9 @@ public sealed class WorldState
                 var hotOn = false;
                 if (Data is ClientData hcd0)
                     for (var i = 0; i < Self.AbstateCount; i++) { var (id0, until0) = Self.AbstateAt(i); if (until0 > now && hcd0.IsHotState(id0)) { hotOn = true; break; } }
-                Fight.HpChanged(Self.Hp, Self.MaxHp, now, hotOn);
-                // a rise while a heal over time of ours runs: its measure (Fight.HotRate)
-                if (Self.Hp > old && old > 0 && !Self.Dead && Data is ClientData hcd)
+                var healRise = Fight.HpChanged(Self.Hp, Self.MaxHp, now, hotOn);
+                // a rise while a heal over time of ours runs: its measure (Fight.HotRate) - not a heal cast's landing
+                if (!healRise && Self.Hp > old && old > 0 && !Self.Dead && Data is ClientData hcd)
                     for (var i = 0; i < Self.AbstateCount; i++)
                     {
                         var (id, until) = Self.AbstateAt(i);

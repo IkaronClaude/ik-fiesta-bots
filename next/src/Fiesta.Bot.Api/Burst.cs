@@ -373,7 +373,25 @@ public static class Burst
         // HP in 6 s on one stone (Linkfield02 17:32:09-15, dead in the flight)
         var hotS = HotLeftS(ctx);
         var heals = HealSkills(ctx);
-        double OtherHealed(double at) => fs.HotRate * Math.Min(at, hotS) + Burst.Healed(heals, at);
+        // ... and the heal over time the brain keeps running once the fight takes us under its line (survive.hotDue: in a fight
+        // below HEALED_AT, renewed as it ends, CombatStats.HotLinePct): from the moment our HP crosses it at the fight's total
+        // dps (or the running one ends), for as many casts as our SP pays, each its measured length, at its cooldown's share
+        // when that is longer than the state. Counted for the running one alone, L1Cleric fled fights it won with its HP flat -
+        // Restore (5 s cooldown, a 15 s state) healed ~2,660 HP in 130 s - at 'ttd 4.9 s' (Urg 06:47:36). (Not for the whole
+        // fight from 0: that turned L1Sentinel's Pinky with five Pixies into a COMMIT, 17:32.)
+        double hotFrom = double.PositiveInfinity, hotUntil = 0, hotShare = 0;
+        if (fs.HotLinePct > 0 && fs.HotRate > 0 && fs.HotMeanMs > 0 && HotSkill(ctx) is { } hs)
+        {
+            var len = fs.HotMeanMs / 1000.0;
+            var dpsTot = restDps; for (var i = 0; i < pn; i++) dpsTot += pDps[i];
+            var above = w.Self.Hp - fs.HotLinePct / 100.0 * w.Self.MaxHp;
+            var cross = above <= 0 ? 0 : dpsTot > 0 ? above / dpsTot : double.PositiveInfinity;
+            hotFrom = Math.Max(hotS, Math.Max(cross, hs.ReadyS));
+            var casts = hs.Sp > 0 ? Math.Floor(w.Self.Sp / hs.Sp) : 1000;
+            hotShare = hs.CdS <= len ? 1 : len / hs.CdS;
+            hotUntil = hotFrom + casts * Math.Max(len, hs.CdS);
+        }
+        double OtherHealed(double at) => fs.HotRate * (Math.Min(at, hotS) + hotShare * Math.Max(0, Math.Min(at, hotUntil) - hotFrom)) + Burst.Healed(heals, at);
         // the stones as the bot uses them under a pack that kills it within a cooldown (survive.needHeal): the ready one now,
         // each next one as its cooldown ends - and each heals only what is missing when it lands (HP stops at its max). Counted
         // as a bank, the ready stone sat on top of a full bar while the next came a cooldown from now: L1Sentinel3 (1858 HP,
@@ -650,6 +668,23 @@ public static class Burst
     /// its MasicStaffs at full HP, so none was ever measured (EldCem01 04:29-04:30). Casts are capped by our SP now.</summary>
     /// <param name="rested">As at the start of a rested fight - full SP, every heal ready (the one-on-one judgement of a
     /// type) - instead of the moment's SP and cooldowns (the fight's own plan).</param>
+    /// <summary>Our heal-over-time skill (a HEAL skill landing a heal-over-time state, ClientData.IsHotState), its SP, its
+    /// cooldown and when it is ready (s); null none learned. The highest rank learned.</summary>
+    internal static (double Sp, double CdS, double ReadyS)? HotSkill(AgentContext ctx)
+    {
+        if (ctx.Data is not ClientData cd) return null;
+        var w = ctx.World;
+        (double, double, double)? best = null; var bestStep = -1;
+        foreach (var id in w.Skills.Learned)
+        {
+            if (cd.Skill(id) is not { } sk || (SkillTags.Of(cd, id) & (int)SkillTag.Heal) == 0) continue;
+            if (sk.StaNameA is not { Length: > 0 } n || n == "-" || cd.StateIndexByName(n) is not (>= 0 and var ix) || !cd.IsHotState(ix)) continue;
+            if (sk.Step <= bestStep) continue;
+            bestStep = sk.Step;
+            best = (sk.Sp, sk.CooldownMs(w.Skills.Empower(id).Cd) / 1000.0, w.Skills.ReadyInMs(id, sk.DelayGroup, ctx.Now) / 1000.0);
+        }
+        return best;
+    }
     public static HealSkill[] HealSkills(AgentContext ctx, bool rested = false)
     {
         var w = ctx.World; var f = w.Fight;

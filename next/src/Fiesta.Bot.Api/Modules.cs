@@ -842,6 +842,9 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
 [LuaModule("combat")]
 public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
 {
+    /// <summary>The HP % below which the brain keeps its heal over time running in a fight (its survive.hotDue line): the
+    /// fight's burst credits the HoT from when the fight takes us under it (CombatStats.HotLinePct).</summary>
+    [LuaFn] public void HotLine(double pct) => Ctx.World.Fight.HotLinePct = pct;
     private WorldState W => Ctx.World;
     /// <summary>Are we clearly faster than h (its run speed from MobInfo over ours below MobSight.OutrunRatio) and out of
     /// its reach (its learned swing or spell reach, MobSight.Reach)? A rider passes such a mob: it may see us, it cannot

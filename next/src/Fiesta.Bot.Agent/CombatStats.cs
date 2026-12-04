@@ -156,12 +156,19 @@ public sealed class CombatStats
     public double HotMs { get; private set; }
     /// <summary>HP per second our heals over time restore while they run, 0 until <see cref="HotMinMs"/> of them was seen.</summary>
     public double HotRate => HotMs >= HotMinMs ? HotGain / (HotMs / 1000.0) : 0;
+    /// <summary>Heals over time that landed on us (their lengths are summed in <see cref="HotMs"/>).</summary>
+    public int HotStarts { get; private set; }
+    /// <summary>The mean length of one (ms), 0 none seen.</summary>
+    public double HotMeanMs => HotStarts > 0 ? HotMs / HotStarts : 0;
+    /// <summary>The HP % below which the brain keeps its heal over time running in a fight (set by the brain, -1 unknown):
+    /// the burst credits the HoT from the moment the fight takes us under it.</summary>
+    public double HotLinePct { get; set; } = -1;
     /// <summary>Heal-over-time running time before its rate is trusted (bot behaviour: half of one Lifeline).</summary>
     public const double HotMinMs = 8000;
     /// <summary>When an item was last used (a potion's heal is no heal over time), -1 never.</summary>
     public long LastItemAt { get; set; } = -1;
     /// <summary>A heal over time of ours landed for <paramref name="ms"/>.</summary>
-    public void HotStarted(long ms) { if (ms > 0) HotMs += ms; }
+    public void HotStarted(long ms) { if (ms > 0) { HotMs += ms; HotStarts++; } }
     /// <summary>HP rose by <paramref name="hp"/> while one ran (not counted within HotQuietMs of a stone or an item).</summary>
     public void HotGained(double hp, long now)
     {
@@ -181,14 +188,18 @@ public sealed class CombatStats
     /// The HP change follows the take by ~30 ms: NextA drank a potion in between, the stone filled HP 11 ms later and the
     /// potion was refused as having no effect (EldGbl01 18:38:03.185-.216).</summary>
     public bool StoneLanding(long now) => _stoneAt >= 0 && now - _stoneAt < HotQuietMs;
-    internal void HpChanged(double hp, double maxHp, long now, bool hotRunning = false)
+    internal bool HpChanged(double hp, double maxHp, long now, bool hotRunning = false)
     {
         // a self cast's heal: the first rise after it, not a stone's, an item's or a heal over time's
+        // (returns true when this rise was a heal cast's: it is not the heal over time's too - HotGained counted every rise while
+        // one ran, heal casts included, and the burst credited both)
+        var healRise = false;
         if (_healSkill >= 0)
         {
             if (now > _healUntil) _healSkill = -1;
             else if (hp > _healHpBefore)
             {
+                healRise = true;
                 var quiet = (LastStoneAt < 0 || now - LastStoneAt >= HotQuietMs) && (LastItemAt < 0 || now - LastItemAt >= HotQuietMs) && !hotRunning;
                 if (quiet && hp < maxHp)
                 {
@@ -199,8 +210,9 @@ public sealed class CombatStats
             }
             else _healHpBefore = Math.Min(_healHpBefore, hp);
         }
-        if (_stoneAt < 0) return;
+        if (_stoneAt < 0) return healRise;
         if (hp > _stoneHpBefore && hp < maxHp) StoneHeal.Add(hp - _stoneHpBefore);
         if (hp != _stoneHpBefore) _stoneAt = -1;   // the stone's change (or a hit) closes the sample
+        return healRise;
     }
 }
