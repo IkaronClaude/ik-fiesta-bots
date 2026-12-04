@@ -119,6 +119,33 @@ public class DropLearningTests
     }
 }
 
+/// <summary>A gather node we can gather sources an item like a mob that drops it (its gathers per item from what was seen),
+/// and its 'kill' time is its gather skill's cast time by the client data: quests wanting herbs, wood or ore stood unscored
+/// 'needs item(s) no mob drops' although the bots had learned which nodes yield them. Client data is BYO: skipped without it.</summary>
+public class GatherSourceTests
+{
+    [Fact]
+    public void A_herb_node_sources_an_item_and_takes_its_gather_skills_cast_time()
+    {
+        const string res = "Z:/Client2026_Rebalanced/ressystem";
+        if (!Directory.Exists(res)) return;
+        var d = new Fiesta.Bot.Services.ClientData(res);
+        const int herbNode = 5016;   // a herb node type (a gather type the client maps to herbing)
+        Assert.Equal(0, GameRules.GatherKind(d.Mob(herbNode)!.Type));
+        using var t = new TestBot(d);
+        t.Tick(2);
+        var ks = (Fiesta.Bot.Services.KnowledgeStore)t.Ctx.Knowledge;
+        for (var i = 0; i < 4; i++) ks.SampleDeathSeen(herbNode);
+        ks.SampleDrop(herbNode, 2620); ks.SampleDrop(herbNode, 2620);
+        var q = new QuestsModule(t.Ctx);
+        var (mob, per) = q.DropperOf(2620);
+        Assert.Equal(herbNode, mob);                                     // herbing needs no skill and no tool
+        Assert.Equal(2.0, per, 3);                                       // 4 gathers seen / 2 items
+        Assert.True(q.GatherSecs(herbNode) > 0, "its gather skill's cast time");
+        Assert.Equal(-1, q.GatherSecs(1), 3);                            // not a gather node
+    }
+}
+
 /// <summary>The three production skills by their client names.</summary>
 public sealed class ProdSkillData : IClientData
 {
