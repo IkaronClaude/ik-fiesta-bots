@@ -1523,6 +1523,12 @@ public static class GameRules
     /// <summary>MobInfo Type values the client treats as gather objects (fixed auto-attack reach).</summary>
     public static readonly HashSet<int> GatherTypes = [8, 9, 10, 21, 22];
     /// <summary>Is the entity in slot sl a gather object (herb, flower, tree: it never attacks, sees or chases)?</summary>
+    /// <summary>A production skill counts as learned as the client counts it (Skill::IsLearnProdSkill, client 0x0069EF40):
+    /// a skill named Herbing or WoodCutting always - every character gathers herbs, mushrooms and wood (operator
+    /// 2026-12-04) - else when it is in our skill list. Read from the client binary, not the data: the Gather table names
+    /// the skill and its tools ('-' none for herbs and wood), the client waives the skill by name.</summary>
+    public static bool ProdSkillLearned(AgentContext ctx, int skillId)
+        => ctx.Data.Skill(skillId)?.InxName is "Herbing" or "WoodCutting" || ctx.World.Skills.Has(skillId);
     public static bool IsGather(AgentContext ctx, int sl) => ctx.Data.Mob(ctx.World.Entities.MobId(sl)) is { } m && GatherTypes.Contains(m.Type);
     /// <summary>The gather kind of a MobInfo Type (Gather.shn Type), as the client's GatherInfoTable::MapMobTypeToGatherType
     /// maps it for a resource: MT_HERB 9 / MT_BOX_HERB 21 herbing (0), MT_WOOD 10 woodcutting (2), the rest (MT_MINE 8,
