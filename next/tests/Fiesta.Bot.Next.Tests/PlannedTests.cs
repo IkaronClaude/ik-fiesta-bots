@@ -680,6 +680,29 @@ public class ActionTests
     }
 
     [Fact]
+    public void A_desync_the_fight_cannot_spare_a_step_for_takes_a_stop_where_we_stand()
+    {
+        // the re-sync step dropped under what is on us left the desync in place: L1Cleric had 10 of 12 casts refused out of
+        // reach and died (Linkfield02 09:53:35-41). A STOP costs no time and the game answers it with where it holds us
+        using var t = new TestBot();
+        t.Tick();
+        var me = t.Ctx.World.Self.Handle;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5016, y: 5000);
+        t.Tick();
+        var ks = (KnowledgeStore)t.Ctx.Knowledge;
+        for (var i = 0; i < 5; i++) { ks.SampleHitOn(1, t.Ctx.World.Self.Name, 3000); ks.Sample(1, MobFact.AttackInterval, 1000); }
+        t.Ev(InboundKind.Damage, h: 2000, h2: me, a: 3000, b: 500); t.Tick();   // on us, and we are low
+        t.Ctx.Combat.Bash(2000, 1, t.Ctx);
+        t.Tick();
+        t.Sent.Clear();
+        t.Ev(InboundKind.BashStop, h: 1000); t.Tick(3);
+        t.Ev(InboundKind.BashStop, h: 1000); t.Tick(3);
+        Assert.False(t.Ctx.Combat.Resyncing);                                       // no step
+        Assert.DoesNotContain(IntentEncoder.OpMoveRun, t.Sent);
+        Assert.Contains(IntentEncoder.OpStop, t.Sent);                              // a STOP where we stand
+    }
+
+    [Fact]
     public void Swing_starts_refused_on_a_moving_target_take_no_resync_step()
     {
         // a chasing mob slides out of reach and the game ends the stream: no desync (27 such steps in an hour, NextA 09:04)
