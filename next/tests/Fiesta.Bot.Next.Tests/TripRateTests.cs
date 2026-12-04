@@ -28,8 +28,10 @@ public class TripRateTests
     [Fact]
     public void A_type_that_held_us_or_a_teammate_prices_its_route_at_our_level()
     {
-        var held = new Economy.MobCost { Roots = 2, TripStretch = 18256 };
+        var held = new Economy.MobCost { Roots = 2, TripRoots = 2, TripStretch = 18256 };
         Assert.True(TravelProcedure.TripDeathRateOf(held, 64, 64, 0, 0) > 0, "our own holds at our level");
+        // ... holds taken in our own fights (not on a trip) are no ride's risk: L1Sentinel3's grind Pixies (2026-12-04)
+        Assert.Equal(0, TravelProcedure.TripDeathRateOf(new Economy.MobCost { Roots = 44, TripStretch = 277369 }, 60, 65, 0, 0));
         Assert.True(TravelProcedure.TripDeathRateOf(new Economy.MobCost { TripStretch = 18256 }, 64, 64, 0, 0, 1, teamRoots: 1) > 0,
             "a teammate's hold");
         Assert.Equal(0, TravelProcedure.TripDeathRateOf(new Economy.MobCost { TripStretch = 18256 }, 64, 64, 0, 0));
