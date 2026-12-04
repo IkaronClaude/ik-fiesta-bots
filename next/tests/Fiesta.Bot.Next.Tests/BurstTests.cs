@@ -1224,3 +1224,19 @@ public class DotCreditTests
         Assert.Equal(8 * 50 / 3.0, Burst.DotPerCast(t.Ctx, sk), 3);
     }
 }
+
+/// <summary>The heal over time's measure is its own: a heal cast landing while it runs is the cast's, not the HoT's (HotRate
+/// counted both and the burst credited both); its casts and their mean length are counted for the coverage the burst
+/// credits once the fight takes us under the brain's line.</summary>
+public class HotMeasureTests
+{
+    [Fact]
+    public void Its_casts_and_their_length_are_counted_and_the_line_comes_from_the_brain()
+    {
+        var f = new CombatStats();
+        f.HotStarted(15000); f.HotStarted(15000);
+        Assert.Equal(2, f.HotStarts); Assert.Equal(15000, f.HotMeanMs, 3);
+        Assert.Equal(-1, f.HotLinePct);                                  // no line until the brain says it: no coverage credited
+        f.HotLinePct = 80; Assert.Equal(80, f.HotLinePct);
+    }
+}
