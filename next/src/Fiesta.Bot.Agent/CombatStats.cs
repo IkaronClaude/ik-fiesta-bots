@@ -99,11 +99,11 @@ public sealed class CombatStats
     /// L1Mage's spells read at the skill's own few points refused every pull for 30 min after the restarts (06:52-07:22).</summary>
     public sealed record Saved(Dictionary<int, double[]> Skills, double[] Swing, double[] SwingInterval, double[] StoneHeal, double CastSpacing,
         Dictionary<int, double[]>? Heals = null, Dictionary<int, double>? DotByState = null, Dictionary<int, double>? CastsByState = null,
-        double[]? KillPace = null);
+        double[]? KillPace = null, Dictionary<int, double[]>? SelfCastGaps = null);
     /// <summary>The measurements to save.</summary>
     public Saved Export() => new(_skill.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), Swing.Export(), SwingInterval.Export(), StoneHeal.Export(), CastSpacing,
         _heal.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), new Dictionary<int, double>(_dotByState), new Dictionary<int, double>(_castsByState),
-        KillPace.Export());
+        KillPace.Export(), _selfCastGap.ToDictionary(kv => kv.Key, kv => kv.Value.Export()));
     /// <summary>Restore saved measurements (what this session measured already is kept; a saved stat fills only an empty one).</summary>
     public void Import(Saved s)
     {
@@ -113,6 +113,8 @@ public sealed class CombatStats
         if (SwingInterval.N == 0) SwingInterval = RunningStat.Import(s.SwingInterval);
         if (StoneHeal.N == 0) StoneHeal = RunningStat.Import(s.StoneHeal);
         if (KillPace.N == 0 && s.KillPace is { } kp) KillPace = RunningStat.Import(kp);
+        foreach (var (id, a) in s.SelfCastGaps ?? new())
+            if (!_selfCastGap.ContainsKey(id) && RunningStat.Import(a) is { N: > 0 } st) _selfCastGap[id] = st;
         if (CastSpacing < 0 && s.CastSpacing > 0) CastSpacing = s.CastSpacing;
         foreach (var (id, a) in s.Heals ?? new())
             if (!_heal.ContainsKey(id) && RunningStat.Import(a) is { N: > 0 } st) _heal[id] = st;
@@ -147,7 +149,27 @@ public sealed class CombatStats
     internal void SelfCastStarted(int skill, int castMs, double hp, long now)
     {
         _healSkill = skill; _healUntil = now + Math.Max(0, castMs) + HotQuietMs; _healHpBefore = hp;
+        // the time since our last cast of it, capped (a heal cast once in a long while counts as that rare)
+        if (_selfCastAt.TryGetValue(skill, out var prev) && now > prev)
+        {
+            var st = _selfCastGap.GetValueOrDefault(skill); st.Add(Math.Min(now - prev, SelfCastGapCapMs), SelfCastGapWindow); _selfCastGap[skill] = st;
+        }
+        _selfCastAt[skill] = now;
     }
+    private readonly Dictionary<int, long> _selfCastAt = new();
+    private readonly Dictionary<int, RunningStat> _selfCastGap = new();
+    /// <summary>A gap between two of our casts of one skill on us counts at most this (bot behaviour: about a long fight).</summary>
+    public const long SelfCastGapCapMs = 60000;
+    /// <summary>Gaps the self-cast cadence follows (bot behaviour).</summary>
+    public const int SelfCastGapWindow = 40;
+    /// <summary>Gaps measured before the cadence is used (bot behaviour).</summary>
+    public const int SelfCastGapMin = 3;
+    /// <summary>How often we really cast a skill on us (s): the mean time between our casts of it, each gap capped at
+    /// <see cref="SelfCastGapCapMs"/>; -1 before <see cref="SelfCastGapMin"/> gaps. The burst credited our heals at every
+    /// cooldown, but the brain heals below its heal line: L1Cleric cast Heal [11] (3 s cooldown) at gaps of 4.9 s at the least,
+    /// 10 s or more three times in four, and Rejuvenate (2,000 HP) at 111 s and more - and committed at 38 % HP under ~500 dps
+    /// on 'ttd inf', no heal cast in the 6 s it took to die (EldFor01 16:20:43-49; 6 deaths in the hour).</summary>
+    public double SelfCastGapS(int skill) => _selfCastGap.TryGetValue(skill, out var g) && g.N >= SelfCastGapMin ? g.Mean / 1000.0 : -1;
 
     internal void CastStarted(int skill, int index, long now)
     {

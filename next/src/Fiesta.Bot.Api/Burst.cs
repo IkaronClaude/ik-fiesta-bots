@@ -738,6 +738,9 @@ public static class Burst
             if (mean <= 0) continue;
             var cd = sk.CooldownMs(w.Skills.Empower(id).Cd) / 1000.0;
             if (cd <= 0) continue;
+            // ... at the cadence we really cast it (CombatStats.SelfCastGapS), not every cooldown
+            var gap = f.SelfCastGapS(id);
+            if (gap > cd) cd = gap;
             var maxCasts = sk.Sp > 0 ? (int)((rested ? w.Self.MaxSp : w.Self.Sp) / sk.Sp) : int.MaxValue;
             if (maxCasts <= 0) continue;
             (list ??= new()).Add(new(rested ? 0 : w.Skills.ReadyInMs(id, sk.DelayGroup, ctx.Now) / 1000.0, cd, mean, sd, maxCasts));

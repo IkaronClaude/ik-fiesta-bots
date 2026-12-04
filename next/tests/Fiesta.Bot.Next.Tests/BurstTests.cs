@@ -556,6 +556,34 @@ public class BurstTests
         Assert.Equal(0, Burst.HealSkills(t.Ctx, rested: true)[0].Ready, 6);
     }
 
+    /// <summary>A heal counts at the cadence we really cast it, not every cooldown: the brain heals below its heal line, and
+    /// L1Cleric cast Heal [11] (3 s cooldown) 10 s or more apart three times in four, committed at 38 % HP under ~500 dps on
+    /// 'ttd inf' and died 6 s later with no heal cast (EldFor01 16:20:43-49).</summary>
+    [Fact]
+    public void A_heal_counts_at_the_cadence_we_cast_it()
+    {
+        using var t = Fight(mobHp: 500, attackers: [2000]);
+        t.Ev(InboundKind.Damage, h: 2000, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+        t.Tick();
+        var me = t.Ctx.World.Self.Handle;
+        for (var i = 0; i < 5; i++)
+        {
+            var hp = (long)t.Ctx.World.Self.Hp;
+            t.Ev(InboundKind.SkillCastStart, h2: me, a: 1, b: 100 + i);
+            t.Tick();
+            t.Clock.NowMs += 300;
+            t.Ev(InboundKind.SelfHp, a: Math.Min(hp + 80, (long)t.Ctx.World.Self.MaxHp - 1));
+            t.Tick();
+            t.Clock.NowMs += 11_700;
+            t.Ev(InboundKind.SelfHp, a: hp);
+            t.Tick();
+        }
+        Assert.InRange(t.Ctx.World.Fight.SelfCastGapS(1), 11.9, 12.5);   // (the ticks add their moments)
+        var heals = Burst.HealSkills(t.Ctx, rested: true);
+        Assert.Single(heals);
+        Assert.True(heals[0].Cd >= 11.9, $"credited every {heals[0].Cd} s");
+    }
+
     /// <summary>A heal skill is counted only once measured: its client-data amount at every cooldown out-healed packs on paper
     /// and L1Cleric died under four it read 'ttd inf' against (EldCem01 05:19).</summary>
     [Fact]
