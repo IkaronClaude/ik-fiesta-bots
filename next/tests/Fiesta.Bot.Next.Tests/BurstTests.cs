@@ -332,6 +332,39 @@ public class BurstTests
         Assert.True(p.TtdS <= gap + 0.01, $"dead before the next stone lands ({gap} s): ttd {p.TtdS}");
     }
 
+    /// <summary>No commit when we die before the pack does: the damage reaching our HP before a later stone lands is death
+    /// whatever that stone heals after (an invariant over stone timings, hit sizes and pack HP; asked after L1Cleric read
+    /// 'COMMIT (we kill first): ttk 7.1 s vs ttd 8.8 s' on a Nox with four joining and fell to 2 %, Urg 12:28:45-53).</summary>
+    [Fact]
+    public void No_commit_when_we_die_before_the_pack_does()
+    {
+        // three mobs on us, 100 HP, a big stone landing at some moment of the fight: whenever the damage reaches our HP before
+        // the pack is dead, no stone after it makes the fight ours
+        var bad = new System.Text.StringBuilder();
+        foreach (var mobHp in new[] { 20, 45, 70 })
+        foreach (var hit in new[] { 20, 35, 50 })
+        for (var stoneMs = 200; stoneMs <= 6000; stoneMs += 200)
+        {
+            using var t = Fight(mobHp: mobHp, attackers: [2000, 2001, 2002]);
+            for (var i = 0; i < 12; i++) t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, hit);
+            t.Ev(InboundKind.SelfHp, a: 100);
+            t.Ev(InboundKind.StoneReserve, a: 0, b: 200);
+            for (var i = 0; i < 4; i++) t.Ctx.World.Fight.StoneHeal.Add(5000);
+            t.Ev(InboundKind.StoneUse, a: 0);   // an HP stone used: the next is ready a cooldown on
+            t.Clock.NowMs += Fiesta.Bot.Agent.GameRules.SoulStoneCooldownMs - stoneMs;
+            foreach (var h in new[] { 2000, 2001, 2002 })
+            {
+                t.Ev(InboundKind.EntityHp, h: h, a: mobHp, b: 500);
+                t.Ev(InboundKind.Damage, h: h, h2: t.Ctx.World.Self.Handle, a: 20, b: 100);
+            }
+            t.Ev(InboundKind.SelfHp, a: 100);
+            t.Tick();
+            var p = Burst.Decide(t.Ctx, 2000, swings: false);
+            if (p.Commit && p.TtdS < p.AllDeadS) bad.Append($"[mob {mobHp} hit {hit} stone {stoneMs} ms: ttd {p.TtdS:0.00} all dead {p.AllDeadS:0.00}] ");
+        }
+        Assert.True(bad.Length == 0, "COMMIT while dead before the pack: " + bad);
+    }
+
     /// <summary>A stone heals only what is missing: the ready one at full HP adds nothing on top of the bar (the bot uses it
     /// now under a pack that kills it within a cooldown, and the next one comes a cooldown later). Counted on top of a full
     /// bar, L1Sentinel3 read 'COMMIT ... ttd inf' under three Greenkys and a Lips, got off for it, and 1.7 s and one stone
