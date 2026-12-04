@@ -908,6 +908,12 @@ public static class Burst
                 var sameKind = w.Entities.MobId(sl) == w.Entities.MobId(targetSlot);
                 var (tx, ty) = double.IsNaN(fightX) || sameKind ? w.Entities.Pos(targetSlot, ctx.Now) : (fightX, fightY);
                 var jd = MoveController.Dist(cx, cy, tx, ty);
+                // ... and a packmate along the target's run to the spot we fight on: the chase passes it and it comes too.
+                // L1Joker got off for a KaraTempler judged with its partner 2137 ~730 u from it; the chase ran past 2137 to
+                // where L1Joker stopped, 2137 joined with a 769 skill (55 % of its HP) and a Q_A_KaraTempler finished it
+                // (EldPri01 14:04:10-16)
+                if (sameKind && !double.IsNaN(fightX) && !double.IsPositiveInfinity(fightX))
+                    jd = Math.Min(jd, NavModule.PassDistance(tx, ty, fightX, fightY, cx, cy));
                 onUs = joins = jd < r;
                 if (!onUs && horizon > 0 && WalksIntoSight(ctx, sl, cx, cy, r, tx, ty, horizon) is var at and >= 0)
                 { onUs = joins = true; walkDelay = Math.Max(1e-3, at); }

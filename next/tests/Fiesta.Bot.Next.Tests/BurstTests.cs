@@ -332,6 +332,26 @@ public class BurstTests
         Assert.True(p.TtdS <= gap + 0.01, $"dead before the next stone lands ({gap} s): ttd {p.TtdS}");
     }
 
+    /// <summary>A packmate of the target that its run to our fight spot passes joins: judged at the target's own spot only,
+    /// L1Joker got off for a KaraTempler whose partner the chase then ran past - it joined and L1Joker died (EldPri01
+    /// 14:04:10-16).</summary>
+    [Fact]
+    public void A_packmate_the_targets_run_to_us_passes_joins()
+    {
+        using var t = Fight(mobHp: 500, attackers: []);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ctx.Knowledge.ObserveAtLeast(1, MobFact.DetectRadius, 150);
+        // the target 600 u east, its packmate beside the line between it and us, 316 u from the target
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 600), y: (uint)py);
+        t.Ev(InboundKind.EntityHp, h: 2000, a: 500, b: 500);
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, x: (uint)(px + 300), y: (uint)(py + 100));
+        t.Ev(InboundKind.EntityHp, h: 2001, a: 500, b: 500);
+        t.Tick();
+        var on = new System.Text.StringBuilder();
+        Burst.Decide(t.Ctx, 2000, swings: false, attackers: on, fightX: px, fightY: py);
+        Assert.Contains("joins", on.ToString());
+    }
+
     /// <summary>No commit when we die before the pack does: the damage reaching our HP before a later stone lands is death
     /// whatever that stone heals after (an invariant over stone timings, hit sizes and pack HP; asked after L1Cleric read
     /// 'COMMIT (we kill first): ttk 7.1 s vs ttd 8.8 s' on a Nox with four joining and fell to 2 %, Urg 12:28:45-53).</summary>
