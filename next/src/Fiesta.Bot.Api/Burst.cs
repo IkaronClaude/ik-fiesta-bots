@@ -111,7 +111,10 @@ public static class Burst
         var gapS = fs.StoneGap > 0 ? fs.StoneGap / 1000.0 : 0;
         var hpEff = w.Self.MaxHp;
         var hot = fs.HotRate;
-        var heals = HealSkills(ctx);
+        // ... and our heal skills as we start a fight rested (full SP, every heal ready), like the full HP above: read at the
+        // moment's SP and cooldowns, L1Sentinel3's quest-440 spot priced 1.00 deaths planned mid-fight (02:59:52) and 0.47
+        // three minutes later at full SP (03:02:46) - the type's strength must not swing with the tick it is asked on
+        var heals = HealSkills(ctx, rested: true);
         // the stones as the fight counts them (Decide): the ready one now, each next a cooldown later, each healing what is
         // missing when it lands - the ready one at our full HP heals nothing (it sat on top of the bar here too). Worked out
         // once, in time order, then summed per question.
@@ -626,7 +629,9 @@ public static class Burst
     /// skill (EffectType 5) never measured yet - the client data's heal amount (ActiveSkill SpecialIndexA = SS_HEALAMOUNT,
     /// 1 in the client's SkillSpecial enum; SpecialValueA the HP). A heal is learned only when cast, and L1Cleric backed off
     /// its MasicStaffs at full HP, so none was ever measured (EldCem01 04:29-04:30). Casts are capped by our SP now.</summary>
-    public static HealSkill[] HealSkills(AgentContext ctx)
+    /// <param name="rested">As at the start of a rested fight - full SP, every heal ready (the one-on-one judgement of a
+    /// type) - instead of the moment's SP and cooldowns (the fight's own plan).</param>
+    public static HealSkill[] HealSkills(AgentContext ctx, bool rested = false)
     {
         var w = ctx.World; var f = w.Fight;
         List<HealSkill>? list = null;
@@ -642,9 +647,9 @@ public static class Burst
             if (mean <= 0) continue;
             var cd = sk.CooldownMs(w.Skills.Empower(id).Cd) / 1000.0;
             if (cd <= 0) continue;
-            var maxCasts = sk.Sp > 0 ? (int)(w.Self.Sp / sk.Sp) : int.MaxValue;
+            var maxCasts = sk.Sp > 0 ? (int)((rested ? w.Self.MaxSp : w.Self.Sp) / sk.Sp) : int.MaxValue;
             if (maxCasts <= 0) continue;
-            (list ??= new()).Add(new(w.Skills.ReadyInMs(id, sk.DelayGroup, ctx.Now) / 1000.0, cd, mean, sd, maxCasts));
+            (list ??= new()).Add(new(rested ? 0 : w.Skills.ReadyInMs(id, sk.DelayGroup, ctx.Now) / 1000.0, cd, mean, sd, maxCasts));
         }
         return list is null ? [] : list.ToArray();
     }
