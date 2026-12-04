@@ -1247,6 +1247,42 @@ public class MovesUsTests
         Assert.True(strong.TtdS < strong.TtkS);
     }
 
+    /// <summary>A type we kite does not beat us one on one (operator 2026-12-04: an archer kites forever, or dies once to a
+    /// faster type and never kites it again): with a moving area damage skill learned, the strong type reads 'not stronger' -
+    /// until it catches us on a kite (MarkNoKite), and never when it hits from beyond its swing (a learned spell reach).</summary>
+    [Fact]
+    public void A_type_we_kite_does_not_beat_us_until_it_catches_a_kite()
+    {
+        var mist = BurstData.S1 with { IsMovingSkill = true, Area = 400, TargetNumber = 15 };
+        using var t = new TestBot(new BurstData(mist));
+        t.Tick(2);
+        t.Ctx.World.Self.Seed("Knight", 1, 1, 42);
+        t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 50000, 0, 500, 0] }), 0, 0);
+        for (var i = 0; i < 4; i++) t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000);
+        for (var i = 0; i < 40; i++) t.Ctx.Knowledge.SampleHitOn(1, "Knight", 600);   // it hits for hundreds: stronger
+        t.Tick();
+        Assert.True(Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1).Stronger, "no kite skill yet: it beats us");
+        t.Ev(InboundKind.SkillLearned, a: 1, b: 0);
+        t.Tick();
+        Assert.False(Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1).Stronger, "kited, it never reaches us");
+        t.Ctx.World.Fight.MarkNoKite(1);
+        t.Tick();
+        Assert.True(Fiesta.Bot.Api.Burst.OneOnOne(t.Ctx, 1).Stronger, "it caught us on a kite");
+        // a fresh bot: the kite skill, and the type hits from beyond its swing
+        using var t2 = new TestBot(new BurstData(mist));
+        t2.Tick(2);
+        t2.Ctx.World.Self.Seed("Knight", 1, 1, 42);
+        t2.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+        t2.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 50000, 0, 500, 0] }), 0, 0);
+        for (var i = 0; i < 4; i++) t2.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000);
+        for (var i = 0; i < 40; i++) t2.Ctx.Knowledge.SampleHitOn(1, "Knight", 600);
+        t2.Ev(InboundKind.SkillLearned, a: 1, b: 0);
+        t2.Ctx.Knowledge.ObserveAtLeast(1, MobFact.SpellReach, 500);
+        t2.Tick();
+        Assert.True(Fiesta.Bot.Api.Burst.OneOnOne(t2.Ctx, 1).Stronger, "a caster reaches a kite");
+    }
+
     /// <summary>A type never met takes its level band's measured dps: PriDn01's D_KingCalls (8,285 HP) read 'not stronger'
     /// until met and priced NextA's quest spot at 0.00 deaths (20:35-21:07). Type 2 (unmet) is priced by type 1's dps.</summary>
     [Fact]

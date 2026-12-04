@@ -111,11 +111,11 @@ public sealed class CombatStats
     /// L1Mage's spells read at the skill's own few points refused every pull for 30 min after the restarts (06:52-07:22).</summary>
     public sealed record Saved(Dictionary<int, double[]> Skills, double[] Swing, double[] SwingInterval, double[] StoneHeal, double CastSpacing,
         Dictionary<int, double[]>? Heals = null, Dictionary<int, double>? DotByState = null, Dictionary<int, double>? CastsByState = null,
-        double[]? KillPace = null, Dictionary<int, double[]>? SelfCastGaps = null, double[]? IncomingPace = null);
+        double[]? KillPace = null, Dictionary<int, double[]>? SelfCastGaps = null, double[]? IncomingPace = null, int[]? NoKite = null);
     /// <summary>The measurements to save.</summary>
     public Saved Export() => new(_skill.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), Swing.Export(), SwingInterval.Export(), StoneHeal.Export(), CastSpacing,
         _heal.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), new Dictionary<int, double>(_dotByState), new Dictionary<int, double>(_castsByState),
-        KillPace.Export(), _selfCastGap.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), IncomingPace.Export());
+        KillPace.Export(), _selfCastGap.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), IncomingPace.Export(), _noKite.ToArray());
     /// <summary>Restore saved measurements (what this session measured already is kept; a saved stat fills only an empty one).</summary>
     public void Import(Saved s)
     {
@@ -129,6 +129,7 @@ public sealed class CombatStats
         foreach (var (id, a) in s.SelfCastGaps ?? new())
             if (!_selfCastGap.ContainsKey(id) && RunningStat.Import(a) is { N: > 0 } st) _selfCastGap[id] = st;
         if (CastSpacing < 0 && s.CastSpacing > 0) CastSpacing = s.CastSpacing;
+        foreach (var id in s.NoKite ?? []) _noKite.Add(id);
         foreach (var (id, a) in s.Heals ?? new())
             if (!_heal.ContainsKey(id) && RunningStat.Import(a) is { N: > 0 } st) _heal[id] = st;
         if (_dotByState.Count == 0 && _castsByState.Count == 0)
@@ -171,6 +172,13 @@ public sealed class CombatStats
     }
     private readonly Dictionary<int, long> _selfCastAt = new();
     private readonly Dictionary<int, RunningStat> _selfCastGap = new();
+    /// <summary>The mob types that caught us on a kite (the brain's catch rule: a hit after the kite's grace, twice, or a
+    /// death): never kited again (operator 2026-12-04: kite forever, or die once to a faster one and never try it again).</summary>
+    private readonly HashSet<int> _noKite = new();
+    /// <summary>Did this type catch us on a kite (<see cref="MarkNoKite"/>)?</summary>
+    public bool NoKite(int mobId) => _noKite.Contains(mobId);
+    /// <summary>The type caught us on a kite: it is not kited again.</summary>
+    public void MarkNoKite(int mobId) => _noKite.Add(mobId);
     /// <summary>A gap between two of our casts of one skill on us counts at most this (bot behaviour: about a long fight).</summary>
     public const long SelfCastGapCapMs = 60000;
     /// <summary>Gaps the self-cast cadence follows (bot behaviour).</summary>

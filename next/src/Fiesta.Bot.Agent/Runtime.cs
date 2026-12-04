@@ -392,6 +392,9 @@ public sealed class AgentContext
     public Dictionary<int, (bool Stronger, double TtkS, double TtdS)> OneOnOneMemo { get; } = new();
     /// <summary>The tick <see cref="OneOnOneMemo"/> holds, and that tick's seconds per HP point.</summary>
     public long OneOnOneTick = long.MinValue;
+    /// <summary>Burst.HasKiteSkill's answer, kept per skill book version (-1 not asked yet).</summary>
+    public int KiteSkillVersion = -1;
+    public bool KiteSkillHas;
     /// <summary>Our seconds per HP point at <see cref="OneOnOneTick"/>.</summary>
     public double OneOnOneSph = -1;
     public long SphTick = -1;

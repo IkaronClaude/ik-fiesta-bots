@@ -855,6 +855,8 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     /// measured: CombatStats.KillPaceFactor / IncomingPaceFactor). A quest given up on flights is re-tried once they moved in
     /// our favour (plan.lua).</summary>
     [LuaFn] public (double Kill, double Incoming) Paces() => (Ctx.World.Fight.KillPaceFactor, Ctx.World.Fight.IncomingPaceFactor);
+    /// <summary>The type caught us on a kite: it is never kited again and its one-on-one strength stands (Burst.Kites).</summary>
+    [LuaFn] public bool MarkNoKite(int mobId) { if (mobId < 0) return false; Ctx.World.Fight.MarkNoKite(mobId); return true; }
     private WorldState W => Ctx.World;
     /// <summary>Are we clearly faster than h (its run speed from MobInfo over ours below MobSight.OutrunRatio) and out of
     /// its reach (its learned swing or spell reach, MobSight.Reach)? A rider passes such a mob: it may see us, it cannot
