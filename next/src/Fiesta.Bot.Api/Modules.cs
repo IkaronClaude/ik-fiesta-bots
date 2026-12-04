@@ -2073,11 +2073,13 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     }
 
     /// <summary>A gather node type to learn the yields of (<see cref="DropperOf"/>): one we can gather (GatherableType) that
-    /// has a spawn area in the client data and whose drops nobody has seen - on our map when one is, else the lowest id - and
-    /// how many such types are left; (-1, 0) none.</summary>
+    /// has a spawn area in the client data on a map of our level band (its hostile spawns' mean level within
+    /// GameRules.MobIgnoresLevelGap of ours: a level-67 quest's herb grows where level-67 mobs live) and whose drops nobody has
+    /// seen - on our map when one is - and how many such types are left; (-1, 0) none. Any map at all sent NextA (lv 67) for
+    /// quest 460 to the lowest-id node type, in EchoCave by way of RouVal01 (19:55).</summary>
     private (int Node, int Left) ScoutNode(KnowledgeStore ks)
     {
-        var key = (ks.DropVersion, Ctx.World.Version(WorldComponent.Bag), Ctx.World.Map.MapId);
+        var key = (ks.DropVersion, Ctx.World.Version(WorldComponent.Bag), Ctx.World.Map.MapId * 1000 + Ctx.World.Self.Level);
         if (_scout.Key == key) return _scout.Pick;
         if (_nodeTypes is null)
         {
@@ -2091,9 +2093,14 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
                     }
         }
         int pick = -1, left = 0; var here = false;
+        var lv = Ctx.World.Self.Level;
         foreach (var (mob, maps) in _nodeTypes)
         {
             if (ks.DropsSeenFrom(mob) || Ctx.Data.Mob(mob) is not { } mi || !GatherableType(mi.Type)) continue;
+            var inBand = false;
+            foreach (var m in maps)
+                if (MapBand(m) is var b && b > 0 && Math.Abs(b - lv) <= GameRules.MobIgnoresLevelGap) { inBand = true; break; }
+            if (!inBand) continue;
             left++;
             var on = maps.Contains(Ctx.World.Map.MapId);
             if (pick < 0 || (on && !here)) { pick = mob; here = on; }
@@ -2102,6 +2109,19 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
         return (pick, left);
     }
     private SortedDictionary<int, HashSet<int>>? _nodeTypes;
+    /// <summary>A map's level band: the mean level of its hostile spawn areas' types in the client data (-1 none).</summary>
+    private double MapBand(int mapId)
+    {
+        if (_mapBand.TryGetValue(mapId, out var b)) return b;
+        double sum = 0; var n = 0;
+        foreach (var a in Ctx.Atlas.SpawnsOn(mapId))
+            if (Ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } m && !GameRules.GatherTypes.Contains(m.Type) && m.Level > 0)
+            { sum += m.Level; n++; }
+        b = n > 0 ? sum / n : -1;
+        _mapBand[mapId] = b;
+        return b;
+    }
+    private readonly Dictionary<int, double> _mapBand = new();
     private ((int, int, int) Key, (int Node, int Left) Pick) _scout = ((-1, -1, -1), (-1, 0));
 
     /// <summary>Has a drop of this mob type (a gather node) been seen by any bot - are its yields known?</summary>
