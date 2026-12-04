@@ -261,6 +261,7 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         }
     }
 
+    private JobTicket? _planJob;
     private void Plan(AgentContext ctx)
     {
         var w = ctx.World;
@@ -275,14 +276,33 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
             Go("walkFinal", ctx, 600000);
             return;
         }
-        if (++_replans > 40) { Fail("too many re-plans"); return; }
+        if (_planJob is null && _replans + 1 > 40) { Fail("too many re-plans"); return; }
         // maps whose easiest hostile mob is above maxMobLevel are routed around (crossing them is how bots died)
         // (and maps our level may not enter: their level limit is in the client data)
         // the walk avoids the spawn areas of hostile mobs above maxMobLevel that lie on it
         Func<SpawnArea, bool>? danger = maxMobLevel == int.MaxValue ? null : a => ctx.Data.Mob(a.MobId) is { IsNpc: false, IsPlayerSide: false, MaxHp: > 0 } mi && mi.Level > maxMobLevel;
         if (ctx.Refused(target.Id)) { Fail($"{TargetMap} is avoided"); return; }
-        var (avoid, hazard, marks) = Pricing(ctx);
-        var route = ctx.Atlas.Route(w.Map.MapId, px, py, target.Id, x, y, avoid, danger, w.Self.Level, hazard, marks);
+        // the route search runs in a job off the tick (from a snapshot of what prices it): on the tick it took 42 ms inside
+        // the caller's 2 ms - L1Archer's upkeep visit to Rou 'failed' on the budget at its start (EldFor01 09:26:15); the
+        // step waits for it (the walk is not started before its route is known)
+        WorldRoute? route;
+        if (_planJob is { } job)
+        {
+            if (!ctx.Jobs.IsDone(job)) return;
+            route = ctx.Jobs.Result(job) as WorldRoute;
+            ctx.Jobs.Forget(job);
+            _planJob = null;
+        }
+        else
+        {
+            var pr = RoutePricer.Snapshot(ctx);
+            var (avoid, hazard, marks) = Pricing(pr);
+            var atlas = ctx.Atlas; var from = w.Map.MapId; var to = target.Id; var lv = w.Self.Level; double tx = x, ty = y;
+            var t = ctx.Jobs.Submit(ctx.BotIndex, JobKind.TravelPlan, _ => atlas.Route(from, px, py, to, tx, ty, avoid, danger, lv, hazard, marks),
+                (tk, ok) => ctx.PostJobDone(tk, ok));
+            if (t.Value >= 0) { _planJob = t; _replans++; }   // (the pool is saturated: asked again next tick)
+            return;
+        }
         if (route is null || route.Hops.Count == 0)
         {
             // no known link from this map: walk to the nearest gate exit we have not explored, to learn where it leads
