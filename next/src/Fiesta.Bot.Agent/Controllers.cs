@@ -660,6 +660,10 @@ public sealed class CombatController
     private void ResyncStep_(AgentContext ctx, int targetHandle, byte layer, string what, bool bash)
     {
         if (ctx.Move.Moving || ctx.Now - _probeAt < ResyncGapMs) return;
+        // ... and not when the fight cannot spare it: the step, the wait for the game's word and the run back hold our
+        // actions (heals too: a cast while we move is refused) - L1Cleric stepped out at ~50 % HP under four, its heals were
+        // refused 'moving', and the re-sync ran it back into them at 13 %: dead 3 s later (Linkfield02 07:44:29-32)
+        if (!CanSpareResync(ctx)) return;
         var s = ctx.World.Entities.SlotOf(targetHandle); if (s < 0) return;
         var (tx, ty) = ctx.World.Entities.Pos(s, ctx.Now);
         var (px, py) = ctx.World.Self.Pos;
@@ -691,6 +695,12 @@ public sealed class CombatController
         if (_rsPhase == 0) return;
         var s = ctx.World.Entities.SlotOf(_rsTarget);
         if (s < 0 || ctx.World.Entities.IsDead(s) || ctx.Now - _rsAt > ResyncGapMs * 4) { _rsPhase = 0; return; }
+        // (and dropped where it stands once the fight can no longer spare it: the heals come first)
+        if (!CanSpareResync(ctx))
+        {
+            ctx.Log.Log(LogCategory.Combat, LogLevel.Note, $"re-sync: dropped - {ctx.World.Self.Hp:0} HP under what is on us cannot spare it");
+            _rsPhase = 0; return;
+        }
         if (_rsPhase == 1)
         {
             if (ctx.Move.Moving) return;
@@ -710,6 +720,28 @@ public sealed class CombatController
         if (ctx.Move.Moving) return;
         _rsPhase = 0;
         if (_rsBash) { _bashTarget = _rsTarget; _bashWanted = true; _rearm = true; _landedSinceStart = false; _refusedStarts = 0; }
+    }
+
+    /// <summary>A re-sync is taken only while our time to die under the mobs on us is this many times what it costs (the
+    /// two walks and the wait; bot behaviour).</summary>
+    public const double ResyncSafety = 2;
+    // whether the fight can spare a re-sync: our HP over the measured dps of the mobs on us (each type's mean hit over its
+    // mean attack interval) against the step, the wait and the run back
+    private static bool CanSpareResync(AgentContext ctx)
+    {
+        var w = ctx.World; var (px, py) = w.Self.Pos; var sc = ctx.Scratch(256);
+        var n = w.Grid.Query(px, py, TripFightLearner.TrainRadius, EntityKind.Mob | EntityKind.Aggro | EntityKind.Alive, w, ctx.Now, sc);
+        double dps = 0;
+        for (var i = 0; i < n; i++)
+        {
+            var mob = w.Entities.MobId(sc[i]); if (mob < 0) continue;
+            var hit = ctx.Hits.Of(ctx, mob); var iv = ctx.Fact(mob, MobFact.AttackInterval);
+            if (hit.Samples > 0 && iv.Samples > 0 && iv.Value > 0) dps += hit.Value / (iv.Value / 1000.0);
+        }
+        if (dps <= 0) return true;
+        var speed = Math.Max(1, w.Self.RunSpeed);
+        var cost = 2 * ResyncStep / speed + ResyncWaitMs / 1000.0;
+        return w.Self.Hp / dps >= cost * ResyncSafety;
     }
 
     // how many live mobs other than the target, not already on us, whose sight circle covers a spot (int.MaxValue: not
