@@ -138,6 +138,9 @@ public sealed class Economy
         /// deaths) read 44 'ride deaths' from entangles in its own fights, and every route out of its grind priced 0.41-0.46
         /// deaths a pass - it rode to RouCos01 for a 95-exp event quest over its 65 exp/s grind (2026-12-04 05:36, 06:37).</summary>
         public int TripRoots;
+        /// <summary>The times a hit of this type slowed us (StunLearner, the hit paired with the slow state): a kite cannot
+        /// run from it (Burst.Kites).</summary>
+        public int Slows;
         /// <summary>Kills and their exp at our level <see cref="ExpLevel"/> (the latest level we killed the type at): what a
         /// kill pays falls as we outlevel the type, and the all-time average kept paying for kills long worthless - NextA's
         /// 187 SilverySlime kills read 34 exp each while at level 41 its kills paid nothing for 20 min (RouTemDn01 08:17-08:37).</summary>
@@ -358,6 +361,7 @@ public sealed class Economy
     }
     internal void OtherExp(long exp, long now = -1) { _questExp += exp; if (now >= 0 && exp > 0) Recovered(now); }
     /// <summary>A no-act abstate of <paramref name="ms"/> landed on us while this type was on us.</summary>
+    internal void Slowed(int mobId) { if (mobId < 0) return; var c = _mobs.GetValueOrDefault(mobId); c.Slows++; _mobs[mobId] = c; }
     internal void Rooted(int mobId, bool onTrip = false) { if (mobId < 0) return; var c = _mobs.GetValueOrDefault(mobId); c.Roots++; if (onTrip) c.TripRoots++; _mobs[mobId] = c; }
     internal void Disabled(int mobId, long ms, bool fear = false) { if (mobId < 0 || ms <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.DisabledMs += ms; if (fear) c.FearMs += ms; c.MaxDisableMs = Math.Max(c.MaxDisableMs, ms); _mobs[mobId] = c; }
     /// <param name="share">This type's share of the death for the work's price (its mobs among those that hit us).</param>
@@ -475,7 +479,7 @@ public sealed class Economy
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i], _oneOff[i]]);
         var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs, kv.Value.TripDeaths, kv.Value.Roots,
             kv.Value.RecentKillMs, kv.Value.RecentN, kv.Value.PendingMs, kv.Value.TripFlights, kv.Value.MaxDisableMs, kv.Value.LastDeathAt,
-            (long)Math.Round(kv.Value.DeathShare * 1000), (long)Math.Round(kv.Value.LvDeathShare * 1000), kv.Value.TripRoots });
+            (long)Math.Round(kv.Value.DeathShare * 1000), (long)Math.Round(kv.Value.LvDeathShare * 1000), kv.Value.TripRoots, kv.Value.Slows });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen,
             DisabledModelV);
@@ -510,7 +514,7 @@ public sealed class Economy
                 // (shares kept in thousandths; a record from before them takes its deaths whole)
                 DeathShare = v.Length >= 24 ? v[22] / 1000.0 : v[4], LvDeathShare = v.Length >= 24 ? v[23] / 1000.0 : (v.Length >= 13 ? v[12] : 0),
                 // (holds kept before trips were told apart: none known to be a trip's)
-                TripRoots = v.Length >= 25 ? (int)v[24] : 0 };
+                TripRoots = v.Length >= 25 ? (int)v[24] : 0, Slows = v.Length >= 26 ? (int)v[25] : 0 };
         if (s.DisabledV < DisabledModelV)
             foreach (var id in _mobs.Keys.ToList())
             {

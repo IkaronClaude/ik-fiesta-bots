@@ -497,6 +497,42 @@ public class StunLearnerTests
         Assert.Equal(6000, t.Ctx.World.Economy.Mob(ViVi).DisabledMs);
         Assert.Equal(6000, t.Ctx.World.Economy.Mob(Bat).DisabledMs);
     }
+
+    /// <summary>A slow is charged to the type whose hit came with it (a kite cannot run from it: Burst.Kites), and never spread
+    /// over every type on us - one area slow would mark a whole train unkitable.</summary>
+    [Fact]
+    public void A_slow_goes_to_the_hit_it_came_with_and_is_never_spread()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new Fiesta.Bot.Services.ClientData(Res);
+        var slow = -1;
+        for (var i = 0; i < 2000 && slow < 0; i++)
+            if (d.IsSlowStateIndex(i) && !d.IsNoActState(i) && !d.IsRootState(i)) slow = i;
+        Assert.True(slow >= 0, "no slow state in the client data");
+        using var t = new TestBot(d);
+        t.Ctx.Learners.Add(new StunLearner());
+        t.Tick(2);
+        var me = t.Ctx.World.Self.Handle;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: ViVi, x: 5050, y: 5000);
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: Bat, x: 5060, y: 5000);
+        t.Ev(InboundKind.Damage, h: 2000, h2: me, a: 50, b: (long)t.Ctx.World.Self.Hp - 50);
+        t.Ev(InboundKind.Damage, h: 2001, h2: me, a: 50, b: (long)t.Ctx.World.Self.Hp - 100);
+        t.Tick();
+        t.Clock.NowMs += 1000;
+        t.Ev(InboundKind.SelfAbstate, a: slow, b: 1, c: 4000);
+        t.Ev(InboundKind.Damage, h: 2000, h2: me, a: 30, b: (long)t.Ctx.World.Self.Hp - 30);
+        t.Tick();
+        t.Clock.NowMs += 1000; t.Tick();
+        Assert.Equal(1, t.Ctx.World.Economy.Mob(ViVi).Slows);
+        Assert.Equal(0, t.Ctx.World.Economy.Mob(Bat).Slows);
+        // ... one with no hit beside it is charged to nobody
+        t.Clock.NowMs += 5000;
+        t.Ev(InboundKind.SelfAbstate, a: slow, b: 1, c: 4000);
+        t.Tick();
+        t.Clock.NowMs += 1000; t.Tick();
+        Assert.Equal(1, t.Ctx.World.Economy.Mob(ViVi).Slows);
+        Assert.Equal(0, t.Ctx.World.Economy.Mob(Bat).Slows);
+    }
 }
 
 /// <summary>A mob on the players' side (a town guard) is no danger to walk round: a lv-150 Town Guard bent NextA's walks round
