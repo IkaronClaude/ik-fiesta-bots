@@ -50,6 +50,12 @@ public sealed class SelfState
     public (uint X, uint Y) ServerPos { get; internal set; }
     /// <summary>Believed position (server pos + walk progress).</summary>
     public (double X, double Y) Pos { get; internal set; }
+    /// <summary>The end of the run leg we sent last, and until when (monotonic ms) that leg is under way: a chaser runs at where
+    /// we run to (the game paths it to our move's end), not where we stand - the run-at-us check reads it.</summary>
+    public (double X, double Y) RunTo { get; private set; }
+    public long RunToUntil { get; private set; } = long.MinValue;
+    /// <summary>We sent a run leg ending at (x,y), under way until <paramref name="until"/> (MoveController).</summary>
+    public void RunningTo(double x, double y, long until) { RunTo = (x, y); RunToUntil = until; }
     /// <summary>Facing unit vector.</summary>
     public (double Dx, double Dy) Facing { get; internal set; } = (1, 0);
     /// <summary>Money (seeded at zone entry from the character base).</summary>
@@ -1219,6 +1225,12 @@ public sealed class WorldState
                 {
                     var dSelf = Math.Min(Math.Sqrt((e.X - Self.Pos.X) * (e.X - Self.Pos.X) + (e.Y - Self.Pos.Y) * (e.Y - Self.Pos.Y)),
                                          Math.Sqrt(((double)e.X - Self.ServerPos.X) * ((double)e.X - Self.ServerPos.X) + ((double)e.Y - Self.ServerPos.Y) * ((double)e.Y - Self.ServerPos.Y)));
+                    // ... or at the end of the run leg we are on: a chaser runs at where we run to. Three GiantElvenTrees ran
+                    // to within 50 u of L1Archer's leg ends, 200 u ahead of it, through 27 s of a kite that none of them hit;
+                    // read as off us, the kite ended on '0 on us' and they were on it 1.2 s later, dead (EldSleep01
+                    // 19:12:46-48)
+                    if (Self.RunToUntil > now)
+                        dSelf = Math.Min(dSelf, Math.Sqrt((e.X - Self.RunTo.X) * (e.X - Self.RunTo.X) + (e.Y - Self.RunTo.Y) * (e.Y - Self.RunTo.Y)));
                     // ... or at its reach from us, coming closer: a chase leg ends where the mob can hit us, not on us. A
                     // WereBearFighter (reach 72 u learned) ran at L1Cleric in legs ending 72 u off for 1.2 s before one
                     // landed on it; the fight committed to a GoblinSwordman alone, got off the mount and one 1,119-HP hit

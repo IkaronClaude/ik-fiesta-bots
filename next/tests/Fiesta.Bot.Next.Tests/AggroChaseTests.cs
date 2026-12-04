@@ -81,6 +81,25 @@ public class AggroChaseTests
         Assert.False(OnUs(b, 3041));                        // its line passes 60 u beside us
     }
 
+    /// <summary>A chaser runs at where we run to, not where we stand: a run ending at our leg's end, 200 u ahead of us, is
+    /// aggro while the leg is under way. Missed, three GiantElvenTrees chasing L1Archer's kite read 'off us', the kite ended on
+    /// '0 on us' and they were on it 1.2 s later (EldSleep01 19:12:46-48).</summary>
+    [Fact]
+    public void A_run_at_the_end_of_our_leg_is_aggro()
+    {
+        using var t = Near(3050, 5300, 5300);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ctx.World.Self.RunningTo(px + 200, py, t.Ctx.Now + 2000);
+        t.Ev(InboundKind.EntityMoved, h: 3050, h2: 1, a: 5300, b: 5300, x: (uint)(px + 205), y: (uint)(py + 20), c: 127);
+        t.Tick();
+        Assert.True(OnUs(t, 3050));                         // it runs to where we run to
+        using var b = Near(3051, 5300, 5300);
+        var (qx, qy) = b.Ctx.World.Self.Pos;
+        b.Ev(InboundKind.EntityMoved, h: 3051, h2: 1, a: 5300, b: 5300, x: (uint)(qx + 205), y: (uint)(qy + 20), c: 127);
+        b.Tick();
+        Assert.False(OnUs(b, 3051));                        // standing: 200 u off us is not a run at us
+    }
+
     /// <summary>A walk on foot through a mob's sight is seen by it (its full circle, any facing - on foot nothing is outrun);
     /// one that keeps well away is not. The ride's get-off in a work zone waits for a clear walk in (L1Archer walked from
     /// 743 u out into a Greenky pack, EldFor01 20:46:59).</summary>
