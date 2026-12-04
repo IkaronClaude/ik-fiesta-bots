@@ -1334,6 +1334,28 @@ public sealed class KnowledgeStore : IKnowledgeStore
             foreach (var i in items) yield return (kv.Key, kv.Value.Map, kv.Value.X, kv.Value.Y, i);
         }
     }
+    /// <summary>A shop we have read that sells the item for cen (not known coin-priced): its NPC, one on <paramref name="map"/>
+    /// when any; -1 none. Indexed per <see cref="ShopVersion"/> (a scan of every list per ask is ~6k offers).</summary>
+    public int SellerOf(int itemId, string? map)
+    {
+        var idx = _sellers;
+        if (idx is null || _sellersVersion != ShopVersion)
+        {
+            var v = ShopVersion;
+            var d = new Dictionary<int, List<(int Npc, string Map)>>();
+            foreach (var o in ShopOffers())
+            {
+                if (IsCoinPriced(o.NpcId, o.ItemId)) continue;
+                if (!d.TryGetValue(o.ItemId, out var l)) d[o.ItemId] = l = new List<(int, string)>(2);
+                l.Add((o.NpcId, o.Map));
+            }
+            _sellers = idx = d; _sellersVersion = v;
+        }
+        if (!idx.TryGetValue(itemId, out var list) || list.Count == 0) return -1;
+        foreach (var (npc, m) in list) if (map is not null && m == map) return npc;
+        return list[0].Npc;
+    }
+    private Dictionary<int, List<(int Npc, string Map)>>? _sellers; private int _sellersVersion = -1;
     /// <summary>One shop's list as last read (empty when never read): ShopOffers copies every shop's list on each call.</summary>
     public int[] ShopItemsOf(int npcId)
     {
