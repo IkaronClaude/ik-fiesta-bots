@@ -29,6 +29,26 @@ public class GearTests
 
     private static void Wear(TestBot t, int slot, int item) => t.Ev(InboundKind.ItemCell, a: 8, b: slot, c: item);
 
+    /// <summary>A ring goes into the empty ring slot: compared with the worn left ring alone, L1Archer kept two rings in its
+    /// bag with the right ring slot empty (lv 68, 1,647 HP). With both slots filled, it is weighed against the first.</summary>
+    [Fact]
+    public void A_ring_is_an_upgrade_while_a_ring_slot_is_empty()
+    {
+        var d = new TestData();
+        d.Items[40] = Gear(40, "PledgeRing", 15, 0, 0) with { Mr = 36 };
+        d.Items[41] = Gear(41, "KeeperRing", 15, 0, 0, ac: 10);
+        d.Items[42] = Gear(42, "PlainRing", 15, 0, 0, ac: 5);
+        using var t = new TestBot(d);
+        t.Tick(2);
+        Wear(t, 15, 40);
+        t.Tick();
+        var items = new Fiesta.Bot.Api.ItemsModule(t.Ctx);
+        Assert.True(items.IsUpgrade(41), "the right ring slot is empty");
+        Wear(t, 16, 41);
+        t.Tick();
+        Assert.False(items.IsUpgrade(42), "both ring slots worn: weighed against the left one (36 MR)");
+    }
+
     /// <summary>A bag expansion is known by its ChargedEffect family: the permanent Iron Case (AddInventory02_4) sits beside
     /// the table's AddInventory02_1..3 inventory rows; other premium items (an exp card) are not.</summary>
     [Fact]

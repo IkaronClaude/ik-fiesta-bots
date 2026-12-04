@@ -1835,8 +1835,13 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
         // an upgrade it sent L1Mage and L1Archer to Rou npc 15040 for a piece the visit then would not buy, 04:36-04:41)
         if (!IsHandPiece(i))
         {
-            var worn = B.Equipped(i.Equip);
-            return worn < 0 ? (score > 0, score) : (score > GearScore(worn), score - GearScore(worn));
+            // (a ring fits either ring slot and goes into the empty one: compared with the worn left ring alone, L1Archer kept
+            // Jewel Keeper's Ring of Gems (CON 18, DEX 6, MEN 18) and Aquamarine Ring of the Stars in its bag with the right
+            // ring slot empty at level 68, 1,647 max HP, for hours - every bot wore one ring)
+            var locs = GameRules.EquipLocations(i.Equip);
+            foreach (var l in locs) if (B.Equipped(l) < 0) return (score > 0, score);
+            var worn = B.Equipped(locs[0]);
+            return (score > GearScore(worn), score - GearScore(worn));
         }
         var (handsScore, handsWorn, twoHander) = WornHands();
         // ... and a weapon of another kind turns our learned skills on or off (their weapon demand): what it gives or takes

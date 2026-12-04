@@ -1504,6 +1504,13 @@ public static class GameRules
     public static readonly HashSet<int> GearSlots = [1, 6, 7, 10, 12, 14, 15, 16, 19, 21, 23];
     /// <summary>Does this equip slot hold combat gear (<see cref="GearSlots"/>)?</summary>
     public static bool IsGearSlot(int equip) => GearSlots.Contains(equip);
+    /// <summary>The ring slots (left 15, right 16): a ring may go into either.</summary>
+    public static readonly int[] RingSlots = [15, 16];
+    private static readonly int[][] OneSlot = Enumerable.Range(0, 32).Select(i => new[] { i }).ToArray();
+    /// <summary>The equipment slots a piece of this slot may go into: both ring slots for a ring, else its own. The game puts an
+    /// equipped piece into the first of them that is empty, and replaces the first only when none is (a second ring goes on
+    /// the free ring slot; the equip request names the bag slot only).</summary>
+    public static int[] EquipLocations(int equip) => equip is 15 or 16 ? RingSlots : (uint)equip < OneSlot.Length ? OneSlot[equip] : [equip];
     /// <summary>A player's body size.</summary>
     public const double PlayerBody = 50;
     /// <summary>A soul stone's cooldown (HP and SP alike): always exactly 7 s - player knowledge from the operator
