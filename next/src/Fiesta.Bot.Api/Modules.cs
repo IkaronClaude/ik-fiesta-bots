@@ -857,6 +857,9 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn] public (double Kill, double Incoming) Paces() => (Ctx.World.Fight.KillPaceFactor, Ctx.World.Fight.IncomingPaceFactor);
     /// <summary>The type caught us on a kite: it is never kited again and its one-on-one strength stands (Burst.Kites).</summary>
     [LuaFn] public bool MarkNoKite(int mobId) { if (mobId < 0) return false; Ctx.World.Fight.MarkNoKite(mobId); return true; }
+    /// <summary>May a fight with this type be a kite (Burst.Kites): the kite skill learned, never caught us on one, no spell
+    /// reach past its swing, never rooted / stunned / feared us.</summary>
+    [LuaFn] public bool Kites(int mobId) => mobId >= 0 && Fiesta.Bot.Api.Burst.Kites(Ctx, mobId);
     private WorldState W => Ctx.World;
     /// <summary>Are we clearly faster than h (its run speed from MobInfo over ours below MobSight.OutrunRatio) and out of
     /// its reach (its learned swing or spell reach, MobSight.Reach)? A rider passes such a mob: it may see us, it cannot

@@ -1281,6 +1281,15 @@ public class MovesUsTests
         t2.Ctx.Knowledge.ObserveAtLeast(1, MobFact.SpellReach, 500);
         t2.Tick();
         Assert.True(Fiesta.Bot.Api.Burst.OneOnOne(t2.Ctx, 1).Stronger, "a caster reaches a kite");
+        // ... and a type whose hit has rooted us: a hold stops the kite among the train
+        using var t3 = new TestBot(new BurstData(mist));
+        t3.Tick(2);
+        t3.Ev(InboundKind.SkillLearned, a: 1, b: 0);
+        t3.Tick();
+        Assert.True(Fiesta.Bot.Api.Burst.Kites(t3.Ctx, 1));
+        // (the saved record's 16th field is Roots: one hold)
+        t3.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [1, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] }), 0, 0);
+        Assert.False(Fiesta.Bot.Api.Burst.Kites(t3.Ctx, 1), "it rooted us");
     }
 
     /// <summary>A type never met takes its level band's measured dps: PriDn01's D_KingCalls (8,285 HP) read 'not stronger'
