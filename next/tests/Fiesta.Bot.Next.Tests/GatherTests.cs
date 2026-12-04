@@ -161,6 +161,15 @@ public class GatherSourceTests
         using var t = new TestBot(d, atlas);
         t.Tick(2);
         var q = new QuestsModule(t.Ctx);
+        // a type no bot has seen is no target (its client area may span a map round an unwalkable centre: EldPriDn02 5311)
+        Assert.Equal(-1, q.DropperOf(2618).Mob);
+        var sv = ((Fiesta.Bot.Services.KnowledgeStore)t.Ctx.Knowledge).Survey;
+        foreach (var mapId in atlas.SpawnMaps)
+            foreach (var a in atlas.SpawnsOn(mapId))
+                if (d.Mob(a.MobId) is { } nm && GameRules.GatherTypes.Contains(nm.Type) && d.Map(mapId) is { } mi)
+                    sv.SawMob(mi.MapName, a.MobId, 150, a.X, a.Y, 1_000_000);
+        // (a new survey sighting reaches the pick with the next drop version: a fresh module asks afresh)
+        q = new QuestsModule(t.Ctx);
         var (node, left) = q.DropperOf(2618);
         Assert.True(node >= 0, "no node type to search");
         Assert.Contains(d.Mob(node)!.Type, GameRules.GatherTypes);

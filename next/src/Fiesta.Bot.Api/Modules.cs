@@ -2079,7 +2079,8 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     /// quest 460 to the lowest-id node type, in EchoCave by way of RouVal01 (19:55).</summary>
     private (int Node, int Left) ScoutNode(KnowledgeStore ks)
     {
-        var key = (ks.DropVersion, Ctx.World.Version(WorldComponent.Bag), Ctx.World.Map.MapId * 1000 + Ctx.World.Self.Level);
+        // (and asked afresh each minute: what the survey has seen changes none of the rest)
+        var key = (ks.DropVersion * 100_000L + Ctx.Now / 60_000, Ctx.World.Version(WorldComponent.Bag), Ctx.World.Map.MapId * 1000 + Ctx.World.Self.Level);
         if (_scout.Key == key) return _scout.Pick;
         if (_nodeTypes is null)
         {
@@ -2097,9 +2098,13 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
         foreach (var (mob, maps) in _nodeTypes)
         {
             if (ks.DropsSeenFrom(mob) || Ctx.Data.Mob(mob) is not { } mi || !GatherableType(mi.Type)) continue;
+            // ... and SEEN there by a bot (the survey): a type only the client's spawn data places is no target to walk to - its
+            // area may span the map round an unwalkable centre. Four bots stood at EldPriDn02's entrance for node type 5311
+            // (area r 4,581, 'goal not near walkable ground', in the zone at once), no node ever in view (20:12-20:21)
             var inBand = false;
             foreach (var m in maps)
-                if (MapBand(m) is var b && b > 0 && Math.Abs(b - lv) <= GameRules.MobIgnoresLevelGap) { inBand = true; break; }
+                if (MapBand(m) is var b && b > 0 && Math.Abs(b - lv) <= GameRules.MobIgnoresLevelGap
+                    && Ctx.Data.Map(m) is { } nmi && ks.Survey.EverSeen(nmi.MapName, mob)) { inBand = true; break; }
             if (!inBand) continue;
             left++;
             var on = maps.Contains(Ctx.World.Map.MapId);
@@ -2122,7 +2127,7 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
         return b;
     }
     private readonly Dictionary<int, double> _mapBand = new();
-    private ((int, int, int) Key, (int Node, int Left) Pick) _scout = ((-1, -1, -1), (-1, 0));
+    private ((long, int, int) Key, (int Node, int Left) Pick) _scout = ((-1, -1, -1), (-1, 0));
 
     /// <summary>Has a drop of this mob type (a gather node) been seen by any bot - are its yields known?</summary>
     [LuaFn] public bool NodeYieldsSeen(int mob) => Ctx.Knowledge is KnowledgeStore ks && ks.DropsSeenFrom(mob);
