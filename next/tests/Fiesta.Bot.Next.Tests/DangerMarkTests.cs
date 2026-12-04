@@ -52,6 +52,27 @@ public class DangerMarkTests
         Assert.Equal(4, b.PassesNear(75, 10000, 4000, WorldAtlas.MarkRadius, now), 3);
     }
 
+    /// <summary>Passes are kept per passer level and read by the reader's: a pass by a bot the road's mobs ignore is no evidence
+    /// the road is safe for a lower one - EldPri01's gate corridor read 103 passes (mostly lv-64-65 bots its lv-51-53 KingCall
+    /// pack ignores) for L1Joker (lv 52), and its eighth death there priced the route at 0.03 deaths (00:53:47). Passes from
+    /// a file without levels load at level 0 and count for every reader.</summary>
+    [Fact]
+    public void Passes_are_read_by_the_readers_level()
+    {
+        var a = WorldAtlas.CreateEmpty();
+        var now = 10_000_000_000L;
+        for (var i = 0; i < 5; i++) a.AddPass(75, 10000, 4000, now, 64);
+        a.AddPass(75, 10000, 4000, now, 52);
+        Assert.Equal(1, a.PassesNear(75, 10000, 4000, WorldAtlas.MarkRadius, now, 52), 6);
+        Assert.Equal(6, a.PassesNear(75, 10000, 4000, WorldAtlas.MarkRadius, now, 64), 6);
+        var b = WorldAtlas.CreateEmpty();
+        b.ImportPasses(a.ExportPasses(now));
+        Assert.Equal(1, b.PassesNear(75, 10000, 4000, WorldAtlas.MarkRadius, now, 52), 3);
+        var legacy = WorldAtlas.CreateEmpty();
+        legacy.ImportPasses(string.Join((char)9, "75", "33", "13", "4", now.ToString()) + (char)10);
+        Assert.Equal(4, legacy.PassesNear(75, 10000, 4000, WorldAtlas.MarkRadius, now, 52), 3);
+    }
+
     /// <summary>A huge or infinite radius (a map-wide zone) reads the stored cells, at once: its square of cells never ended
     /// and froze a tick worker (host b113, 2026-12-02 04:14).</summary>
     [Fact]
