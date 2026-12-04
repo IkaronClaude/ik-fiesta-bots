@@ -1297,6 +1297,16 @@ public class MovesUsTests
         t4.Tick();
         t4.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [1, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] }), 0, 0);
         Assert.False(Fiesta.Bot.Api.Burst.Kites(t4.Ctx, 1), "it slowed us");
+        // ... and a moving area skill with a cast time is no kite skill: it stops us at its start (Multi-Shot, 1,450 ms -
+        // operator 2026-12-04); Nature's Mist (no cast time) is
+        var multi = BurstData.S1 with { IsMovingSkill = true, Area = 400, TargetNumber = 15, CastTimeMs = 1450 };
+        using var t5 = new TestBot(new BurstData(multi));
+        t5.Tick(2);
+        t5.Ev(InboundKind.SkillLearned, a: 1, b: 0);
+        t5.Tick();
+        Assert.False(Fiesta.Bot.Api.Burst.HasKiteSkill(t5.Ctx), "a cast time stops the kite");
+        Assert.False(new Fiesta.Bot.Api.SkillsModule(t5.Ctx).OnTheRun(1));
+        Assert.True(new Fiesta.Bot.Api.SkillsModule(t3.Ctx).OnTheRun(1));
     }
 
     /// <summary>A type never met takes its level band's measured dps: PriDn01's D_KingCalls (8,285 HP) read 'not stronger'

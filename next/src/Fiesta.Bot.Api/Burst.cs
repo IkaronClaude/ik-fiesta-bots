@@ -105,7 +105,7 @@ public static class Burst
         if (ctx.KiteSkillVersion == book.Version) return ctx.KiteSkillHas;
         var has = false;
         foreach (var id in book.Learned)
-            if (ctx.Data.Skill(id) is { IsMovingSkill: true, Area: > 0, TargetNumber: > 1, EffectType: not 5 } s && (s.MaxWc > 0 || s.MaxMa > 0))
+            if (ctx.Data.Skill(id) is { IsMovingSkill: true, CastTimeMs: <= 0, Area: > 0, TargetNumber: > 1, EffectType: not 5 } s && (s.MaxWc > 0 || s.MaxMa > 0))
             { has = true; break; }
         ctx.KiteSkillVersion = book.Version; ctx.KiteSkillHas = has;
         return has;
