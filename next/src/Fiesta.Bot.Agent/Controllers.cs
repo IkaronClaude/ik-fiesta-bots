@@ -1884,7 +1884,7 @@ public sealed class StunLearner : ILearner
     private int _hitMob = -1, _hitH = -1;
     private int _state = -1;
     private long _stateMs, _stateAt;
-    private bool _fear, _root;
+    private bool _fear, _root, _slow;
 
     /// <inheritdoc/>
     public void Observe(in InboundEvent e, AgentContext ctx)
@@ -1903,8 +1903,12 @@ public sealed class StunLearner : ILearner
         // (a no-move state - an entangle - is charged too, as a root: it voids the mount's outrun, not our actions)
         if (ctx.Data is not ClientData cd) return;
         var noAct = cd.IsNoActState((int)e.A);
-        if (!noAct && !cd.IsRootState((int)e.A)) return;
-        _state = (int)e.A; _stateMs = e.C; _stateAt = now; _fear = noAct && cd.IsFearState((int)e.A); _root = !noAct;
+        var root = !noAct && cd.IsRootState((int)e.A);
+        // ... and a slow: a kite cannot run from what slows it (Burst.Kites) - charged to the hit it came with only, never spread
+        // over every type on us (one area slow would mark a whole train unkitable)
+        var slow = !noAct && !root && cd.IsSlowStateIndex((int)e.A);
+        if (!noAct && !root && !slow) return;
+        _state = (int)e.A; _stateMs = e.C; _stateAt = now; _fear = noAct && cd.IsFearState((int)e.A); _root = root; _slow = slow;
         if (_hitAt >= 0 && now - _hitAt <= PairMs && _hitMob >= 0) { Charge(ctx, _hitMob, _hitH, "the hit before it"); _state = -1; }
     }
 
@@ -1916,6 +1920,14 @@ public sealed class StunLearner : ILearner
     private void Charge(AgentContext ctx, int mob, int h, string how)
     {
         var ec = ctx.World.Economy;
+        if (_slow)
+        {
+            ec.Slowed(mob);
+            ctx.Log.Log(LogCategory.Combat, LogLevel.Note,
+                $"SLOW: {StateName(ctx)} ({_state}) for {_stateMs} ms came with {ctx.Data.Mob(mob)?.Name ?? mob.ToString()}'s hit ({h}, {how}) - " +
+                $"its type has slowed us {ec.Mob(mob).Slows} time(s); it is not kited");
+            return;
+        }
         if (_root)
         {
             ec.Rooted(mob, OnTrip(ctx));
@@ -1932,6 +1944,7 @@ public sealed class StunLearner : ILearner
 
     private void Spread(AgentContext ctx)
     {
+        if (_slow) return;   // (a slow is charged to the hit it came with only)
         var w = ctx.World; var now = ctx.Now;
         Span<int> seen = stackalloc int[16]; var ns = 0;
         for (var i = 0; i < w.Entities.Count && ns < seen.Length; i++)

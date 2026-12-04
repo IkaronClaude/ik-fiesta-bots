@@ -90,7 +90,7 @@ public static class Burst
     {
         if (ctx.World.Fight.NoKite(mobId) || !HasKiteSkill(ctx)) return false;
         var rec = ctx.World.Economy.Mob(mobId);
-        if (rec.Roots > 0 || rec.DisabledShare > 0) return false;
+        if (rec.Roots > 0 || rec.Slows > 0 || rec.DisabledShare > 0) return false;
         var sr = ctx.Fact(mobId, MobFact.SpellReach);
         var re = ctx.Fact(mobId, MobFact.Reach);
         return !(sr.Samples > 0 && sr.Value > 0 && sr.Value > (re.Samples > 0 ? re.Value : 0));

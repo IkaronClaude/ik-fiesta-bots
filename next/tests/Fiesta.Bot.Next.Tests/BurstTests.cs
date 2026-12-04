@@ -1290,6 +1290,13 @@ public class MovesUsTests
         // (the saved record's 16th field is Roots: one hold)
         t3.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [1, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] }), 0, 0);
         Assert.False(Fiesta.Bot.Api.Burst.Kites(t3.Ctx, 1), "it rooted us");
+        // ... and one whose hit has slowed us (the saved record's 26th field: Slows)
+        using var t4 = new TestBot(new BurstData(mist));
+        t4.Tick(2);
+        t4.Ev(InboundKind.SkillLearned, a: 1, b: 0);
+        t4.Tick();
+        t4.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [1, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] }), 0, 0);
+        Assert.False(Fiesta.Bot.Api.Burst.Kites(t4.Ctx, 1), "it slowed us");
     }
 
     /// <summary>A type never met takes its level band's measured dps: PriDn01's D_KingCalls (8,285 HP) read 'not stronger'
