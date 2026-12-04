@@ -30,3 +30,29 @@ public class EmpowerTests
         Assert.Equal((1, 0, 1, 5), t.Ctx.World.Skills.Empower(200));
     }
 }
+
+/// <summary>The skill list sent at zone entry carries each skill's cooltime left in seconds (the client scales it by 1000):
+/// a skill still cooling after a relog is not ready at once (L1Sentinel3's Moonlight, 101 s left, 18:34:15).</summary>
+public class SkillListCoolTests
+{
+    private sealed class ListSink : IEventSink
+    {
+        public readonly List<InboundEvent> Events = new();
+        public bool TryWrite(in InboundEvent e) { Events.Add(e); return true; }
+    }
+
+    [Fact]
+    public void The_cooltime_left_in_the_skill_list_is_seconds()
+    {
+        // {restempow, partmark, maxnum u16, chrregnum u32, number u16} + {skill 7478, cooltime 101, empow 0, mastery 0}
+        var p = new byte[10 + 12];
+        p[8] = 1;
+        p[10] = 7478 & 0xFF; p[11] = 7478 >> 8;
+        p[12] = 101;
+        var sink = new ListSink();
+        new SelfDecoder().Decode(0x103D, p, 0, default!, sink);
+        var learned = sink.Events.Find(e => e.Kind == InboundKind.SkillLearned);
+        Assert.Equal(7478, learned.A);
+        Assert.Equal(101_000, learned.B);
+    }
+}

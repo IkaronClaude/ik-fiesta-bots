@@ -635,7 +635,10 @@ public sealed class SelfDecoder : IPacketDecoder
                 for (int i = 0, n = Rd.U16(p, 8); i < n && 10 + (i + 1) * 12 <= p.Length; i++)
                 {
                     var s = InboundEvent.Of(InboundKind.SkillLearned, op, at);
-                    s.A = Rd.U16(p, 10 + i * 12); s.B = Rd.U32(p, 12 + i * 12);
+                    // (the cooltime left is in SECONDS - the client's skill list read scales it by 1000 against the skill's
+                    // cooldown in ms. Taken as ms, every relog made each cooling skill ready at once: L1Sentinel3 asked
+                    // Moonlight (180 s) 79 s after its cast and was refused 0x0FC8 four times; the list said 101, 18:34:15)
+                    s.A = Rd.U16(p, 10 + i * 12); s.B = Rd.U32(p, 12 + i * 12) * 1000L;
                     sink.TryWrite(s);
                     // the record's empow (PROTO_SKILLREADBLOCKCLIENT @6): the skill's empower allocation
                     var em = InboundEvent.Of(InboundKind.SkillEmpower, op, at);
