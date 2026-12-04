@@ -97,7 +97,7 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         if (p.Refused(toMap)) return double.PositiveInfinity;
         var (avoid, hazard, marks) = Pricing(p);
         var route = atlas.Route(fromMap, px, py, toMap, x, y, avoid, null, p.Level, hazard, marks,
-            m => marks(m) / MarkCost / 2 / Math.Max(1, atlas.PassesNear(m.MapId, m.X, m.Y, WorldAtlas.MarkRadius, p.NowUnix)),
+            m => marks(m) / MarkCost / 2 / Math.Max(1, atlas.PassesNear(m.MapId, m.X, m.Y, WorldAtlas.MarkRadius, p.NowUnix, p.Level)),
             a => p.TripDeathRate(a));
         return route?.Deaths ?? double.PositiveInfinity;
     }
