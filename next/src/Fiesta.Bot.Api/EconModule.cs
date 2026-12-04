@@ -12,6 +12,12 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
     [LuaFn]
     public (double ExpH, double MoneyH, double DeathsH, double StonesH) Rates(int minutes) => Ctx.World.Economy.Rates(minutes, Ctx.Now);
 
+    /// <summary>Charge a mob type's spawn areas with seconds lost to it outside a trip's own clock - the wait before going back
+    /// to a map we fled through its gate with it after us (caution.lua). The route search prices walks through its areas by
+    /// it (TravelProcedure.TripFightCost): L1Joker rode into EldPri01 through the same gate, met a Q_A_KaraTempler at the
+    /// arrival, fled back, waited 120 s and rode in again, quest after quest, on a route priced '0.01' (17:02-17:13).</summary>
+    [LuaFn] public void TripLost(int mobId, double secs) { if (mobId >= 0 && secs > 0) Ctx.World.Economy.TripLostToWait(mobId, (long)(secs * 1000)); }
+
     /// <summary>What we measured against a mob type, learned as we play: kills, mean kill time (ms), stones used per
     /// kill, exp per kill, deaths by it (kills 0 = never fought: the caller falls back to its own estimate).</summary>
     [LuaFn]
