@@ -703,6 +703,30 @@ public class ActionTests
     }
 
     [Fact]
+    public void No_hp_stone_into_a_full_bar()
+    {
+        // the game refuses an HP stone at full HP (0x5006): L1Joker sent 107 into a full bar on 2026-12-04, none accepted
+        using var t = new TestBot();
+        t.Tick();
+        t.Ev(InboundKind.StoneReserve, a: 0, b: 50);
+        t.Ev(InboundKind.SelfMaxHpSp, a: 1000, b: 100);
+        t.Ev(InboundKind.SelfHp, a: 1000);
+        t.Tick();
+        var act = new Fiesta.Bot.Api.ActModule(t.Ctx);
+        t.Sent.Clear();
+        var full = act.StoneHp();
+        t.Tick();
+        Assert.Equal(ActionState.Refused, t.Ctx.Actions.Get(new ActionId(full)).State);
+        Assert.DoesNotContain(IntentEncoder.OpStoneHp, t.Sent);
+        t.Ev(InboundKind.SelfHp, a: 900);
+        t.Tick();
+        var hurt = act.StoneHp();
+        t.Tick();
+        Assert.NotEqual(ActionState.Refused, t.Ctx.Actions.Get(new ActionId(hurt)).State);
+        Assert.Contains(IntentEncoder.OpStoneHp, t.Sent);
+    }
+
+    [Fact]
     public void The_damage_over_time_on_us_says_how_long_it_has_left()
     {
         // NextA under a 301 s poison ticking ~130 every 3 s rested 4 min for nothing (EldFor01 12:37-12:41)
