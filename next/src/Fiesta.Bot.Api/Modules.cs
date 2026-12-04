@@ -1038,7 +1038,9 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
     {
         var sb = new System.Text.StringBuilder(); var on = new System.Text.StringBuilder();
         var p = Fiesta.Bot.Api.Burst.Decide(Ctx, h, swings, sb, on);
-        return $"{(p.Commit ? "COMMIT" : "BACK OFF")} ({p.Why}): ttk {p.TtkS:0.0} s vs ttd {p.TtdS:0.0} s{(p.UnknownAttackers > 0 ? $", {p.UnknownAttackers} attacker(s) not measured yet" : "")}; dps from [{on}]; plan{sb}";
+        // (the pack's end too: 'COMMIT: ttk 7.1 s vs ttd 8.8 s' on a Nox with four joining did not say when the fight would
+        // be over, and L1Cleric fell to 2 % in it - Urg 12:28:45)
+        return $"{(p.Commit ? "COMMIT" : "BACK OFF")} ({p.Why}): ttk {p.TtkS:0.0} s, all dead {p.AllDeadS:0.0} s vs ttd {p.TtdS:0.0} s{(p.UnknownAttackers > 0 ? $", {p.UnknownAttackers} attacker(s) not measured yet" : "")}; dps from [{on}]; plan{sb}";
     }
     /// <summary>Seconds to die at the incoming dps (-1 none incoming).</summary>
     [LuaFn] public double TimeToDie() { var dps = ((ThreatModule)ApiScope.Modules![ThreatModule.__ModuleIndex]).IncomingDps(); return dps <= 0 ? -1 : W.Self.Hp / dps; }
