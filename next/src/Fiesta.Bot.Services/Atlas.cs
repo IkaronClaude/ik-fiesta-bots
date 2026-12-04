@@ -464,8 +464,11 @@ public sealed class WorldAtlas
     /// out), each level's block under a '#lv N' line.</summary>
     public string ExportPasses(long nowUnixMs) => ExportLevels(_passes, nowUnixMs);
     /// <summary>Load pass cells written by <see cref="ExportPasses"/>; returns how many. Lines before any '#lv' line (a file
-    /// from before the levels were kept) load at <see cref="LegacyVisitLevel"/>: they count for every reader and fade out.</summary>
-    public int ImportPasses(string text) => ImportLevels(_passes, text);
+    /// from before the levels were kept) load at <see cref="UnknownVisitLevel"/>: a pass whose passer's level is unknown is
+    /// evidence for no reader with a level (it may have been a bot the road's mobs ignore), and fades out. Loaded at level 0
+    /// - for every reader - the PriDn01 / EldPri02 gates of EldPri01 still read 155 passes for L1Joker (lv 52), mostly from
+    /// before, and it died at the EldPri02 gate to a LightingViVi's stun and the KingCall pack (01:31:07).</summary>
+    public int ImportPasses(string text) => ImportLevels(_passes, text, UnknownVisitLevel);
 
     // ---- visits: how often a bot's work (a hunt or grind pick) reached a spot - the denominator a SPOT's marks are read
     // against. Read against nothing, every spot bots had ever died or nearly died at read 'a death per visit' (the planner's
@@ -499,7 +502,7 @@ public sealed class WorldAtlas
     public string ExportVisits(long nowUnixMs) => ExportLevels(_visits, nowUnixMs);
     /// <summary>Load visit cells written by <see cref="ExportVisits"/>; returns how many. Lines before any '#lv' line (a file
     /// from before the levels were kept) load at <see cref="LegacyVisitLevel"/>.</summary>
-    public int ImportVisits(string text) => ImportLevels(_visits, text);
+    public int ImportVisits(string text) => ImportLevels(_visits, text, LegacyVisitLevel);
 
     // the per-level cell sets (passes, visits): the sum near a spot over the levels at or below maxLevel, and their text form
     private double SumNear(Dictionary<int, Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)>> byLevel, int mapId, double x,
@@ -519,9 +522,9 @@ public sealed class WorldAtlas
         foreach (var (lv, cells) in sets) sb.Append("#lv ").Append(lv).Append('\n').Append(ExportCells(cells, nowUnixMs));
         return sb.ToString();
     }
-    private int ImportLevels(Dictionary<int, Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)>> byLevel, string text)
+    private int ImportLevels(Dictionary<int, Dictionary<(int Map, int Cx, int Cy), (double V, long AtMs)>> byLevel, string text, int legacyLevel)
     {
-        var n = 0; var lv = LegacyVisitLevel; var block = new System.Text.StringBuilder();
+        var n = 0; var lv = legacyLevel; var block = new System.Text.StringBuilder();
         void Flush()
         {
             if (block.Length == 0) return;
@@ -535,7 +538,9 @@ public sealed class WorldAtlas
             if (line.StartsWith("#lv ", StringComparison.Ordinal))
             {
                 Flush();
-                lv = int.TryParse(line.AsSpan(4).Trim(), out var v) ? v : LegacyVisitLevel;
+                lv = int.TryParse(line.AsSpan(4).Trim(), out var v) ? v : legacyLevel;
+                // (level 0 is no bot's: it is the block a host wrote for cells it had loaded from a file without levels)
+                if (lv == LegacyVisitLevel) lv = legacyLevel;
             }
             else if (line.Length > 0) block.Append(line).Append('\n');
         }
