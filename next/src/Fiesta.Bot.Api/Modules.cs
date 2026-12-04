@@ -772,7 +772,11 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
         _heldAt = Ctx.Now; _heldSwings = swings; _heldMap = W.Map.MapId; _heldWant = want; _heldN = 0;
         // how long one kill of the type we came for keeps us on a spot (our seconds per HP point times its HP): the walk a
         // roamer that beats us can make into sight meanwhile (below)
-        var stay = want >= 0 && Ctx.Data.Mob(want) is { MaxHp: > 0 } wm ? Fiesta.Bot.Api.Burst.Sph(Ctx) * wm.MaxHp : 0;
+        // ... and for a grind (no wanted type: it fights its band) our recent kill time over every type. Left at 0, Robo's reach
+        // was its sight alone (~200 u) and L1Mage's grind left the zone with Robo 202 u off - noticed a second later, dead in
+        // 4 s (EldCem02 04:13:57-04:14:02)
+        var stay = want >= 0 && Ctx.Data.Mob(want) is { MaxHp: > 0 } wm ? Fiesta.Bot.Api.Burst.Sph(Ctx) * wm.MaxHp
+            : Math.Max(0, W.Economy.RecentAnyKillMs / 1000.0);
         var s = Ctx.Scratch(1024); var (px, py) = W.Self.Pos;
         var n = W.Grid.Query(px, py, HeldView, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
         for (var i = 0; i < n && _heldN < MaxHeld; i++)

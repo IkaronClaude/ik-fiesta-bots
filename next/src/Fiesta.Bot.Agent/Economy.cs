@@ -306,6 +306,11 @@ public sealed class Economy
         return gw > 0 ? gx / gw : sw > 0 ? sx / sw : -1;
     }
 
+    /// <summary>Our recent kill time over every type (ms, the running mean of the last RecentKills kills; -1 none yet): how
+    /// long one kill keeps us on a spot when the work names no type (a grind fights its whole band).</summary>
+    public double RecentAnyKillMs => _anyKillN > 0 ? _anyKillMs : -1;
+    private double _anyKillMs; private int _anyKillN;
+
     internal void Killed(int mobId, long firstHitAt, long now, int level = 0)
     {
         if (mobId < 0) return;
@@ -314,6 +319,8 @@ public sealed class Economy
         if (firstHitAt >= 0)
         {
             var sample = now - firstHitAt + c.PendingMs; c.PendingMs = 0;
+            if (_anyKillN < RecentKills) _anyKillN++;
+            _anyKillMs += (sample - _anyKillMs) / _anyKillN;
             if (c.RecentN < RecentKills) { c.RecentN++; c.RecentKillMs += (sample - c.RecentKillMs) / c.RecentN; }
             else c.RecentKillMs += (sample - c.RecentKillMs) / RecentKills;
         }
