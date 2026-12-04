@@ -593,3 +593,28 @@ public class RidesAwayTests
         Assert.False(c.RidesAway(2001), "ahead on the leg: not ridden away from");
     }
 }
+
+/// <summary>A ride keeps out of a rooting type's full sight, as of a stunner's: a root stops the ride (L1Cleric, Nox entangle
+/// in the saddle with 10 behind it, EldPriDn01 22:07:13-17).</summary>
+public class RooterRideTests
+{
+    [Fact]
+    public void A_rooting_type_is_not_outrun_by_a_ride()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        t.Ev(InboundKind.Mount, h: 9000, a: 1);
+        t.Ev(InboundKind.MountSpeed, h: 9000, a: 38, b: 355);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)(px + 2000), y: (uint)py);
+        t.Tick();
+        var sl = t.Ctx.World.Entities.SlotOf(2001);
+        var full = MobSight.Circle(t.Ctx, sl, anyFacing: true).R;
+        var before = MobSight.AvoidCircle(t.Ctx, sl);
+        t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [1, 10000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1] }), 0, 0);
+        var after = MobSight.AvoidCircle(t.Ctx, sl);
+        Assert.NotNull(after);
+        Assert.Equal(full, after!.Value.R, 6);
+        if (before is { } b) Assert.True(b.R <= after.Value.R);
+    }
+}

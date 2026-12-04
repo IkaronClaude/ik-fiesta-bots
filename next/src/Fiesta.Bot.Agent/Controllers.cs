@@ -1407,7 +1407,10 @@ public static class MobSight
         // 2-9 levels below it (RouTemDn02 06:43:16-24). Its full sight circle stands, as for a walker.
         // (... or one that disabled a teammate: Team.IsDisabler)
         var mid = w.Entities.MobId(sl);
-        var catchR = w.Economy.Mob(mid).DisabledShare > 0 || ctx.Team.IsDisabler(mid) ? double.MaxValue : CatchRadius(ctx, sl, r);
+        // (... and one whose hits root us: a root stops the ride as a stun does - L1Cleric rode through EldPriDn01's Nox ground
+        // with 10 behind it, a Nox's entangle held it 6 s in the saddle (its type had held us 22 times) and it died, 22:07:13-17)
+        var rec = w.Economy.Mob(mid);
+        var catchR = rec.DisabledShare > 0 || rec.Roots > 0 || ctx.Team.IsDisabler(mid) ? double.MaxValue : CatchRadius(ctx, sl, r);
         if (catchR < r) r = catchR;
         return new PathAvoid(cx, cy, r, 1 + Math.Max(0, w.Entities.Level(sl) - w.Self.Level));
     }
