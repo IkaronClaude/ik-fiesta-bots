@@ -1193,3 +1193,34 @@ public class RecentStatTests
         Assert.True(plain.Mean < 55);                                 // (the lifetime mean barely moves)
     }
 }
+
+/// <summary>Our skills' damage over time is part of their damage: the ticks of the states they land (DOTDAMAGE, its abstate)
+/// on a mob we fight, over our casts landing that state. Uncredited, L1Joker read 'BACK OFF ttk inf' one second into a fight
+/// with a Prisoner its poison and bleed finished in 8 s (EldPri02 09:51:59-09:52:03).</summary>
+public class DotCreditTests
+{
+    [Fact]
+    public void A_skills_ticks_on_a_mob_we_fight_are_credited_per_cast()
+    {
+        const string res = "Z:/Client2026_Rebalanced/ressystem";
+        if (!Directory.Exists(res)) return;
+        var d = new ClientData(res);
+        var sk = d.Skill(6664)!;                                        // Claw Lunge [05]: StaNorthPoison (wire 395) on its target
+        var ix = d.StateIndexByName(sk.StaNameA);
+        Assert.True(ix >= 0);
+        using var t = new TestBot(d);
+        t.Tick(2);
+        var me = t.Ctx.World.Self.Handle;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 55, x: 5050, y: 5000);
+        t.Tick();
+        for (var i = 0; i < 2; i++) t.Ev(InboundKind.SkillCastStart, h2: 2000, a: 6664, b: 100 + i);
+        t.Ev(InboundKind.Damage, h: -1, h2: 2000, a: 50, b: 3000, c: ix);   // not fought yet (no hit of ours): not credited
+        t.Ev(InboundKind.SkillDamage, h: me, h2: 2000, a: 300, b: 2700, c: 100);
+        for (var i = 0; i < 8; i++) t.Ev(InboundKind.Damage, h: -1, h2: 2000, a: 50, b: 2600 - 50 * i, c: ix);
+        t.Tick();
+        Assert.Equal(0, Burst.DotPerCast(t.Ctx, sk));                    // two casts: below MinDotCasts
+        t.Ev(InboundKind.SkillCastStart, h2: 2000, a: 6664, b: 102);
+        t.Tick();
+        Assert.Equal(8 * 50 / 3.0, Burst.DotPerCast(t.Ctx, sk), 3);
+    }
+}

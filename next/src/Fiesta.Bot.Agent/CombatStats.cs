@@ -82,10 +82,10 @@ public sealed class CombatStats
     /// <summary>The measurements as kept across host restarts: a restart forgot every one, and the burst fought on priors -
     /// L1Mage's spells read at the skill's own few points refused every pull for 30 min after the restarts (06:52-07:22).</summary>
     public sealed record Saved(Dictionary<int, double[]> Skills, double[] Swing, double[] SwingInterval, double[] StoneHeal, double CastSpacing,
-        Dictionary<int, double[]>? Heals = null);
+        Dictionary<int, double[]>? Heals = null, Dictionary<int, double>? DotByState = null, Dictionary<int, double>? CastsByState = null);
     /// <summary>The measurements to save.</summary>
     public Saved Export() => new(_skill.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), Swing.Export(), SwingInterval.Export(), StoneHeal.Export(), CastSpacing,
-        _heal.ToDictionary(kv => kv.Key, kv => kv.Value.Export()));
+        _heal.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), new Dictionary<int, double>(_dotByState), new Dictionary<int, double>(_castsByState));
     /// <summary>Restore saved measurements (what this session measured already is kept; a saved stat fills only an empty one).</summary>
     public void Import(Saved s)
     {
@@ -97,7 +97,32 @@ public sealed class CombatStats
         if (CastSpacing < 0 && s.CastSpacing > 0) CastSpacing = s.CastSpacing;
         foreach (var (id, a) in s.Heals ?? new())
             if (!_heal.ContainsKey(id) && RunningStat.Import(a) is { N: > 0 } st) _heal[id] = st;
+        if (_dotByState.Count == 0 && _castsByState.Count == 0)
+        {
+            foreach (var (st, v) in s.DotByState ?? new()) _dotByState[st] = v;
+            foreach (var (st, v) in s.CastsByState ?? new()) _castsByState[st] = v;
+        }
     }
+
+    // ---- damage over time our skills leave on their targets: the ticks (DOTDAMAGE, its abstate) on a mob we fight, summed
+    // per state, and our casts of skills that land each state - a state's DoT per cast is its sum over those casts, a skill's
+    // the sum over its states (the burst adds it to the skill's hit; counted per state, the ranks of a skill share it). Uncredited, L1Joker's poison and bleed (Venomous Strike, Lacerate) were no part of its plans: 'BACK OFF
+    // ttk inf' one second into a fight with a Prisoner it killed in 8 s, the ticks taking it from 737 HP to 12 (EldPri02
+    // 09:51:59-09:52:03); its plans ran 2.16x its won fights
+    private readonly Dictionary<int, double> _dotByState = new();
+    private readonly Dictionary<int, double> _castsByState = new();
+    /// <summary>A tick of a damage-over-time state on a mob we fight.</summary>
+    internal void DotTickOnTarget(int state, long damage)
+    {
+        if (state <= 0 || damage <= 0) return;
+        _dotByState[state] = _dotByState.GetValueOrDefault(state) + damage;
+    }
+    /// <summary>Every tick of the state on mobs we fought (sum of damage).</summary>
+    public double DotOf(int state) => _dotByState.GetValueOrDefault(state);
+    /// <summary>A cast of ours began whose skill lands this state on its target.</summary>
+    internal void CastLandsState(int state) { if (state > 0) _castsByState[state] = _castsByState.GetValueOrDefault(state) + 1; }
+    /// <summary>Our casts of skills landing the state.</summary>
+    public double CastsOfState(int state) => _castsByState.GetValueOrDefault(state);
 
     /// <summary>A cast of ours aimed at us began: the next rise in our HP within its cast time plus HotQuietMs is its heal.</summary>
     internal void SelfCastStarted(int skill, int castMs, double hp, long now)

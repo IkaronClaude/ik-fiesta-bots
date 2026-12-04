@@ -23,6 +23,23 @@ public static class Burst
     public const double ConfidenceSd = 1.0;
     /// <summary>Planned actions at most (bot behaviour: a cap on the simulation, far above any real fight's casts).</summary>
     public const int MaxSteps = 256;
+    /// <summary>Casts of a skill before its measured damage over time per cast is credited (bot behaviour).</summary>
+    public const int MinDotCasts = 3;
+    /// <summary>The damage over time one cast of the skill leaves on its target, as measured: per state it lands (StaNameA to
+    /// D, by wire index) the state's ticks on mobs we fought over our casts landing it (CombatStats); a state with fewer than
+    /// MinDotCasts casts counts 0.</summary>
+    public static double DotPerCast(AgentContext ctx, ActiveSkillRow sk)
+    {
+        if (ctx.Data is not ClientData cd) return 0;
+        var f = ctx.World.Fight;
+        return StateDot(cd, f, sk.StaNameA) + StateDot(cd, f, sk.StaNameB) + StateDot(cd, f, sk.StaNameC) + StateDot(cd, f, sk.StaNameD);
+        static double StateDot(ClientData cd, CombatStats f, string? n)
+        {
+            if (n is not { Length: > 0 } || n == "-" || cd.StateIndexByName(n) is not (>= 0 and var ix)) return 0;
+            var casts = f.CastsOfState(ix);
+            return casts < MinDotCasts ? 0 : f.DotOf(ix) / casts;
+        }
+    }
 
     /// <summary>One decision.</summary>
     public readonly record struct Plan(bool Commit, double TtkS, double TtdS, int FirstSkill, int Steps, string Why, int UnknownAttackers);
@@ -221,6 +238,8 @@ public static class Burst
             // ttk ran 1.4-2.2x the fights won by every bot, casters too (first commit to the kill, solo wins 16:00-18:09:
             // NextA 1.48, L1Archer 1.96, L1Cleric 1.46, L1Joker 2.16, L1Mage 1.41) - and bots backed off fights they win
             var low = Math.Max(0, mean - ConfidenceSd * sd / Math.Sqrt(Math.Max(1, mobHp / Math.Max(1, mean))));
+            // ... and the damage over time it leaves on its target, per cast as measured (CombatStats.DotOf / CastsOf)
+            low += DotPerCast(ctx, sk);
             if (low <= 0) continue;
             ids[k] = id; dmg[k] = low;
             // ready: its cooldown, the walk into its reach, and a target that spawned moments ago (skills wait out its guard)
