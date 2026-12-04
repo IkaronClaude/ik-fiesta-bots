@@ -147,6 +147,31 @@ public class GatherSourceTests
         Assert.True(q.GatherSecs(herbNode) > 0, "its gather skill's cast time");
         Assert.Equal(-1, q.GatherSecs(1), 3);                            // not a gather node
     }
+
+    /// <summary>An item no type has been seen dropping is sought at a gather node type we can gather whose yields nobody has
+    /// seen (one with a spawn area); once that type's yields are seen (something else), the next such type is asked, and the
+    /// search's cost (the types left) falls. Unsourced, L1Archer held nine quests 'needs item(s) no mob drops' (19:43).</summary>
+    [Fact]
+    public void An_unseen_item_is_sought_at_a_node_type_nobody_has_gathered()
+    {
+        const string res = "Z:/Client2026_Rebalanced/ressystem";
+        if (!Directory.Exists(res)) return;
+        var d = new Fiesta.Bot.Services.ClientData(res);
+        var atlas = new Fiesta.Bot.Services.WorldAtlas(res, n => d.Map(n)?.Id ?? -1, d.Maps.Select(m => (m.Id, (double)m.RegenX, (double)m.RegenY)));
+        using var t = new TestBot(d, atlas);
+        t.Tick(2);
+        var q = new QuestsModule(t.Ctx);
+        var (node, left) = q.DropperOf(2618);
+        Assert.True(node >= 0, "no node type to search");
+        Assert.Contains(d.Mob(node)!.Type, GameRules.GatherTypes);
+        Assert.True(left >= 1);
+        Assert.False(q.NodeYieldsSeen(node));
+        ((Fiesta.Bot.Services.KnowledgeStore)t.Ctx.Knowledge).SampleDrop(node, 12345);   // it yields something else
+        Assert.True(q.NodeYieldsSeen(node));
+        var (next, left2) = q.DropperOf(2618);
+        Assert.NotEqual(node, next);
+        Assert.Equal(left - 1, left2);
+    }
 }
 
 /// <summary>The three production skills by their client names.</summary>

@@ -1402,6 +1402,20 @@ public sealed class KnowledgeStore : IKnowledgeStore
         var n = d.AddOrUpdate(mobId, 1, (_, v) => v + 1);
         if (n == 1) Interlocked.Increment(ref _dropVersion);
     }
+    /// <summary>Has any drop of this mob type been seen (a gather node whose yields are known)? Kept per DropVersion.</summary>
+    public bool DropsSeenFrom(int mobId)
+    {
+        var v = DropVersion;
+        var y = _yielders;
+        if (y is null || _yieldersVersion != v)
+        {
+            y = new HashSet<int>();
+            foreach (var d in _droppers.Values) foreach (var m in d.Keys) y.Add(m);
+            _yielders = y; _yieldersVersion = v;
+        }
+        return y.Contains(mobId);
+    }
+    private volatile HashSet<int>? _yielders; private int _yieldersVersion = -1;
     /// <summary>The mob types seen dropping the item, with how many times.</summary>
     public IEnumerable<(int Mob, int Count)> DroppersOf(int itemId)
     {

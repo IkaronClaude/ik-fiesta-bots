@@ -2063,8 +2063,49 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
             var kpi = Math.Max(1.0, (double)ks.DeathsSeen(mob) / n);
             if (kpi < bestKpi) { best = mob; bestKpi = kpi; }
         }
-        return best >= 0 ? (best, bestKpi) : (-1, 0);
+        if (best >= 0) return (best, bestKpi);
+        // ... none seen: a gather node type we can gather whose yields nobody has seen yet may be its source - gathered once,
+        // what it yields is learned for every bot and the next such type is asked, until the item turns up or none is left.
+        // Its kills per item is the count of such types (the search's own cost). Unsourced, L1Archer held nine quests 'needs
+        // item(s) no mob drops' - quests 250 and 287 on one herb (2618) no bot had gathered - and ground (19:43)
+        var (node, left) = ScoutNode(ks);
+        return node >= 0 ? (node, left) : (-1, 0);
     }
+
+    /// <summary>A gather node type to learn the yields of (<see cref="DropperOf"/>): one we can gather (GatherableType) that
+    /// has a spawn area in the client data and whose drops nobody has seen - on our map when one is, else the lowest id - and
+    /// how many such types are left; (-1, 0) none.</summary>
+    private (int Node, int Left) ScoutNode(KnowledgeStore ks)
+    {
+        var key = (ks.DropVersion, Ctx.World.Version(WorldComponent.Bag), Ctx.World.Map.MapId);
+        if (_scout.Key == key) return _scout.Pick;
+        if (_nodeTypes is null)
+        {
+            _nodeTypes = new SortedDictionary<int, HashSet<int>>();
+            foreach (var mapId in Ctx.Atlas.SpawnMaps)
+                foreach (var a in Ctx.Atlas.SpawnsOn(mapId))
+                    if (Ctx.Data.Mob(a.MobId) is { } mi && GameRules.GatherTypes.Contains(mi.Type))
+                    {
+                        if (!_nodeTypes.TryGetValue(a.MobId, out var maps)) _nodeTypes[a.MobId] = maps = new HashSet<int>();
+                        maps.Add(mapId);
+                    }
+        }
+        int pick = -1, left = 0; var here = false;
+        foreach (var (mob, maps) in _nodeTypes)
+        {
+            if (ks.DropsSeenFrom(mob) || Ctx.Data.Mob(mob) is not { } mi || !GatherableType(mi.Type)) continue;
+            left++;
+            var on = maps.Contains(Ctx.World.Map.MapId);
+            if (pick < 0 || (on && !here)) { pick = mob; here = on; }
+        }
+        _scout = (key, (pick, left));
+        return (pick, left);
+    }
+    private SortedDictionary<int, HashSet<int>>? _nodeTypes;
+    private ((int, int, int) Key, (int Node, int Left) Pick) _scout = ((-1, -1, -1), (-1, 0));
+
+    /// <summary>Has a drop of this mob type (a gather node) been seen by any bot - are its yields known?</summary>
+    [LuaFn] public bool NodeYieldsSeen(int mob) => Ctx.Knowledge is KnowledgeStore ks && ks.DropsSeenFrom(mob);
     /// <summary>Can we gather a node of this MobInfo type: its gather skill learned (herbs and wood need none:
     /// GameRules.ProdSkillLearned) and one of its tools in the bag (client Gather data).</summary>
     private bool GatherableType(int mobType)
