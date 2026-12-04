@@ -107,9 +107,11 @@ public class QuestAcceptTests
         t.Tick();
         var q = new Fiesta.Bot.Api.QuestsModule(t.Ctx);
         Assert.False(q.Ready(380));                                     // the Lix [2] is missing
+        // its hand-in talk answered 'not done' now: marked with the items as they are
+        t.Ctx.World.Quests.TalkedUndone(380, QuestLog.QuestItemsMet(d.Quest(380), t.Ctx.World.Bag));
         t.Ev(Fiesta.Bot.Protocol.InboundKind.ItemCell, a: 9, b: slot, c: 8012, x: 1);
         t.Tick();
-        Assert.True(q.Ready(380));
+        Assert.True(q.Ready(380));                                      // the Lix bought since: the mark no longer holds
     }
 
     /// <summary>A quest give-up's answer is logged, a refusal said so: L1Archer's board prune said 'giving up quest 118'

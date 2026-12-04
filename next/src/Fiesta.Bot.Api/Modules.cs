@@ -1865,7 +1865,7 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
         // 121's NPC at 29, was told so, and gave the quest up for 810 min (15:08)
         if (def is not null && def.EndLevel > 0 && ctx.World.Self.Level < def.EndLevel) return false;
         if (Q.Status(q) == 8) return true;   // the server's own "reward" state: every objective met
-        if (Q.TalkStillUndone(q)) return false;   // its talk answered 'not done yet' and nothing has changed since
+        if (Q.TalkStillUndone(q, QuestLog.QuestItemsMet(def, ctx.World.Bag), QuestLog.QuestItemsAllMet(def, ctx.World.Bag))) return false;   // its talk answered 'not done yet' and nothing has changed since
         if (def is null || def.Objectives.Count == 0) return Q.Status(q) >= 2;
         var handin = HandinNpcOf(def);
         for (var i = 0; i < def.Objectives.Count; i++)

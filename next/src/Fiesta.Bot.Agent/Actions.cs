@@ -900,7 +900,7 @@ public sealed class QuestDialogueProcedure(int npcHandle, int questId, int rewar
             // NPC four times for the same instructions page (Rou, 21:31 the fourth)
             if (quest == QuestId && ctx.World.Quests.IsActive(quest) && ctx.Data.Quest(quest) is { } qd && QuestScripts.InDoing(qd.Script, dialog))
             {
-                ctx.World.Quests.TalkedUndone(quest);
+                ctx.World.Quests.TalkedUndone(quest, QuestLog.QuestItemsMet(qd, ctx.World.Bag));
                 ctx.Log.Log(LogCategory.Quest, LogLevel.Note, $"talk: quest {Q(ctx, quest)} answered with its in-progress page {dialog}: what the talk asks for is not done - not ready until the quest changes");
             }
             ctx.Actions.Send(IntentEncoder.QuestScriptAck((ushort)quest, (byte)cmd, answer, Action.Value));

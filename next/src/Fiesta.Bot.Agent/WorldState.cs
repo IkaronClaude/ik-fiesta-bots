@@ -721,21 +721,52 @@ public sealed class QuestLog
 
     // quests whose talk ran their in-progress script ([SCRIPT_DOING]): the talk wants something done first, with the
     // quest's status and counters as they were then
-    private readonly Dictionary<int, (int Status, long Counts)> _talkedUndone = new();
-    /// <summary>The quest's talk ran its in-progress script: not ready while its status and counters stay as they are.</summary>
-    public void TalkedUndone(int q) { if (_active.TryGetValue(q, out var a)) _talkedUndone[q] = a; }
-    /// <summary>Has the quest's talk run its in-progress script since its status or counters last changed?</summary>
-    public bool TalkStillUndone(int q) => _talkedUndone.TryGetValue(q, out var t) && _active.TryGetValue(q, out var a) && a == t;
+    private readonly Dictionary<int, (int Status, long Counts, long Items)> _talkedUndone = new();
+    /// <summary>The quest's talk ran its in-progress script: not ready while its status, counters and items (<paramref
+    /// name="items"/>: <see cref="QuestItemsMet"/> then) stay as they are.</summary>
+    public void TalkedUndone(int q, long items) { if (_active.TryGetValue(q, out var a)) _talkedUndone[q] = (a.Status, a.Counts, items); }
+    /// <summary>Has the quest's talk run its in-progress script since its status, counters or items last changed? The items
+    /// count too: a bag item is no counter - NextA bought the Lix [2] Forging Armor for Fighters (380) still wanted after
+    /// its talk said 'not done', and the quest never read ready again (Eld 09:16:34, the mark kept over restarts). A mark
+    /// saved before items were kept (Items -1) holds while not every item objective is met (<paramref name="itemsAllMet"/>):
+    /// a talk-only quest keeps it, one whose items came in since is let go.</summary>
+    public bool TalkStillUndone(int q, long items, bool itemsAllMet = false) => _talkedUndone.TryGetValue(q, out var t)
+        && _active.TryGetValue(q, out var a) && a.Status == t.Status && a.Counts == t.Counts
+        && (t.Items < 0 ? !itemsAllMet : t.Items == items);
+    /// <summary>The quest has item objectives and the bag meets every one of them.</summary>
+    public static bool QuestItemsAllMet(QuestDef? def, Inventory bag)
+    {
+        if (def is null) return false;
+        var any = false;
+        foreach (var o in def.Objectives)
+        {
+            if (o.Kind != QuestObjectiveKind.Collect || o.ItemId <= 0) continue;
+            any = true;
+            if (bag.Count(o.ItemId) < o.Need) return false;
+        }
+        return any;
+    }
+    /// <summary>The quest's item objectives as the bag meets them: per objective its count held up to its need, packed
+    /// (a change in any - an item bought, looted, sold - moves it); 0 for a quest without item objectives.</summary>
+    public static long QuestItemsMet(QuestDef? def, Inventory bag)
+    {
+        if (def is null) return 0;
+        long h = 0;
+        foreach (var o in def.Objectives)
+            if (o.Kind == QuestObjectiveKind.Collect && o.ItemId > 0)
+                h = unchecked(h * 1_000_003 + Math.Min(bag.Count(o.ItemId), Math.Max(0, o.Need)) + 1);
+        return h & long.MaxValue;   // (never negative: -1 marks a mark saved without items)
+    }
     /// <summary>The in-progress talks as kept across host restarts (quest -> [status, counters]): a restart forgot them and
     /// the planner read a quest whose only listed objective is the hand-in talk as ready again - L1Cleric rode to Hopeless
     /// James 2's NPC after every restart and was told the enhancement it asks for is not done (02:31, 08:10).</summary>
-    public Dictionary<int, long[]> ExportTalkedUndone() => _talkedUndone.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Status, kv.Value.Counts });
+    public Dictionary<int, long[]> ExportTalkedUndone() => _talkedUndone.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Status, kv.Value.Counts, kv.Value.Items });
     /// <summary>Restore saved in-progress talks (what this session learned already is kept); they hold while the quest
     /// comes back from the login list with the same status and counters.</summary>
     public void ImportTalkedUndone(Dictionary<int, long[]>? saved)
     {
         foreach (var (q, a) in saved ?? new())
-            if (a is { Length: 2 } && !_talkedUndone.ContainsKey(q)) _talkedUndone[q] = ((int)a[0], a[1]);
+            if (a is { Length: >= 2 } && !_talkedUndone.ContainsKey(q)) _talkedUndone[q] = ((int)a[0], a[1], a.Length >= 3 ? a[2] : -1);
     }
 }
 

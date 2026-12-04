@@ -210,13 +210,19 @@ END
         t.Tick(2);
         var log = t.Ctx.World.Quests;
         t.Ev(InboundKind.QuestProgress, a: 385, b: 6, c: 0); t.Tick();
-        Assert.False(log.TalkStillUndone(385));
-        log.TalkedUndone(385);
-        Assert.True(log.TalkStillUndone(385));
+        Assert.False(log.TalkStillUndone(385, 0));
+        log.TalkedUndone(385, 0);
+        Assert.True(log.TalkStillUndone(385, 0));
         t.Ev(InboundKind.QuestProgress, a: 385, b: 6, c: 0); t.Tick();   // the same state sent again: still undone
-        Assert.True(log.TalkStillUndone(385));
+        Assert.True(log.TalkStillUndone(385, 0));
+        Assert.False(log.TalkStillUndone(385, 7));                         // ... its items changed (one bought): not
         t.Ev(InboundKind.QuestProgress, a: 385, b: 8, c: 0); t.Tick();   // the quest moved on
-        Assert.False(log.TalkStillUndone(385));
+        Assert.False(log.TalkStillUndone(385, 0));
+        // a mark saved before items were kept holds until every item objective is met
+        log.ImportTalkedUndone(new() { [386] = new long[] { 6, 0 } });
+        t.Ev(InboundKind.QuestProgress, a: 386, b: 6, c: 0); t.Tick();
+        Assert.True(log.TalkStillUndone(386, 12345));
+        Assert.False(log.TalkStillUndone(386, 12345, itemsAllMet: true));
     }
 
     /// <summary>The hand-in's free-slot check is read from its script (Restless Nus: GET_PLAYER_EMPTY_INVENTORY VAR1, IF VAR1
@@ -243,16 +249,16 @@ END
         {
             t.Tick(2);
             t.Ev(InboundKind.QuestProgress, a: 6, b: 6, c: 0); t.Tick();
-            t.Ctx.World.Quests.TalkedUndone(6);
+            t.Ctx.World.Quests.TalkedUndone(6, 42);
             saved = System.Text.Json.JsonSerializer.Deserialize<Dictionary<int, long[]>>(System.Text.Json.JsonSerializer.Serialize(t.Ctx.World.Quests.ExportTalkedUndone()))!;
         }
         using var t2 = new TestBot();
         t2.Ctx.World.Quests.ImportTalkedUndone(saved);
         t2.Tick(2);
         t2.Ev(InboundKind.QuestProgress, a: 6, b: 6, c: 0); t2.Tick();
-        Assert.True(t2.Ctx.World.Quests.TalkStillUndone(6), "restored: still undone while the quest is unchanged");
+        Assert.True(t2.Ctx.World.Quests.TalkStillUndone(6, 42), "restored: still undone while the quest is unchanged");
         t2.Ev(InboundKind.QuestProgress, a: 6, b: 8, c: 0); t2.Tick();
-        Assert.False(t2.Ctx.World.Quests.TalkStillUndone(6));
+        Assert.False(t2.Ctx.World.Quests.TalkStillUndone(6, 42));
     }
 }
 
