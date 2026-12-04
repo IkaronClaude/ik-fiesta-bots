@@ -1771,13 +1771,17 @@ public sealed partial class ItemsModule(AgentContext ctx) : ApiModule(ctx)
     private HashSet<int>? OfferedItems()
     {
         if (Ctx.Knowledge is not KnowledgeStore ks) return null;
-        if (_offered is not null && _offeredVersion == ks.ShopVersion) return _offered.Count > 0 ? _offered : null;
+        var bagV = Ctx.World.Version(WorldComponent.Bag);
+        if (_offered is not null && _offeredVersion == ks.ShopVersion && _offeredBag == bagV) return _offered.Count > 0 ? _offered : null;
         var set = new HashSet<int>();
-        foreach (var o in ks.ShopOffers()) set.Add(o.ItemId);
-        _offered = set; _offeredVersion = ks.ShopVersion;
+        // (for cen: a piece only a coin shop sells is no upgrade we can buy - ShopUpgradePrice leaves them out too. Counted,
+        // RouVal01's coin-priced Vanish Pants read 'gear gap 15 (slot 19) to a known upgrade' on L1Mage for hours while every
+        // shop 'held nothing for what we can spare', and hid its real gaps, 2026-12-04 17:40-18:13)
+        foreach (var o in ks.ShopOffers()) if (!CoinPriced(o.ItemId)) set.Add(o.ItemId);
+        _offered = set; _offeredVersion = ks.ShopVersion; _offeredBag = bagV;
         return set.Count > 0 ? set : null;
     }
-    private HashSet<int>? _offered; private long _offeredVersion = -1;
+    private HashSet<int>? _offered; private long _offeredVersion = -1; private long _offeredBag = -1;
 
     /// <summary>Is the item an upgrade over what it would replace (usable by our class at our level)? See
     /// <see cref="UpgradeGain"/>.</summary>
