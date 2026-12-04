@@ -1103,7 +1103,8 @@ public sealed class WorldState
         // ran 1,800 u home, and L1Mage rode after a Fox and a SubFox into their pack on 'the fight with them is ours'
         // (EldCem01 13:14:21-43)
         var gave = Entities.GaveUpAt[slot];
-        if (!Entities.Dead[slot]
+        // (a mob on the players' side - a town guard - is never on us, whatever it runs at)
+        if (!Entities.Dead[slot] && Data?.Mob(Entities.Mob[slot]) is not { IsPlayerSide: true }
             && ((hit >= 0 && hit > gave && now - hit < EntityTable.AggroWindowMs)
                 || (Entities.TargetH[slot] == Self.Handle && Self.Handle >= 0 && tat >= 0 && tat > gave && now - tat < EntityTable.AggroWindowMs))) k |= EntityKind.Aggro;
         // busy with another player and not with us: it runs at them, away from us. L1Cleric chased SkelArchers and a
@@ -1201,7 +1202,10 @@ public sealed class WorldState
                 // AggroAndHerbs: a Fire Nix's RUN legs ended 4-10 u from the player, then STOP, SWING_START, the hit).
                 // That is aggro seconds before the first swing: a bot that only counted hits dragged a tail of chasers
                 // through Marlone Clan's Hideout and met them all at once.
-                if (e.Handle2 == 1 && me >= 0 && Entities.Mob[s] >= 0 && !Entities.IsDead(s))
+                // (never one on the players' side: a Town Guard runs to us to fight what chases us, and read as our attacker
+                // L1Archer 'committed' a 5,238 s fight on two of them 34 times in 10 min, every swing and skill refused, its
+                // hand-in trip held in Urg - 13:41-13:45)
+                if (e.Handle2 == 1 && me >= 0 && Entities.Mob[s] >= 0 && !Entities.IsDead(s) && Data?.Mob(Entities.Mob[s]) is not { IsPlayerSide: true })
                 {
                     var dSelf = Math.Min(Math.Sqrt((e.X - Self.Pos.X) * (e.X - Self.Pos.X) + (e.Y - Self.Pos.Y) * (e.Y - Self.Pos.Y)),
                                          Math.Sqrt(((double)e.X - Self.ServerPos.X) * ((double)e.X - Self.ServerPos.X) + ((double)e.Y - Self.ServerPos.Y) * ((double)e.Y - Self.ServerPos.Y)));

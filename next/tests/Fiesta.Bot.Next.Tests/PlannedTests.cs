@@ -703,6 +703,25 @@ public class ActionTests
     }
 
     [Fact]
+    public void A_mob_on_the_players_side_running_at_us_is_not_on_us()
+    {
+        // a Town Guard runs at us to fight what chases us: read as our attacker, L1Archer 'committed' a 5,238 s fight on two
+        // of them 34 times in 10 min, every attack refused, its hand-in trip held (Urg 13:41-13:45)
+        using var t = new TestBot(new GuardData());
+        t.Tick(2);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 3, x: (uint)(px + 300), y: (uint)py);   // the guard
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, x: (uint)(px - 300), y: (uint)py);   // a hostile one
+        t.Tick();
+        t.Ev(InboundKind.EntityMoved, h: 2000, h2: 1, a: (uint)(px + 300), b: (uint)py, x: (uint)(px + 4), y: (uint)py, c: 138);
+        t.Ev(InboundKind.EntityMoved, h: 2001, h2: 1, a: (uint)(px - 300), b: (uint)py, x: (uint)(px - 4), y: (uint)py, c: 138);
+        t.Tick();
+        var w = t.Ctx.World;
+        Assert.Equal(EntityKind.None, w.KindOf(w.Entities.SlotOf(2000), t.Ctx.Now) & EntityKind.Aggro);
+        Assert.NotEqual(EntityKind.None, w.KindOf(w.Entities.SlotOf(2001), t.Ctx.Now) & EntityKind.Aggro);
+    }
+
+    [Fact]
     public void No_hp_stone_into_a_full_bar()
     {
         // the game refuses an HP stone at full HP (0x5006): L1Joker sent 107 into a full bar on 2026-12-04, none accepted
@@ -1812,4 +1831,21 @@ layers:
         Assert.Equal(live, result.Intents.Select(x => x.Opcode).ToList());
         Assert.Contains(IntentEncoder.OpBashStart, live);
     }
+}
+
+/// <summary>The test data with a mob type on the players' side (id 3: a town guard).</summary>
+public sealed class GuardData : IClientData
+{
+    private readonly TestData _t = new();
+    public MobInfoRow? Mob(int id) => id == 3 ? TestData.M with { Id = 3, InxName = "Town_Safer", IsPlayerSide = true } : _t.Mob(id);
+    public ActiveSkillRow? Skill(int id) => _t.Skill(id);
+    public ItemInfoRow? Item(int id) => _t.Item(id);
+    public MapInfoRow? Map(int id) => _t.Map(id);
+    public MapInfoRow? Map(string mapName) => _t.Map(mapName);
+    public QuestDef? Quest(int id) => _t.Quest(id);
+    public string? Dialog(int id) => null;
+    public int ClassFamily(int classId) => 1;
+    public string ClassName(int classId) => "";
+    public IReadOnlyCollection<QuestDef> Quests => [];
+    public string Dir => "";
 }
