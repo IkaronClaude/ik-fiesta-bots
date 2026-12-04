@@ -36,6 +36,10 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     /// <summary>Extra cost per unit of a walk through a danger mark of weight 1 (bot behaviour).</summary>
     public const double MarkCost = 6;
 
+    /// <summary>A death (or a near one) this close to the work's spot, on its map, counts for the work - it applies whichever
+    /// way we come - and any farther for the route (operator 2026-12-01; the brain's judge.ARRIVAL_R).</summary>
+    public const double ArrivalRadius = 2000;
+
     /// <summary>A danger mark's weight for a bot of this level and max HP: a death counts 2, a survived fight its HP lost
     /// (as a share of max HP); times the square root of the mobs that were on us; it halves with every level gained since
     /// (the operator: allow the leg back slowly on level-up), shrinks with the square of max HP grown since (better gear,
@@ -96,11 +100,20 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
     {
         if (p.Refused(toMap)) return double.PositiveInfinity;
         var (avoid, hazard, marks) = Pricing(p);
+        // ... the marks at the work's arrival (within ArrivalRadius of the spot, on its map) are the work's, priced with the spot
+        // (AtlasModule.Danger: by what was above us there) - read as the route too, two near-misses of NextA's to lv-61 Pixies
+        // inside its own Linkfield02 grind priced the ride back to that grind 1.31 deaths a pass, and it took a 0-exp hand-in
+        // instead ('nothing pays', 02:50)
         var route = atlas.Route(fromMap, px, py, toMap, x, y, avoid, null, p.Level, hazard, marks,
-            m => marks(m) / MarkCost / 2 / Math.Max(1, atlas.PassesNear(m.MapId, m.X, m.Y, WorldAtlas.MarkRadius, p.NowUnix, p.Level)),
+            m => AtArrival(m, toMap, x, y) ? 0
+                : marks(m) / MarkCost / 2 / Math.Max(1, atlas.PassesNear(m.MapId, m.X, m.Y, WorldAtlas.MarkRadius, p.NowUnix, p.Level)),
             a => p.TripDeathRate(a));
         return route?.Deaths ?? double.PositiveInfinity;
     }
+
+    /// <summary>Whether a mark lies at the work's arrival: on its map, within <see cref="ArrivalRadius"/> of its spot.</summary>
+    public static bool AtArrival(DangerMark m, int toMap, double x, double y)
+        => m.MapId == toMap && !double.IsNaN(x) && MoveController.Dist(m.X, m.Y, x, y) <= ArrivalRadius;
 
     // how a route is priced for this bot now (shared by the trip and the cost of a trip)
     private static (Func<int, bool> Avoid, Func<SpawnArea, double> Hazard, Func<DangerMark, double> Marks) Pricing(AgentContext ctx)

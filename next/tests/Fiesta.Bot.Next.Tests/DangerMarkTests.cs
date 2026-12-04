@@ -193,11 +193,29 @@ public class RouteDeathsPerPassTests
         var (px, py) = t.Ctx.World.Self.Pos;
         var now = SystemClock.UnixMs(t.Ctx.Now);
         t.Ctx.Atlas.AddMark(new DangerMark(map.Id, px + 2000, py, lv + 3, 1, 1, true, lv, t.Ctx.World.Self.MaxHp, now), quiet: true);
-        var once = TravelProcedure.RouteDeaths(t.Ctx, map.Id, px + 4000, py);
+        var once = TravelProcedure.RouteDeaths(t.Ctx, map.Id, px + 4500, py);
         Assert.True(once > 0, $"the mark on the way counts: {once}");
         for (var i = 0; i < 10; i++) t.Ctx.Atlas.AddPass(map.Id, px + 2000, py, now);
-        var ten = TravelProcedure.RouteDeaths(t.Ctx, map.Id, px + 4000, py);
+        var ten = TravelProcedure.RouteDeaths(t.Ctx, map.Id, px + 4500, py);
         Assert.Equal(once / 10, ten, 6);
+    }
+
+    /// <summary>A mark at the work's arrival is the work's (priced with the spot), not the route's: NextA's near-misses inside
+    /// its own grind priced the ride back to it 1.31 deaths a pass (2026-12-04 02:50).</summary>
+    [Fact]
+    public void A_mark_at_the_works_arrival_is_not_the_routes()
+    {
+        using var t = new TestBot();
+        t.Tick(2);
+        var map = t.Ctx.Data.Map(TestData.MapRow.MapName)!;
+        var lv = t.Ctx.World.Self.Level;
+        var (px, py) = t.Ctx.World.Self.Pos;
+        var now = SystemClock.UnixMs(t.Ctx.Now);
+        t.Ctx.Atlas.AddMark(new DangerMark(map.Id, px + 2000, py, lv + 3, 1, 1, true, lv, t.Ctx.World.Self.MaxHp, now), quiet: true);
+        var past = TravelProcedure.RouteDeaths(t.Ctx, map.Id, px + 2000 + TravelProcedure.ArrivalRadius + 100, py);
+        var at = TravelProcedure.RouteDeaths(t.Ctx, map.Id, px + 2000 + TravelProcedure.ArrivalRadius - 100, py);
+        Assert.True(past > 0, $"a mark passed on the way counts to the route: {past}");
+        Assert.Equal(0, at, 6);
     }
 }
 

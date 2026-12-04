@@ -1702,6 +1702,7 @@ public sealed class DangerLearner : ILearner
     private (int Map, int Cx, int Cy) _cell = (-1, 0, 0);
     private double _cellX, _cellY;
     private long _cellAt = -1;
+    private bool _cellMarked;   // a mark (a death, a fight that took most of our HP) was left while we were in the cell
 
     /// <inheritdoc/>
     public void Observe(in InboundEvent e, AgentContext ctx)
@@ -1709,18 +1710,20 @@ public sealed class DangerLearner : ILearner
         var w = ctx.World; var self = w.Self;
         if (e.Kind is InboundKind.MapLink or InboundKind.MapLoginAck) { _fight = false; _lastHp = -1; _cell = (-1, 0, 0); return; }
         // the passes the marks are read against (WorldAtlas.AddPass): one for each pass cell we leave, alive and in the world,
-        // with no hit taken while we were in it - a pass that was hit (a fight, a flight under a chaser) is the bad outcome a
-        // mark records, not a safe one. Counted on entry, L1Joker's own loop through EldPri01's PriDn01 gate - in, hit by
-        // KingCall1stBrother, back out, again - added passes that diluted its own deaths there to 0.01 a pass (02:15-02:18)
+        // that left no mark while we were in it - a mark (a death, a fight that took most of our HP) is the bad outcome, so
+        // its pass is not also a safe one. Counted on entry, L1Joker's own loop through EldPri01's PriDn01 gate added passes
+        // that diluted its own deaths there to 0.01 a pass (02:15-02:18). (Not 'no hit taken': a grind is fought in every
+        // cell, almost no pass counted there, and its near-miss marks priced NextA's own Linkfield02 grind 1.31 deaths a
+        // pass from 800 u off - 'nothing pays', a 0-exp hand-in taken instead, 02:50)
         if (self.InWorld && !self.Dead && w.Map.MapId >= 0)
         {
             var (px, py) = self.Pos;
             var cell = (w.Map.MapId, (int)Math.Floor(px / WorldAtlas.PassCell), (int)Math.Floor(py / WorldAtlas.PassCell));
             if (cell != _cell)
             {
-                if (_cell.Map == cell.Item1 && _cellAt >= 0 && self.LastHitAt < _cellAt)
+                if (_cell.Map == cell.Item1 && _cellAt >= 0 && !_cellMarked)
                     ctx.Atlas.AddPass(_cell.Map, _cellX, _cellY, SystemClock.UnixMs(ctx.Now), self.Level);
-                _cell = cell; _cellX = px; _cellY = py; _cellAt = ctx.Now;
+                _cell = cell; _cellX = px; _cellY = py; _cellAt = ctx.Now; _cellMarked = false;
             }
         }
         if (e.Kind == InboundKind.DeadMenu)
@@ -1770,6 +1773,7 @@ public sealed class DangerLearner : ILearner
         var share = self.MaxHp > 0 ? _lost / self.MaxHp : 0;
         if (died) share = Math.Max(1, share);
         var (x, y) = died ? self.Pos : (_lowX, _lowY);
+        _cellMarked = true;   // this cell's pass is the mark's bad outcome, not a safe one (Observe)
         var m = new DangerMark(ctx.World.Map.MapId, x, y, _mobLevel, Math.Max(1, _attackers), share, died, self.Level, self.MaxHp, SystemClock.UnixMs(ctx.Now), self.RunSpeed,
             _mobTypes.Count > 0 ? _mobTypes.ToArray() : null);
         ctx.Atlas.AddMark(m);
