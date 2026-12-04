@@ -86,14 +86,24 @@ public static class Burst
     /// never rooted, stunned or feared us with its hits (the economy record's Roots / DisabledShare): a kite runs, and a hold
     /// stops it among the train. L1Archer kited three GiantElvenTrees and a pack with Noxes - their entangles had held it
     /// before (Nox 3 times) - and died rooted under both (EldSleep01 19:12:48, EldPriDn01 19:22:12).</summary>
-    public static bool Kites(AgentContext ctx, int mobId)
+    public static bool Kites(AgentContext ctx, int mobId) => KiteRefusal(ctx, mobId) is null;
+
+    /// <summary>Why a fight with this type is no kite (<see cref="Kites"/>), null when it is one: the one reason, with the
+    /// measure behind it - the brain logs it when a kite-capable bot flies instead ('not kited (hits from range, roots, slows
+    /// or stuns us, or caught a kite)' named none, L1Archer's ElfKnightSoul flight that died on foot, 22:43:11).</summary>
+    public static string? KiteRefusal(AgentContext ctx, int mobId)
     {
-        if (ctx.World.Fight.NoKite(mobId) || !HasKiteSkill(ctx)) return false;
+        if (!HasKiteSkill(ctx)) return "no kite skill learned";
+        if (ctx.World.Fight.NoKite(mobId)) return "it caught a kite";
         var rec = ctx.World.Economy.Mob(mobId);
-        if (rec.Roots > 0 || rec.Slows > 0 || rec.DisabledShare > 0) return false;
+        if (rec.Roots > 0) return $"its hits rooted us {rec.Roots} time(s)";
+        if (rec.Slows > 0) return $"its hits slowed us {rec.Slows} time(s)";
+        if (rec.DisabledShare > 0) return $"it stunned or feared us ({rec.DisabledShare:P0} of a fight)";
         var sr = ctx.Fact(mobId, MobFact.SpellReach);
         var re = ctx.Fact(mobId, MobFact.Reach);
-        return !(sr.Samples > 0 && sr.Value > 0 && sr.Value > (re.Samples > 0 ? re.Value : 0));
+        var reach = re.Samples > 0 ? re.Value : 0;
+        if (sr.Samples > 0 && sr.Value > 0 && sr.Value > reach) return $"it hits from {sr.Value:0} u, beyond its {reach:0} u swing";
+        return null;
     }
 
     /// <summary>Have we learned a kite skill: a damage skill the game casts on the move (ActiveSkill IsMovingSkill) that lands
