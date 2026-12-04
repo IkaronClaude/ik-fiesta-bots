@@ -134,6 +134,11 @@ public static class Burst
         // grinding at 0.1 exp/s past six quests (11:17-11:20)
         if (rec.ExpLevel == w.Self.Level && rec.LvKills == 0 && rec.LvDeaths >= StrongerDeaths)
             return (true, double.PositiveInfinity, -1);
+        // ... and a type one of whose hits on us has been as big as our whole HP: it kills us from full in one, whatever the
+        // race of averages below says. A GiantElvenTree's skill hit L1Cleric for 1,474 of its 1,474 HP as it left the fight
+        // ('roots us ... leaving before it lands'), its third death in quest 200's area (EldFor01 22:54:09; 17:40, 19:12)
+        if (w.Self.MaxHp > 0 && ctx.Knowledge.HitOn(mobId, w.Self.Name) is { Samples: > 0 } big && big.High >= w.Self.MaxHp)
+            return (true, 0, 0);
         var hit = ctx.Hits.Of(ctx, mobId);
         var gap = ctx.Fact(mobId, MobFact.AttackInterval);
         // its hits measured and not its interval (it never swung at us twice in a row before we died or fled): the band's
