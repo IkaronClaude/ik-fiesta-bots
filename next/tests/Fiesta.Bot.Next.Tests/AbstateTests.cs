@@ -549,6 +549,10 @@ public class RidesAwayTests
         t.TickUntil(() => t.Ctx.Move.Moving, 2000);
         var c = new Fiesta.Bot.Api.CombatModule(t.Ctx);
         Assert.True(c.Faster(2000), "mounted, faster than an Incubus");
+        // ... and the kite's question in the saddle is asked at our foot speed (the train arrives once we get off)
+        var onFoot = d.Mob(Incubus)!.RunSpeed / t.Ctx.World.Self.FootRunSpeed < Fiesta.Bot.Agent.MobSight.OutrunRatio;
+        Assert.Equal(onFoot, c.FasterOnFoot(2000));
+        Assert.True(t.Ctx.World.Self.RunSpeed > t.Ctx.World.Self.FootRunSpeed, "the mount is faster than our feet");
         Assert.True(c.RidesAway(2000), "behind the leg: ridden away from");
         Assert.False(c.RidesAway(2001), "ahead on the leg: not ridden away from");
     }

@@ -928,6 +928,17 @@ public sealed partial class CombatModule(AgentContext ctx) : ApiModule(ctx)
         var vm = Ctx.Data.Mob(W.Entities.MobId(s)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
         return vb > 0 && vm > 0 && vm / vb < MobSight.OutrunRatio;
     }
+    /// <summary>Would we be clearly faster than h on foot - our foot run speed (SelfState.FootRunSpeed, the last measured off
+    /// the mount) against its MobInfo run speed, below MobSight.OutrunRatio - even while in the saddle? The kite asks it before
+    /// it gets off for a train behind the saddle (escape.lua: a kite on foot works only against what we outrun on foot).</summary>
+    [LuaFn]
+    public bool FasterOnFoot(int h)
+    {
+        var s = W.Entities.SlotOf(h); if (s < 0) return false;
+        var vb = W.Self.Mounted ? W.Self.FootRunSpeed : W.Self.RunSpeed;
+        var vm = Ctx.Data.Mob(W.Entities.MobId(s)) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
+        return vb > 0 && vm > 0 && vm / vb < MobSight.OutrunRatio;
+    }
     /// <summary>Does h keep pace with us (its run speed from MobInfo at least ours)? Such a mob stays on us through a run
     /// on foot - an EarthSpider (133 against our 120) hit L1Cleric at full rate through a 45 s flight (EldCem02 11:42:38).</summary>
     [LuaFn]
