@@ -170,3 +170,26 @@ public class WatchedEmptyTests
         Assert.False(sv.WatchedEmpty("M", 18, 20000, 20000, 150));
     }
 }
+
+/// <summary>An NPC spot off its map's walkable ground is not its spot: Eld's NPC 112 recorded on Linkfield01 at its Eld spot
+/// at a map change sent a hand-in trip to ground no path reaches (L1Archer 21:36-21:38).</summary>
+public class NpcSpotGroundTests
+{
+    [Fact]
+    public void An_npc_spot_off_the_maps_walkable_ground_is_not_its_spot()
+    {
+        using var t = new TestBot();
+        t.Ev(Fiesta.Bot.Protocol.InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var map = t.Ctx.World.Map.MapName;
+        var layer = BlockLayer.FromBits(map, 3200, 3200, (x, y) => x >= 1280);   // blocked east of 8,000 u
+        ((NavService)t.Ctx.Nav).Use(map, layer);
+        var id = t.Ctx.World.Map.MapId;
+        var (px, py) = t.Ctx.World.Self.Pos;
+        t.Ctx.Atlas.LearnNpc(77, id, 15000, 15000);
+        t.Ctx.Atlas.LearnNpc(78, id, Math.Min(px, 7000), py);
+        var atlas = new Fiesta.Bot.Api.AtlasModule(t.Ctx);
+        Assert.Equal("", atlas.NpcSpot(77).Map);
+        Assert.Equal(map, atlas.NpcSpot(78).Map);
+    }
+}

@@ -21,6 +21,13 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     }
 
     private string MapName(int id) => Ctx.Data.Map(id)?.MapName ?? "";
+    // a spot on or by its map's walkable ground (Fiesta.Bot.Agent.SurveyLearner.OnMapTiles); true while the map's walkability is not loaded
+    private bool OnWalkable(int mapId, double x, double y)
+    {
+        if ((Ctx.Nav as NavService)?.Layer(MapName(mapId)) is not { } l) return true;
+        var (tx, ty) = BlockLayer.ToTile(x, y);
+        return PathSearch.Snap((a, b) => !l.Blocked(a, b), ref tx, ref ty, Fiesta.Bot.Agent.SurveyLearner.OnMapTiles);
+    }
 
     // Sightings only count where we can walk to: the walkable ground connected to the map's arrival (its regen point), or
     // to where we stand (here) - a mob seen across a wall or water on ground no path reaches makes no hunt area. Null
@@ -56,7 +63,13 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
     public (string Map, double X, double Y) NpcSpot(int npcId)
     {
         MapSpot? best = null; var bc = double.PositiveInfinity;
-        foreach (var s in Ctx.Atlas.NpcSpots(npcId)) { var c = CostTo(s.MapId, s.X, s.Y); if (c < bc) { bc = c; best = s; } }
+        foreach (var s in Ctx.Atlas.NpcSpots(npcId))
+        {
+            // (not a spot off its map's walkable ground: a sighting recorded under the wrong map at a map change - Eld's NPC
+            // 112 on Linkfield01 at its Eld spot sent L1Archer's hand-in trip to ground no path reaches, 21:36-21:38)
+            if (!OnWalkable(s.MapId, s.X, s.Y)) continue;
+            var c = CostTo(s.MapId, s.X, s.Y); if (c < bc) { bc = c; best = s; }
+        }
         return best is { } b ? (MapName(b.MapId), b.X, b.Y) : ("", -1, -1);
     }
 
