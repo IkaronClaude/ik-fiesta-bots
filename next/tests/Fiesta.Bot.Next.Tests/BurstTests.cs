@@ -502,7 +502,7 @@ public class BurstTests
         t.Tick();
         // our skill 1 cast on ourselves, then HP up by 80: its heal measured
         var me = t.Ctx.World.Self.Handle;
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < 4; i++)   // (recast at its cooldown: the cadence measured, as the brain heals in a fight)
         {
             var hp = (long)t.Ctx.World.Self.Hp;
             t.Ev(InboundKind.SkillCastStart, h2: me, a: 1, b: 100 + i);
@@ -510,7 +510,7 @@ public class BurstTests
             t.Clock.NowMs += 300;
             t.Ev(InboundKind.SelfHp, a: Math.Min(hp + 80, (long)t.Ctx.World.Self.MaxHp - 1));
             t.Tick();
-            t.Clock.NowMs += 30_000;
+            t.Clock.NowMs += 2_800;
             t.Ev(InboundKind.SelfHp, a: hp);
             t.Tick();
         }
@@ -536,7 +536,7 @@ public class BurstTests
         var none = Burst.Decide(t.Ctx, 2000, swings: false).TtdS;
         // our skill 1 cast on ourselves, then HP up by 80: its heal measured
         var me = t.Ctx.World.Self.Handle;
-        for (var i = 0; i < 3; i++)
+        for (var i = 0; i < 4; i++)   // (recast at its cooldown: the cadence measured, as the brain heals in a fight)
         {
             var hp = (long)t.Ctx.World.Self.Hp;
             t.Ev(InboundKind.SkillCastStart, h2: me, a: 1, b: 100 + i);
@@ -544,7 +544,7 @@ public class BurstTests
             t.Clock.NowMs += 300;
             t.Ev(InboundKind.SelfHp, a: Math.Min(hp + 80, (long)t.Ctx.World.Self.MaxHp - 1));
             t.Tick();
-            t.Clock.NowMs += 30_000;
+            t.Clock.NowMs += 2_800;
             t.Ev(InboundKind.SelfHp, a: hp);
             t.Tick();
         }

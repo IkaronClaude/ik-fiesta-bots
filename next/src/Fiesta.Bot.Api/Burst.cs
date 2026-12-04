@@ -741,10 +741,16 @@ public static class Burst
             if (mean <= 0) continue;
             var cd = sk.CooldownMs(w.Skills.Empower(id).Cd) / 1000.0;
             if (cd <= 0) continue;
+            // (not a rank a stronger one of its group supersedes: the brain casts the stronger - as the damage plan skips them)
+            if (ctx.Combat.Superseded(ctx, id)) continue;
             // ... at the cadence we really cast it (CombatStats.SelfCastGapS), not every cooldown
             var gap = f.SelfCastGapS(id);
             if (gap > cd) cd = gap;
             var maxCasts = sk.Sp > 0 ? (int)((rested ? w.Self.MaxSp : w.Self.Sp) / sk.Sp) : int.MaxValue;
+            // ... and one not yet seen recast (its cadence unmeasured) counts once: at its data cooldown an old Restore rank
+            // (one sample of 1,300 HP, 5 s cooldown) and a buff read as a heal credited L1Cleric ~300 HP a second, and it
+            // committed at 28 % HP under ~600 dps on 'ttd inf' - dead 4.6 s later (EldFor01 17:40:38-42; at 17:34 the same)
+            if (gap < 0) maxCasts = Math.Min(maxCasts, 1);
             if (maxCasts <= 0) continue;
             (list ??= new()).Add(new(rested ? 0 : w.Skills.ReadyInMs(id, sk.DelayGroup, ctx.Now) / 1000.0, cd, mean, sd, maxCasts));
         }
