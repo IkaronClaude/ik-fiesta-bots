@@ -30,7 +30,13 @@ public readonly record struct DangerMark(int MapId, double X, double Y, int MobL
 /// <summary>A route between maps: the hops in order and the walking cost (world units, straight segments).
 /// <see cref="Deaths"/>: what the danger marks its walks pass (within <see cref="WorldAtlas.MarkRadius"/>) weigh, each
 /// once, as the caller weighs them (0 when not asked).</summary>
-public sealed record WorldRoute(IReadOnlyList<RouteHop> Hops, double Cost, double Deaths = 0);
+public sealed record WorldRoute(IReadOnlyList<RouteHop> Hops, double Cost, double Deaths = 0)
+{
+    /// <summary>Of <see cref="Deaths"/>: the danger marks' part, and the spawn areas' part per mob type (the route's
+    /// explanation: which marks or which types price it).</summary>
+    public double MarkDeaths { get; init; }
+    public IReadOnlyDictionary<int, double>? AreaDeathsByMob { get; init; }
+}
 
 /// <summary>What the client itself knows about the world's layout, from its own tables: where NPCs stand and mobs
 /// spawn (MobCoordinate), the gate exits of each map (MapWayPoint rows marked as gates) and the waypoint graph its
@@ -621,11 +627,13 @@ public sealed class WorldAtlas
     /// margin) times the area's hazard - only the part of the road through the mobs, not the whole leg, so a long leg that
     /// grazes one stronger spawn is not priced as if all of it ran through them. Areas sharing a centre and size (several
     /// mob types of one spawn) count once, at the highest hazard.</summary>
-    public double SegmentHazard(int mapId, double ax, double ay, double bx, double by, Func<SpawnArea, double> hazard, double margin = 300)
+    public double SegmentHazard(int mapId, double ax, double ay, double bx, double by, Func<SpawnArea, double> hazard, double margin = 300,
+        Dictionary<int, double>? byMob = null)
     {
         double dx = bx - ax, dy = by - ay, len = Math.Sqrt(dx * dx + dy * dy);
         if (len <= 0) return 0;
         Dictionary<(int, int, int), double>? seen = null;
+        Dictionary<(int, int, int), int>? seenMob = null;
         foreach (var a in SpawnsOn(mapId))
         {
             var h = hazard(a);
@@ -641,11 +649,19 @@ public sealed class WorldAtlas
             var key = ((int)a.X, (int)a.Y, (int)r);
             seen ??= new();
             var cost = (t1 - t0) * h;
-            if (!seen.TryGetValue(key, out var old) || cost > old) seen[key] = cost;
+            if (!seen.TryGetValue(key, out var old) || cost > old)
+            {
+                seen[key] = cost;
+                if (byMob is not null) (seenMob ??= new())[key] = a.MobId;
+            }
         }
         if (seen is null) return 0;
         double sum = 0;
-        foreach (var v in seen.Values) sum += v;
+        foreach (var (k, v) in seen)
+        {
+            sum += v;
+            if (byMob is not null && seenMob is not null && seenMob.TryGetValue(k, out var m)) byMob[m] = byMob.GetValueOrDefault(m) + v;
+        }
         return sum;
     }
 
@@ -739,6 +755,7 @@ public sealed class WorldAtlas
         {
             var seen = new HashSet<DangerMark>();
             var areas = 0.0;
+            var byMob = areaDeaths is null ? null : new Dictionary<int, double>();
             var first = best;
             for (var v = best; prev[v] >= 0; v = prev[v])
             {
@@ -746,18 +763,20 @@ public sealed class WorldAtlas
                 if (_nodes[u].Map == _nodes[v].Map)
                 {
                     if (markDeaths is not null) MarksNear(_nodes[u].Map, _nodes[u].X, _nodes[u].Y, _nodes[v].X, _nodes[v].Y, seen);
-                    if (areaDeaths is not null) areas += SegmentHazard(_nodes[u].Map, _nodes[u].X, _nodes[u].Y, _nodes[v].X, _nodes[v].Y, areaDeaths);
+                    if (areaDeaths is not null) areas += SegmentHazard(_nodes[u].Map, _nodes[u].X, _nodes[u].Y, _nodes[v].X, _nodes[v].Y, areaDeaths, byMob: byMob);
                 }
                 first = u;
             }
             if (markDeaths is not null) MarksNear(fromMap, fx, fy, _nodes[first].X, _nodes[first].Y, seen);
-            if (areaDeaths is not null) areas += SegmentHazard(fromMap, fx, fy, _nodes[first].X, _nodes[first].Y, areaDeaths);
+            if (areaDeaths is not null) areas += SegmentHazard(fromMap, fx, fy, _nodes[first].X, _nodes[first].Y, areaDeaths, byMob: byMob);
             if (!double.IsNaN(tx))
             {
                 if (markDeaths is not null) MarksNear(toMap, _nodes[best].X, _nodes[best].Y, tx, ty, seen);
-                if (areaDeaths is not null) areas += SegmentHazard(toMap, _nodes[best].X, _nodes[best].Y, tx, ty, areaDeaths);
+                if (areaDeaths is not null) areas += SegmentHazard(toMap, _nodes[best].X, _nodes[best].Y, tx, ty, areaDeaths, byMob: byMob);
             }
-            passed = (markDeaths is null ? 0 : Deaths(seen, markDeaths)) + areas;
+            var md = markDeaths is null ? 0 : Deaths(seen, markDeaths);
+            passed = md + areas;
+            return new WorldRoute(hops, bestCost, passed) { MarkDeaths = md, AreaDeathsByMob = byMob };
         }
         return new WorldRoute(hops, bestCost, passed);
     }
