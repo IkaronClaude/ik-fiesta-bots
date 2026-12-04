@@ -249,3 +249,24 @@ public sealed class ProdSkillData : IClientData
     public IReadOnlyCollection<QuestDef> Quests => [];
     public string Dir => "";
 }
+
+/// <summary>A rank's book needs the rank before it (client ActiveSkill DemandSk): NextA bought Whirlwind Attack [02] alone,
+/// the game refused it (0x070C) and the family stayed unlearned (22:13-23:31).</summary>
+public class SkillDemandTests
+{
+    [Fact]
+    public void A_ranks_prerequisite_is_the_rank_before_it()
+    {
+        const string res = "Z:/Client2026_Rebalanced/ressystem";
+        if (!Directory.Exists(res)) return;
+        var d = new Fiesta.Bot.Services.ClientData(res);
+        using var t = new TestBot(d);
+        var sk = new SkillsModule(t.Ctx);
+        var r2 = d.Skill(321)!;
+        var need = sk.Demand(321);
+        Assert.True(need >= 0, "no prerequisite read");
+        var r1 = d.Skill(need)!;
+        Assert.Equal(r2.Step - 1, r1.Step);
+        Assert.Equal(r2.Family, r1.Family);
+    }
+}

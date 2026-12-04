@@ -1154,6 +1154,10 @@ public sealed partial class SkillsModule(AgentContext ctx) : ApiModule(ctx)
     internal const int PowerTags = (int)(SkillTag.Damage | SkillTag.Heal | SkillTag.Buff | SkillTag.Debuff | SkillTag.Slow | SkillTag.Stun);
     /// <summary>Learned?</summary>
     [LuaFn] public bool Has(int id) => B.Has(id);
+    /// <summary>The skill that must be learned before this one (client ActiveSkill DemandSk), -1 none. NextA bought Whirlwind
+    /// Attack [02] with no [01] learned: the game refused the book (0x070C) and the family stayed unlearned at level 68
+    /// ('skills behind: Whirlwind Attack [02] 0->2', 22:13-23:31).</summary>
+    [LuaFn] public int Demand(int id) => D.Skill(id) is { DemandSk: { Length: > 0 } inx } && inx != "-" && D.SkillByInx(inx) is { } p ? p.Id : -1;
     /// <summary>Learned skills (highest rank per family) with all tags of the mask.</summary>
     [LuaFn(Cost = Fiesta.Bot.Api.Cost.On, Alloc = Alloc.Iterator)]
     public LuaIter List(int mask = 0)
