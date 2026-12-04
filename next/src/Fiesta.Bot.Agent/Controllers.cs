@@ -1820,6 +1820,9 @@ public sealed class StunLearner : ILearner
         if (_hitAt >= 0 && now - _hitAt <= PairMs && _hitMob >= 0) { Charge(ctx, _hitMob, _hitH, "the hit before it"); _state = -1; }
     }
 
+    // a hold taken on a trip (a TRAVEL or a gate under way - the trip learner's own test): what a ride is priced by
+    private static bool OnTrip(AgentContext ctx) => ctx.Actions.Pending(ActionKind.Travel).Value > 0 || ctx.Actions.Pending(ActionKind.Gate).Value > 0;
+
     private string StateName(AgentContext ctx) => (ctx.Data as ClientData)?.AbStateName(_state) ?? _state.ToString();
 
     private void Charge(AgentContext ctx, int mob, int h, string how)
@@ -1827,7 +1830,7 @@ public sealed class StunLearner : ILearner
         var ec = ctx.World.Economy;
         if (_root)
         {
-            ec.Rooted(mob);
+            ec.Rooted(mob, OnTrip(ctx));
             ctx.Log.Log(LogCategory.Combat, LogLevel.Note,
                 $"ROOT: {StateName(ctx)} ({_state}) for {_stateMs} ms came with {ctx.Data.Mob(mob)?.Name ?? mob.ToString()}'s hit ({h}, {how}) - " +
                 $"its type has held us {ec.Mob(mob).Roots} time(s); rides through its areas among stronger mobs cost more");
@@ -1851,7 +1854,7 @@ public sealed class StunLearner : ILearner
             var dup = false; for (var k = 0; k < ns; k++) if (seen[k] == mt) { dup = true; break; }
             if (dup) continue;
             seen[ns++] = mt;
-            if (_root) w.Economy.Rooted(mt); else w.Economy.Disabled(mt, _stateMs, _fear);
+            if (_root) w.Economy.Rooted(mt, OnTrip(ctx)); else w.Economy.Disabled(mt, _stateMs, _fear);
         }
         ctx.Log.Log(LogCategory.Combat, LogLevel.Note,
             $"{(_root ? "ROOT" : "STUN")}: {StateName(ctx)} ({_state}) for {_stateMs} ms came with no hit on us - charged to every type on us ({ns})");

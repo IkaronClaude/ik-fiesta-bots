@@ -116,7 +116,7 @@ public class TripDeathTests
             if (ignores < 0 && m.Level >= 1 && !TravelProcedure.StillFights(m.Level, lv)) ignores = id;
         }
         Assert.True(above >= 0 && below >= 0 && ignores >= 0, "test data: a type above, one just below and one far below the test bot");
-        var rec = new long[16]; rec[6] = 10000; rec[15] = 2;   // 10,000 u ridden through its areas, held us twice
+        var rec = new long[25]; rec[6] = 10000; rec[15] = 2; rec[24] = 2;   // 10,000 u ridden through its areas, held us twice on trips
         t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(),
             new Dictionary<int, long[]> { [above] = rec, [below] = (long[])rec.Clone(), [ignores] = (long[])rec.Clone() }), 0, 0);
         t.Clock.NowMs += 50; t.Tick();

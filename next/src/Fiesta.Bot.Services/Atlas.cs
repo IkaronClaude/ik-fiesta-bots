@@ -700,9 +700,10 @@ public sealed class WorldAtlas
         {
             var here = new HashSet<DangerMark>();
             if (markDeaths is not null && !double.IsNaN(tx)) MarksNear(fromMap, fx, fy, tx, ty, here);
-            var d0 = (markDeaths is null ? 0 : Deaths(here, markDeaths))
-                + (areaDeaths is null || double.IsNaN(tx) ? 0 : SegmentHazard(fromMap, fx, fy, tx, ty, areaDeaths));
-            return new WorldRoute([], double.IsNaN(tx) ? 0 : Dist(fx, fy, tx, ty), d0);
+            var byMob0 = areaDeaths is null ? null : new Dictionary<int, double>();
+            var md0 = markDeaths is null ? 0 : Deaths(here, markDeaths);
+            var d0 = md0 + (areaDeaths is null || double.IsNaN(tx) ? 0 : SegmentHazard(fromMap, fx, fy, tx, ty, areaDeaths, byMob: byMob0));
+            return new WorldRoute([], double.IsNaN(tx) ? 0 : Dist(fx, fy, tx, ty), d0) { MarkDeaths = md0, AreaDeathsByMob = byMob0 };
         }
         if (!_nodesByMap.TryGetValue(fromMap, out var starts) || !_nodesByMap.ContainsKey(toMap)) return null;
         var n = _nodes.Count;

@@ -183,7 +183,8 @@ public sealed class TravelProcedure(string targetMap, double x = double.NaN, dou
         // stronger: operator 2026-12-01), and a hold a teammate took counts once (teamRoots, Team.IsDisabler): gated to
         // types above us, EldPriDn01's lv-64 Nox read nothing to NextA (lv 64) - rooted 6 s mid-ride among 8, dead at
         // (10894,5004) 23:07:26, beside L1Cleric's Nox death at (10778,5103) 22:38:34
-        var roots = Math.Max(c.Roots, teamRoots);
+        // ... the holds taken on trips only (MobCost.TripRoots): a hold in a fight we chose is no ride's risk
+        var roots = Math.Max(c.TripRoots, teamRoots);
         // ... and the flights off trips this type drove: each a fight the trip could not take, at what a flight costs on our
         // record (Economy.TripFlightRisk) - L1Joker fled 13 times in CemDn01's corridor, the route read 0.00 deaths per pass,
         // and the next pass killed it (00:57:29)
