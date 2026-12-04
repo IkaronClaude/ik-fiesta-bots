@@ -72,8 +72,38 @@ public static class Burst
         if (ctx.OneOnOneTick != ctx.Now) { ctx.OneOnOneTick = ctx.Now; ctx.OneOnOneMemo.Clear(); }
         if (ctx.OneOnOneMemo.TryGetValue(mobId, out var r)) return r;
         r = OneOnOneNow(ctx, mobId, Sph(ctx));
+        // ... a type we kite does not beat us: kited, it never reaches us (operator 2026-12-04: an archer at 51+ kites forever,
+        // 0 % back-offs, or dies once to a faster type and never kites it again). Kite-blind, L1Archer's quests 113 / 150 / 170
+        // / 293 read 'mob beats us one on one' and its quest spots '33 % of the hostile spawns in reach beat us' (S_Greenky,
+        // EldFor01 18:53-18:58); kited, 150 and 113 were done at 100 % HP within 6 minutes (19:00-19:03)
+        if (r.Stronger && Kites(ctx, mobId)) r = (false, r.TtkS, -1);
         ctx.OneOnOneMemo[mobId] = r;
         return r;
+    }
+
+    /// <summary>May a fight with this type be a kite: we have the kite skill (<see cref="HasKiteSkill"/>), the type never caught
+    /// us on one (CombatStats.NoKite) and does not hit from beyond its swing (a learned spell reach past its melee reach).</summary>
+    public static bool Kites(AgentContext ctx, int mobId)
+    {
+        if (ctx.World.Fight.NoKite(mobId) || !HasKiteSkill(ctx)) return false;
+        var sr = ctx.Fact(mobId, MobFact.SpellReach);
+        var re = ctx.Fact(mobId, MobFact.Reach);
+        return !(sr.Samples > 0 && sr.Value > 0 && sr.Value > (re.Samples > 0 ? re.Value : 0));
+    }
+
+    /// <summary>Have we learned a kite skill: a damage skill the game casts on the move (ActiveSkill IsMovingSkill) that lands
+    /// on an area (Area, TargetNumber over 1) - cast back at a train it keeps every chaser's damage going without a stop (the
+    /// archer's Nature's Mist; the brain's caster.kiteSkill picks the same).</summary>
+    public static bool HasKiteSkill(AgentContext ctx)
+    {
+        var book = ctx.World.Skills;
+        if (ctx.KiteSkillVersion == book.Version) return ctx.KiteSkillHas;
+        var has = false;
+        foreach (var id in book.Learned)
+            if (ctx.Data.Skill(id) is { IsMovingSkill: true, Area: > 0, TargetNumber: > 1, EffectType: not 5 } s && (s.MaxWc > 0 || s.MaxMa > 0))
+            { has = true; break; }
+        ctx.KiteSkillVersion = book.Version; ctx.KiteSkillHas = has;
+        return has;
     }
     private static (bool Stronger, double TtkS, double TtdS) OneOnOneNow(AgentContext ctx, int mobId, double sph)
     {
