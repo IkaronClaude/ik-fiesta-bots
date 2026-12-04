@@ -446,7 +446,7 @@ public sealed class AtlasLearner : ILearner
                 break;
             // an NPC standing in view: where to find it (the client data misses many)
             case InboundKind.EntityAppeared when (((EntityKind)(int)(e.A & ~Fiesta.Bot.Protocol.EntityDecoder.KSpawning)) & (EntityKind.Npc | EntityKind.Gate)) == EntityKind.Npc:
-                if (ctx.Atlas.LearnNpc((int)e.B, ctx.World.Map.MapId, e.X, e.Y))
+                if (SurveyLearner.OnMap(ctx, e.X, e.Y) && ctx.Atlas.LearnNpc((int)e.B, ctx.World.Map.MapId, e.X, e.Y))
                     ctx.Log.Log(LogCategory.Nav, LogLevel.Info, $"atlas: npc {(int)e.B} ({ctx.Data.Mob((int)e.B)?.Name}) learned on {ctx.World.Map.MapName} ({e.X},{e.Y})");
                 break;
             // a map where players may kill us (free battle / party battle zone, told by the zone on entry): never a
@@ -517,6 +517,18 @@ public sealed class SurveyLearner : ILearner
 {
     // in the world on this map long enough for our position to be the game's (bot behaviour: past the entry burst)
     private static bool Settled(AgentContext ctx) => ctx.World.Self.InWorld && ctx.Now - ctx.World.Self.SpawnedAt > SettleMs;
+    /// <summary>Does a sighting stand on this map's walkable ground (a walkable tile within <see cref="OnMapTiles"/>)? A batch of
+    /// the last map's NPCs recorded on the new one at a map change - Eld's 112, 90, 10185 and 10186 on Linkfield01, at their Eld
+    /// spots - sent a hand-in trip to ground no path reaches ('goal not near walkable ground', L1Archer 21:36-21:38). True with no
+    /// walkability for the map.</summary>
+    internal static bool OnMap(AgentContext ctx, double x, double y)
+    {
+        if ((ctx.Nav as NavService)?.Layer(ctx.World.Map.MapName) is not { } l) return true;
+        var (tx, ty) = BlockLayer.ToTile(x, y);
+        return PathSearch.Snap((a, b) => !l.Blocked(a, b), ref tx, ref ty, OnMapTiles);
+    }
+    /// <summary>Tiles round a sighting searched for walkable ground (bot behaviour: ~50 u - NPCs stand on or by it).</summary>
+    public const int OnMapTiles = 8;
     /// <summary>How long after a map entry sight samples are ignored (bot behaviour: the entry lists and the position
     /// sync arrive in the first moments).</summary>
     public const long SettleMs = 3000;
@@ -560,7 +572,7 @@ public sealed class SurveyLearner : ILearner
                 // never a mob spawning inside our view (it did not cross the edge of sight)
                 if ((kind & (EntityKind.Mob | EntityKind.Npc | EntityKind.Player)) != 0 && e.Opcode is 0x1C08 or 0x1C06 && !spawning && Settled(ctx)) sv.Appeared(d);
                 if ((kind & EntityKind.Gate) != 0 && !string.IsNullOrEmpty(e.Text)) sv.SawGate(map, e.X, e.Y, e.Text!);
-                else if ((kind & EntityKind.Npc) != 0) sv.SawNpc(map, (int)e.B, e.X, e.Y, unix);
+                else if ((kind & EntityKind.Npc) != 0) { if (OnMap(ctx, e.X, e.Y)) sv.SawNpc(map, (int)e.B, e.X, e.Y, unix); }
                 else if ((kind & EntityKind.Mob) != 0) sv.SawMob(map, (int)e.B, e.C >= 0 ? (int)e.C : ctx.Data.Mob((int)e.B)?.Level ?? -1, e.X, e.Y, unix, spawning);
                 else if ((kind & EntityKind.Drop) != 0)
                 {
