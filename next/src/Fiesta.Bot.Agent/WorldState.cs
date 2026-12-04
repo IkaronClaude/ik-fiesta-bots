@@ -1693,16 +1693,20 @@ public sealed class WorldState
                 {   // the death counts against every mob type that hit us in the fight (within the combat window), once each - not
                     // only the last hitter: a boss fought with its adds died to an add's last swing and the boss type never
                     // learned it kills us alone (operator: the bot figures party content out itself)
-                    Span<int> seen = stackalloc int[16]; var ns = 0;
+                    // ... and each type's share of it for the work's price (MobCost.DeathShare): its mobs among all that hit us
+                    Span<int> seen = stackalloc int[16]; Span<int> nOf = stackalloc int[16]; var ns = 0; var all = 0;
                     for (var i = 0; i < Entities.Count; i++)
                     {
                         var sl = Entities.LiveSlot(i); var at = Entities.HitUsAt[sl];
                         if (at < 0 || now - at >= CombatWindowMs) continue;
                         var mob = Entities.Mob[sl]; if (mob < 0) continue;
-                        var dup = false; for (var k = 0; k < ns; k++) if (seen[k] == mob) { dup = true; break; }
-                        if (dup || ns == seen.Length) continue;
-                        seen[ns++] = mob; Economy.DiedTo(mob, Self.Level, now);
+                        all++;
+                        var k = 0; while (k < ns && seen[k] != mob) k++;
+                        if (k < ns) { nOf[k]++; continue; }
+                        if (ns == seen.Length) continue;
+                        seen[ns] = mob; nOf[ns] = 1; ns++;
                     }
+                    for (var k = 0; k < ns; k++) Economy.DiedTo(seen[k], Self.Level, now, (double)nOf[k] / Math.Max(1, all));
                 }
                 // dead, nothing is fighting us any more: forget who hit us and whose target we were (the "aggro on us" count
                 // kept every attacker after the death, operator 2026-11-27); a mob that still wants us after the revive hits

@@ -348,6 +348,36 @@ public class AbstateTests
         Assert.Equal(1, t.Ctx.World.Economy.Mob(7).Deaths);
     }
 
+    /// <summary>The work prices a pack death by each type's share of the mobs on us, and a death on the way not at all; the
+    /// whole counts stay the strength record. Counted whole for each type, L1Joker's flights past EldPri01's gate boss with
+    /// five more priced its whole level band a loss (2026-12-04).</summary>
+    [Fact]
+    public void A_pack_death_is_shared_for_the_works_price_and_one_on_the_way_taken_back()
+    {
+        using var t = new TestBot();
+        var self = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        for (var i = 0; i < 3; i++)
+            t.Ev(InboundKind.EntityAppeared, h: Mob + i, a: (long)EntityKind.Mob, b: 7, x: 5050u + (uint)i, y: 5000);
+        t.Ev(InboundKind.EntityAppeared, h: Mob + 3, a: (long)EntityKind.Mob, b: 8, x: 5040, y: 5000);
+        for (var i = 0; i < 4; i++) t.Ev(InboundKind.Damage, h: Mob + i, h2: self, a: 5, b: 500 - i);
+        t.Tick(2);
+        t.Ev(InboundKind.DeadMenu);
+        t.Tick(2);
+        var e = t.Ctx.World.Economy;
+        Assert.Equal(1, e.Mob(7).Deaths);
+        Assert.Equal(1, e.Mob(8).Deaths);
+        Assert.Equal(0.75, e.Mob(7).DeathShare, 6);
+        Assert.Equal(0.25, e.Mob(8).DeathShare, 6);
+        Assert.Equal(0.75, e.Mob(7).LvDeathShare, 6);
+        // on the way to a work: its shares come off the work's price, once; the whole counts stay
+        Assert.True(e.DeathNotAtWork());
+        Assert.False(e.DeathNotAtWork());
+        Assert.Equal(0, e.Mob(7).DeathShare, 6);
+        Assert.Equal(0, e.Mob(8).LvDeathShare, 6);
+        Assert.Equal(1, e.Mob(7).Deaths);
+        Assert.Equal(1, e.Mob(7).LvDeaths);
+    }
+
     [Fact]
     public void A_loss_that_comes_before_the_dead_menu_is_not_a_free_death()
     {
