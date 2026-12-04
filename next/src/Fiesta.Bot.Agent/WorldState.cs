@@ -57,10 +57,10 @@ public sealed class SelfState
     /// <summary>Money known (seeded).</summary>
     public bool MoneyKnown { get; internal set; }
     /// <summary>Run speed (units/s).</summary>
-    public double RunSpeed { get; internal set; } = 120;
+    public double RunSpeed { get; internal set; } = 127;
     /// <summary>Run speed on foot (units/s): the last self speed seen while not riding. A fight dismounts, so how fast we
     /// close on a mob is this, not the mount's.</summary>
-    public double FootRunSpeed { get; internal set; } = 120;
+    public double FootRunSpeed { get; internal set; } = 127;
     /// <summary>Walk speed (units/s).</summary>
     public double WalkSpeed { get; internal set; } = 33;
     /// <summary>Mounted.</summary>
@@ -1437,9 +1437,15 @@ public sealed class WorldState
                 break;
             }
             case InboundKind.SelfSpeed:
-                // the self speed packet carries raw values; 127 raw = 120 u/s (measured on a capture)
-                if (e.B > 0) Self.RunSpeed = e.B * 120.0 / 127.0;
-                if (e.A > 0) Self.WalkSpeed = e.A * 120.0 / 127.0;
+                // the self speed packet's values ARE units per second, as every mover's on the wire: mobs cover their run
+                // packets' speed to within 1 % (Orc, Pixy, Greenky at 127, OrcHunter at 100: measured / wire 0.99-1.01 over
+                // hundreds of runs) and players' straight stretches reach it too (on foot at 127: 0.997, 1.003; mounted at
+                // 355: 0.996, 0.999 - lower ratios are their stops and turns). Read as 127 raw = 120 u/s, every mob at 127
+                // was 'faster' than us on foot when it only keeps pace (L1Archer's kite read 4 of 7 Stonies 'faster',
+                // EldPriDn01 2026-12-04 15:50:11), and every ride ran 6 % slower than we moved. A mount's 355 is the 280 % of
+                // its description ('200+80') on the 127 base on foot
+                if (e.B > 0) Self.RunSpeed = e.B;
+                if (e.A > 0) Self.WalkSpeed = e.A;
                 if (e.B > 0 && !Self.Mounted) Self.FootRunSpeed = Self.RunSpeed;
                 break;
             case InboundKind.SelfAbstate:
@@ -1831,8 +1837,9 @@ public sealed class WorldState
                 break;
             case InboundKind.MountSpeed when Self.Mounted && e.Handle == Self.MountHandle:
                 // riding, our speed is the mount's (the self speed packet sends the foot speed back before RIDE_OFF)
-                if (e.B > 0) Self.RunSpeed = e.B * 120.0 / 127.0;
-                if (e.A > 0) Self.WalkSpeed = e.A * 120.0 / 127.0;
+                // (units per second, as the self speed above)
+                if (e.B > 0) Self.RunSpeed = e.B;
+                if (e.A > 0) Self.WalkSpeed = e.A;
                 Bump(WorldComponent.Self);
                 break;
             case InboundKind.MountHunger:
