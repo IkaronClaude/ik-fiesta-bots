@@ -456,6 +456,8 @@ public sealed class MoveController
         _legFx = fx; _legFy = fy; _legTx = tx; _legTy = ty; _legDone = 0; _legAt = ctx.Now;
         ctx.Actions.Send(IntentEncoder.MoveRun((uint)fx, (uint)fy, (uint)tx, (uint)ty, _action.Value));
         var dd = Dist(fx, fy, tx, ty);
+        // (the leg's end and its run time, a second's slack: EntityWorld's run-at-us check)
+        self.RunningTo(tx, ty, ctx.Now + (long)(dd / Math.Max(1, self.RunSpeed) * 1000) + 1000);
         if (dd > 1e-6) self.Facing = ((tx - fx) / dd, (ty - fy) / dd);
         Legs++;
         Moved?.Invoke(ctx);
