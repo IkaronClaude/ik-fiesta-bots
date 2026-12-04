@@ -2701,6 +2701,168 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
         _fleeAt = Ctx.Now;
         return (x, y);
     }
+    /// <summary>The kite's next step on ONE long line: the held heading (the last fleeStep / fleeOn / fleeLine's) turned by
+    /// the smallest of <see cref="FleeLineBends"/> whose whole run to <paramref name="look"/> ahead is walkable, wakes no mob
+    /// not on us yet (its avoid circle) and closes on no mob on us; that heading is held from then. (-1, -1): no heading, or
+    /// no bend opens the line. Leg by leg (fleeOn, then fleeStep at the wall), L1Archer's kite met the edge of the ground
+    /// with no warning and re-aimed three times in 0.7 s (one leg back at its chasers), then SW, S and NW in 5 s into a
+    /// KaraTempler (EldPriDn01 23:20:36-42); looking ahead it bends early and gently.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public (double X, double Y) FleeLine(double dist, double look)
+    {
+        if (_fleeAt < 0 || Ctx.Now - _fleeAt > FleeHeadingMs || _fleeMap != W.Map.MapId || dist <= 0) return (-1, -1);
+        var (px, py) = W.Self.Pos;
+        look = Math.Max(look, dist);
+        var l = Ctx.Nav.Layer(W.Map.MapName);
+        var s = Ctx.Scratch(1024);
+        var n = W.Grid.Query(px, py, look + 1500, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
+        foreach (var deg in FleeLineBends)
+        {
+            for (var side = 0; side < (deg == 0 ? 1 : 2); side++)
+            {
+                var a = (side == 0 ? _fleeSide : -_fleeSide) * deg * Math.PI / 180;
+                double hx = _fleeHx * Math.Cos(a) - _fleeHy * Math.Sin(a), hy = _fleeHx * Math.Sin(a) + _fleeHy * Math.Cos(a);
+                double ex = px + hx * look, ey = py + hy * look, sx = px + hx * dist, sy = py + hy * dist;
+                if (ex < 0 || ey < 0) continue;
+                var open = true;
+                if (l is not null)
+                    for (double t = 0; t < look && open; t += dist)
+                    {
+                        var t2 = Math.Min(look, t + dist);
+                        if (!GameRules.MoveSegmentAccepted(l, px + hx * t, py + hy * t, px + hx * t2, py + hy * t2)) open = false;
+                    }
+                for (var i = 0; i < n && open; i++)
+                {
+                    var sl = s[i];
+                    var (mx, my) = W.Entities.Pos(sl, Ctx.Now);
+                    if ((W.KindOf(sl, Ctx.Now) & EntityKind.Aggro) != 0)
+                    {
+                        // on us: the step closes on it no more than it stands now
+                        if (PassDistance(px, py, sx, sy, mx, my) < MoveController.Dist(mx, my, px, py) - 1) open = false;
+                    }
+                    // not on us: the line keeps out of its avoid circle (we stand in it already: no bend takes us out)
+                    else if (MobSight.AvoidCircle(Ctx, sl) is { } c && MoveController.Dist(px, py, c.X, c.Y) > c.R
+                        && PassDistance(px, py, ex, ey, c.X, c.Y) < c.R) open = false;
+                }
+                if (!open) continue;
+                if (deg != 0) _fleeSide = side == 0 ? _fleeSide : -_fleeSide;
+                _fleeHx = hx; _fleeHy = hy; _fleeAt = Ctx.Now;
+                return (sx, sy);
+            }
+        }
+        return (-1, -1);
+    }
+    /// <summary>Build the kite's loop round (and through) a work area centred (cx, cy) of radius r on this map: points on
+    /// the circle of radius max(r, KiteLoopMinR), each moved along its ray to the nearest walkable ground, kept only when the
+    /// run from the one before is a move the game accepts - a closed track the train is led round, so the kite never runs
+    /// into a dead end (operator 2026-12-04: 'calculate a loop around/through target mob areas and the code roughly follows
+    /// them, preventing dead-ending, with micro-adjustments to avoid running directly into enemies'). The count of its points;
+    /// under KiteLoopMinPoints the loop is dropped (0) and the kite runs its line (fleeLine).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public int KiteLoop(double cx, double cy, double r)
+    {
+        _loop.Clear(); _loopAt = -1; _loopMap = W.Map.MapId;
+        var l = Ctx.Nav.Layer(W.Map.MapName);
+        if (l is null) return 0;
+        var R = Math.Max(r, KiteLoopMinR);
+        var k = Math.Clamp((int)Math.Round(2 * Math.PI * R / KiteLoopSpacing), 8, 32);
+        for (var i = 0; i < k; i++)
+        {
+            var a = 2 * Math.PI * i / k;
+            double ux = Math.Cos(a), uy = Math.Sin(a);
+            // the nearest walkable point along the ray, within half the radius in or out
+            var found = false; double bx = 0, by = 0;
+            for (double off = 0; off <= R / 2 && !found; off += 50)
+                foreach (var sgn in off == 0 ? new[] { 1 } : new[] { -1, 1 })
+                {
+                    double x = cx + ux * (R + sgn * off), y = cy + uy * (R + sgn * off);
+                    if (x >= 0 && y >= 0 && Walkable(x, y)) { bx = x; by = y; found = true; break; }
+                }
+            if (!found) continue;
+            if (_loop.Count > 0 && !GameRules.MoveSegmentAccepted(l, _loop[^1].X, _loop[^1].Y, bx, by)) continue;
+            _loop.Add((bx, by));
+        }
+        // closed: the last back to the first, else drop points off the end until it closes
+        while (_loop.Count >= KiteLoopMinPoints && !GameRules.MoveSegmentAccepted(l, _loop[^1].X, _loop[^1].Y, _loop[0].X, _loop[0].Y))
+            _loop.RemoveAt(_loop.Count - 1);
+        if (_loop.Count < KiteLoopMinPoints) { _loop.Clear(); return 0; }
+        _loopCx = cx; _loopCy = cy; _loopR = R;
+        return _loop.Count;
+    }
+    /// <summary>The kite's next step along its loop (kiteLoop): toward the loop point ahead in the direction chosen at the
+    /// start (the way that leads away from what is on us), the point passed once within LoopReach of it; the step bent by
+    /// the smallest of LoopBends that wakes no mob not on us (its avoid circle), closes on no mob on us and is a move the game
+    /// accepts. (-1, -1): no loop on this map, we stray off it, or no bend is open - the kite runs its line then.</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public (double X, double Y) KiteLoopStep(double dist)
+    {
+        if (_loop.Count < KiteLoopMinPoints || _loopMap != W.Map.MapId || dist <= 0) return (-1, -1);
+        var (px, py) = W.Self.Pos;
+        if (Math.Abs(MoveController.Dist(px, py, _loopCx, _loopCy) - _loopR) > _loopR) { _loopAt = -1; return (-1, -1); }
+        var n = _loop.Count;
+        var s = Ctx.Scratch(1024);
+        var m = W.Grid.Query(px, py, dist + 1500, EntityKind.Mob | EntityKind.Alive, W, Ctx.Now, s);
+        if (_loopAt < 0)
+        {
+            // join at the nearest point; run the way whose next point lies farther from what is on us
+            var best = 0; var bd = double.MaxValue;
+            for (var i = 0; i < n; i++) { var d = MoveController.Dist(px, py, _loop[i].X, _loop[i].Y); if (d < bd) { bd = d; best = i; } }
+            double ax = 0, ay = 0; var an = 0;
+            for (var i = 0; i < m; i++)
+                if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) != 0) { var (mx, my) = W.Entities.Pos(s[i], Ctx.Now); ax += mx; ay += my; an++; }
+            _loopDir = 1;
+            if (an > 0)
+            {
+                ax /= an; ay /= an;
+                var fwd = _loop[(best + 1) % n]; var back = _loop[(best - 1 + n) % n];
+                _loopDir = MoveController.Dist(fwd.X, fwd.Y, ax, ay) >= MoveController.Dist(back.X, back.Y, ax, ay) ? 1 : -1;
+            }
+            _loopAt = (best + _loopDir + n) % n;
+        }
+        for (var guard = 0; guard < n && MoveController.Dist(px, py, _loop[_loopAt].X, _loop[_loopAt].Y) < dist * LoopReach; guard++)
+            _loopAt = (_loopAt + _loopDir + n) % n;
+        var wp = _loop[_loopAt];
+        var len = Math.Max(1e-6, MoveController.Dist(px, py, wp.X, wp.Y));
+        double hx = (wp.X - px) / len, hy = (wp.Y - py) / len;
+        var l = Ctx.Nav.Layer(W.Map.MapName);
+        foreach (var deg in LoopBends)
+            for (var side = 0; side < (deg == 0 ? 1 : 2); side++)
+            {
+                var a = (side == 0 ? 1 : -1) * deg * Math.PI / 180;
+                double bx = hx * Math.Cos(a) - hy * Math.Sin(a), by = hx * Math.Sin(a) + hy * Math.Cos(a);
+                double sx = px + bx * dist, sy = py + by * dist;
+                if (sx < 0 || sy < 0 || (l is not null && !GameRules.MoveSegmentAccepted(l, px, py, sx, sy))) continue;
+                var open = true;
+                for (var i = 0; i < m && open; i++)
+                {
+                    var sl = s[i];
+                    var (mx, my) = W.Entities.Pos(sl, Ctx.Now);
+                    if ((W.KindOf(sl, Ctx.Now) & EntityKind.Aggro) != 0)
+                    { if (PassDistance(px, py, sx, sy, mx, my) < MoveController.Dist(mx, my, px, py) - 1) open = false; }
+                    else if (MobSight.AvoidCircle(Ctx, sl) is { } c && MoveController.Dist(px, py, c.X, c.Y) > c.R
+                        && PassDistance(px, py, sx, sy, c.X, c.Y) < c.R) open = false;
+                }
+                if (!open) continue;
+                _fleeHx = bx; _fleeHy = by; _fleeAt = Ctx.Now; _fleeMap = W.Map.MapId;
+                return (sx, sy);
+            }
+        return (-1, -1);
+    }
+    /// <summary>The kite loop's points: their count (0 none) - for the log.</summary>
+    [LuaFn] public int KiteLoopPoints() => _loopMap == W.Map.MapId ? _loop.Count : 0;
+    private readonly List<(double X, double Y)> _loop = new();
+    private int _loopMap = -1, _loopAt = -1, _loopDir = 1;
+    private double _loopCx, _loopCy, _loopR;
+    /// <summary>The kite loop's smallest radius, its point spacing and fewest points (world units; bot behaviour).</summary>
+    public const double KiteLoopMinR = 600, KiteLoopSpacing = 300;
+    public const int KiteLoopMinPoints = 6;
+    /// <summary>A loop point counts as passed within this share of a step of it (bot behaviour).</summary>
+    public const double LoopReach = 0.6;
+    /// <summary>The micro-adjustments a loop step tries off the line to its point, smallest first (degrees; bot behaviour).</summary>
+    private static readonly int[] LoopBends = [0, 15, 30, 45, 60];
+    /// <summary>The bends fleeLine tries off the held heading, smallest first (degrees; bot behaviour).</summary>
+    private static readonly int[] FleeLineBends = [0, 10, 20, 30, 45, 60, 75, 90];
+    private int _fleeSide = 1;
     /// <summary>How long a flight's heading holds between its steps (bot behaviour: a few re-aims).</summary>
     public const long FleeHeadingMs = 5000;
     /// <summary>Directions fleeStep tries (bot behaviour).</summary>

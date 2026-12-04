@@ -438,3 +438,36 @@ public class RefusedLineTests
         t.Ctx.Nav.Layer(t.Ctx.World.Map.MapName)!.ClearLearnedAttack();
     }
 }
+
+/// <summary>The kite's loop round its work: a closed walkable track that bends in round a wall cutting into its circle,
+/// and its steps follow the loop point by point without a dead end (operator 2026-12-04).</summary>
+public class KiteLoopTests
+{
+    [Fact]
+    public void The_kite_loop_closes_round_a_wall_and_is_followed()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        double cx = px - 800, cy = py;
+        // a wall cutting the circle's north edge: tiles beyond cy + 700 blocked over 300 u of x round cx
+        int wx0 = (int)((cx - 150) / 6.25), wx1 = (int)((cx + 150) / 6.25), wy = (int)((cy + 700) / 6.25);
+        var layer = Fiesta.Bot.Services.BlockLayer.FromBits(t.Ctx.World.Map.MapName, 3200, 3200, (x, y) => x >= wx0 && x <= wx1 && y >= wy);
+        ((Fiesta.Bot.Services.NavService)t.Ctx.Nav).Use(t.Ctx.World.Map.MapName, layer);
+        var nav = new Fiesta.Bot.Api.NavModule(t.Ctx);
+        var n = nav.KiteLoop(cx, cy, 800);
+        Assert.True(n >= Fiesta.Bot.Api.NavModule.KiteLoopMinPoints, $"{n} points");
+        // its steps stay on walkable ground and keep within the loop's band
+        var steps = 0;
+        for (var i = 0; i < 30; i++)
+        {
+            var (sx, sy) = nav.KiteLoopStep(250);
+            if (sx < 0) break;
+            Assert.True(nav.Walkable(sx, sy));
+            t.Ev(InboundKind.SkillWarp, h: t.Ctx.World.Self.Handle, x: (uint)sx, y: (uint)sy);
+            steps++;
+        }
+        Assert.True(steps >= 20, $"{steps} steps followed");
+    }
+}
