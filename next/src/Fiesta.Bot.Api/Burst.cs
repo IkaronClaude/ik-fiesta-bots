@@ -42,7 +42,8 @@ public static class Burst
     }
 
     /// <summary>One decision.</summary>
-    public readonly record struct Plan(bool Commit, double TtkS, double TtdS, int FirstSkill, int Steps, string Why, int UnknownAttackers);
+    public readonly record struct Plan(bool Commit, double TtkS, double TtdS, int FirstSkill, int Steps, string Why, int UnknownAttackers,
+        double AllDeadS = double.PositiveInfinity);
 
     /// <summary>Does a mob type beat us one on one, at our full HP (operator 2026-12-01: 'above us' is measured strength,
     /// not the level number)? Our time to kill it: our measured seconds per HP point over our kills, times its MobInfo HP.
@@ -336,6 +337,9 @@ public static class Burst
             var hpI = pSlot[i] == slot ? mobHp : Math.Max(1, w.Entities.Hp(pSlot[i]) > 0 ? w.Entities.Hp(pSlot[i]) : d.Mob(w.Entities.MobId(pSlot[i]))?.MaxHp ?? 1);
             pHp[i] = hpI; pDead[i] = double.PositiveInfinity; order[on++] = i;
         }
+        // what is left of each (an area skill takes it off the rest of the pack as well as the target)
+        Span<double> rem = stackalloc double[MaxPack];
+        for (var i = 0; i < pn; i++) rem[i] = pHp[i];
         // target first, the rest by dps / hp (an insertion sort: a pack is a handful)
         for (var a = 0; a < on; a++)
             for (var b2 = a + 1; b2 < on; b2++)
@@ -529,6 +533,20 @@ public static class Burst
                 var hit = Math.Max(sk.CastTimeMs, ctx.Combat.HitDelayMs(ids[best])) / 1000.0;
                 t = bestAt + hit;
                 left -= dmg[best]; sp -= sk.Sp; steps++;
+                // an area skill (ActiveSkill Area, TargetNumber) lands on the rest of the pack on us too, each its measured hit:
+                // killed one at a time, L1Mage (lv 44) backed off three or four lv-34-38 Ghosts / OldFoxes / BabyWereBears it
+                // takes with Magic Burst (300 u, 10 targets) - 'BACK OFF (the rest of the pack kills us): ttk 0.2 s vs ttd 5.5 s'
+                // - and found no grind it would fight, 15 min without exp (EldCem02 11:31)
+                if (sk.Area > 0 && on > 1)
+                {
+                    var cap = Math.Max(1, sk.TargetNumber) - 1;
+                    for (var o = cur + 1; o < on && cap > 0; o++)
+                    {
+                        var i = order[o];
+                        if (pDead[i] <= t || pStart[i] > t) continue;
+                        rem[i] -= dmg[best]; cap--;
+                    }
+                }
                 var cdMs = sk.CooldownMs(w.Skills.Empower(ids[best]).Cd);   // the empowered cooldown, as the use records it
                 ready[best] = bestAt + cdMs / 1000.0;
                 // the group's cooldown holds every skill of the group (the ranks of a skill share one)
@@ -559,11 +577,17 @@ public static class Burst
             }
             if (left <= 0)
             {
-                if (cur < on) pDead[order[cur]] = t;
-                if (cur == 0) killedAt = t;
-                cur++;
-                if (cur >= on) { allDeadAt = t; break; }
-                left = pHp[order[cur]];   // the next of the pack (they stand on us: no walk)
+                // the next of the pack (they stand on us: no walk) - and past any the area hits have killed already
+                while (true)
+                {
+                    if (cur < on) pDead[order[cur]] = t;
+                    if (cur == 0) killedAt = t;
+                    cur++;
+                    if (cur >= on) { allDeadAt = t; break; }
+                    left = rem[order[cur]];
+                    if (left > 0) break;
+                }
+                if (cur >= on) break;
             }
             if (Damage(t, pDps, pVar, pDead, pStart, pn, sw, pHit, pIv, pFirst) >= hpBase) break;   // dead by now: the answer is already no
         }
@@ -633,7 +657,7 @@ public static class Burst
         }
         // (a stun that kills sooner sets the time to die: the flee's question as well - 'window everywhere')
         if (stunDeath >= 0 && stunDeath < hi) hi = stunDeath;
-        return new(commit, killedAt, hi, first, steps, why, unknown);
+        return new(commit, killedAt, hi, first, steps, why, unknown, allDeadAt);
 
         // the first moment a stun window kills us (-1 none) up to 'until' and while a counted stunner lives
         double StunWindowDeath(double until, Span<double> dps, Span<double> var, Span<double> dead, Span<double> start, int count, Span<double> win,
