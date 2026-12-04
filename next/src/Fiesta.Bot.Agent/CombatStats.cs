@@ -55,6 +55,22 @@ public sealed class CombatStats
     public double CastSpacing { get; private set; } = -1;
     /// <summary>HP a soul stone restored (only uncapped samples: a heal that reached max HP is not counted).</summary>
     public RunningStat StoneHeal;
+    /// <summary>Our kills' real time from our first hit to the kill over the burst plan's predicted time for it (the plan
+    /// unscaled), on targets we did nearly all the damage to. The plans ran slow by a lot: solo committed wins took 0.47
+    /// (L1Joker) to 0.76 (NextA) of the predicted time, the run-in excluded, and with the mobs' damage over-read too the bots
+    /// backed off fights they win - NextA backed off 166 times against 146 commits, 89 % of its flights began at 80 %+ HP
+    /// (12:30-14:48). The plan's own damage is scaled by <see cref="KillPaceFactor"/>.</summary>
+    public RunningStat KillPace;
+    /// <summary>Kills the pace follows (bot behaviour: about an hour of fighting).</summary>
+    public const int KillPaceWindow = 60;
+    /// <summary>Kills measured before the pace is used (bot behaviour).</summary>
+    public const int KillPaceMin = 10;
+    /// <summary>The bounds the pace is used within (bot behaviour: a broken measure must not make the plan fearless).</summary>
+    public const double KillPaceLo = 0.4, KillPaceHi = 1.5;
+    /// <summary>The factor the plan's time to kill is scaled by (1 until <see cref="KillPaceMin"/> kills are measured).</summary>
+    public double KillPaceFactor => KillPace.N >= KillPaceMin ? Math.Clamp(KillPace.Mean, KillPaceLo, KillPaceHi) : 1.0;
+    /// <summary>A kill's real time from our first hit over the plan's unscaled prediction.</summary>
+    public void KillPaceSample(double ratio) => KillPace.Add(Math.Clamp(ratio, 0.2, 3.0), KillPaceWindow);
     /// <summary>The HP stone cooldown (ms): <see cref="GameRules.SoulStoneCooldownMs"/>. The shortest gap seen used before
     /// over-stated it (it only converges from above) and kept the burst decision from counting a stone that was ready.</summary>
     public double StoneGap => GameRules.SoulStoneCooldownMs;
@@ -82,10 +98,12 @@ public sealed class CombatStats
     /// <summary>The measurements as kept across host restarts: a restart forgot every one, and the burst fought on priors -
     /// L1Mage's spells read at the skill's own few points refused every pull for 30 min after the restarts (06:52-07:22).</summary>
     public sealed record Saved(Dictionary<int, double[]> Skills, double[] Swing, double[] SwingInterval, double[] StoneHeal, double CastSpacing,
-        Dictionary<int, double[]>? Heals = null, Dictionary<int, double>? DotByState = null, Dictionary<int, double>? CastsByState = null);
+        Dictionary<int, double[]>? Heals = null, Dictionary<int, double>? DotByState = null, Dictionary<int, double>? CastsByState = null,
+        double[]? KillPace = null);
     /// <summary>The measurements to save.</summary>
     public Saved Export() => new(_skill.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), Swing.Export(), SwingInterval.Export(), StoneHeal.Export(), CastSpacing,
-        _heal.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), new Dictionary<int, double>(_dotByState), new Dictionary<int, double>(_castsByState));
+        _heal.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), new Dictionary<int, double>(_dotByState), new Dictionary<int, double>(_castsByState),
+        KillPace.Export());
     /// <summary>Restore saved measurements (what this session measured already is kept; a saved stat fills only an empty one).</summary>
     public void Import(Saved s)
     {
@@ -94,6 +112,7 @@ public sealed class CombatStats
         if (Swing.N == 0) Swing = RunningStat.Import(s.Swing);
         if (SwingInterval.N == 0) SwingInterval = RunningStat.Import(s.SwingInterval);
         if (StoneHeal.N == 0) StoneHeal = RunningStat.Import(s.StoneHeal);
+        if (KillPace.N == 0 && s.KillPace is { } kp) KillPace = RunningStat.Import(kp);
         if (CastSpacing < 0 && s.CastSpacing > 0) CastSpacing = s.CastSpacing;
         foreach (var (id, a) in s.Heals ?? new())
             if (!_heal.ContainsKey(id) && RunningStat.Import(a) is { N: > 0 } st) _heal[id] = st;
