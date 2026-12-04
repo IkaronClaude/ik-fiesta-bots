@@ -1868,9 +1868,13 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
         if (Q.TalkStillUndone(q)) return false;   // its talk answered 'not done yet' and nothing has changed since
         if (def is null || def.Objectives.Count == 0) return Q.Status(q) >= 2;
         var handin = HandinNpcOf(def);
-        for (var i = 0; i < def.Objectives.Count && i < 5; i++)
+        for (var i = 0; i < def.Objectives.Count; i++)
         {
             var o = def.Objectives[i];
+            // (the server keeps five kill counters, one per NPCMobList slot - QuestObjectiveDef.Slot - but items are counted
+            // in the bag, any number of them: bounded to the first five objectives, Forging Armor for Fighters (380) read
+            // ready without its sixth, the Lix [2], and NextA's hand-in got the 'not done' page, Eld 09:16:34)
+            if (i >= 5 && o.Kind != QuestObjectiveKind.Collect) continue;
             // the talk to the hand-in NPC is the hand-in itself and never blocks readiness. Only talk-only quests were
             // excused before (60016 "Road to promotion!"), so every quest with items AND a hand-in talk waited for status 8,
             // which the server never sends during play (the status comes only in the login list, and stays 6 until the

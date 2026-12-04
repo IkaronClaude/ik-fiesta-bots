@@ -89,6 +89,29 @@ public class QuestAcceptTests
         Assert.Equal(-1, q.BuyCost(380).Cost);
     }
 
+    /// <summary>Every item objective counts toward readiness, the sixth too: Forging Armor for Fighters (380) - a talk, the
+    /// Hide set, then a Lix [2] - read ready with the Hide set alone and NextA's hand-in got the 'not done' page (Eld
+    /// 09:16:34).</summary>
+    [Fact]
+    public void A_quest_with_six_objectives_is_not_ready_without_its_sixth_item()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        Assert.True(d.Quest(380)!.Objectives.Count >= 6);
+        using var t = new TestBot(d);
+        t.Tick(2);
+        t.Ev(Fiesta.Bot.Protocol.InboundKind.QuestDialog, a: 380, b: 6);                    // accepted
+        t.Tick();
+        var slot = 0;
+        foreach (var i in new[] { 8, 9, 10, 11 }) t.Ev(Fiesta.Bot.Protocol.InboundKind.ItemCell, a: 9, b: slot++, c: i, x: 1);
+        t.Tick();
+        var q = new Fiesta.Bot.Api.QuestsModule(t.Ctx);
+        Assert.False(q.Ready(380));                                     // the Lix [2] is missing
+        t.Ev(Fiesta.Bot.Protocol.InboundKind.ItemCell, a: 9, b: slot, c: 8012, x: 1);
+        t.Tick();
+        Assert.True(q.Ready(380));
+    }
+
     /// <summary>A quest give-up's answer is logged, a refusal said so: L1Archer's board prune said 'giving up quest 118'
     /// while the drop was refused (code 0x0B49) and the quest stayed in its log (2026-12-03 01:14:53).</summary>
     [Fact]
