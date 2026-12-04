@@ -67,6 +67,23 @@ public class CastMotionTests
         Assert.NotEqual(CanUseReason.Superseded, GameRules.CanUse(t.Ctx, 200, t.Ctx.World.Self.Handle));
     }
 
+    /// <summary>Ranks of a stateless damage skill share a cooldown group: the weaker one is superseded (L1Mage cast Magic
+    /// Burst [01] beside a learned [03], EldGbl02 12:12); a stateless skill with no damage in the group is not.</summary>
+    [Fact]
+    public void The_weaker_rank_of_a_stateless_damage_skill_is_superseded()
+    {
+        using var t = new TestBot(new StatelessGroupData());
+        t.Ev(InboundKind.SkillLearned, a: 1);
+        t.Ev(InboundKind.SkillLearned, a: 3);
+        t.Tick(2);
+        Assert.NotEqual(CanUseReason.Superseded, GameRules.CanUse(t.Ctx, 1, t.Ctx.World.Self.Handle));
+        t.Ev(InboundKind.SkillLearned, a: 2);
+        t.Tick();
+        Assert.Equal(CanUseReason.Superseded, GameRules.CanUse(t.Ctx, 1, t.Ctx.World.Self.Handle));
+        Assert.NotEqual(CanUseReason.Superseded, GameRules.CanUse(t.Ctx, 2, t.Ctx.World.Self.Handle));
+        Assert.NotEqual(CanUseReason.Superseded, GameRules.CanUse(t.Ctx, 3, t.Ctx.World.Self.Handle));
+    }
+
     /// <summary>A damage skill's motion runs from its start until its own hit lands (the cast's index): no other cast in
     /// between, as the real client paces it (Devastate: the next ask never within 0.96 s of its start, capture
     /// FighterDamageLvl60); the start-to-hit time is learned per skill.</summary>
@@ -149,4 +166,25 @@ public class CastMotionTests
         t.Tick(1, CombatController.MotionCapMs + 50);
         Assert.False(t.Ctx.Combat.Casting(t.Clock.NowMs));
     }
+}
+
+/// <summary>Two ranks of a stateless area damage skill in one cooldown group (1 weaker, 2 stronger) and a stateless
+/// no-damage skill (3) in the same group.</summary>
+public sealed class StatelessGroupData : IClientData
+{
+    private readonly BurstData _b = new();
+    private static readonly ActiveSkillRow R1 = BurstData.S1 with { Id = 1, InxName = "TestBurst01", Area = 300, TargetNumber = 10, DelayGroup = 157, MinMa = 126, MaxMa = 320 };
+    private static readonly ActiveSkillRow R2 = R1 with { Id = 2, InxName = "TestBurst03", Step = 3, MinMa = 347, MaxMa = 869 };
+    private static readonly ActiveSkillRow U3 = BurstData.S1 with { Id = 3, InxName = "TestDispel01", DelayGroup = 157, MinMa = 0, MaxMa = 0 };
+    public MobInfoRow? Mob(int id) => _b.Mob(id);
+    public ActiveSkillRow? Skill(int id) => id switch { 1 => R1, 2 => R2, 3 => U3, _ => _b.Skill(id) };
+    public ItemInfoRow? Item(int id) => _b.Item(id);
+    public MapInfoRow? Map(int id) => _b.Map(id);
+    public MapInfoRow? Map(string mapName) => _b.Map(mapName);
+    public QuestDef? Quest(int id) => _b.Quest(id);
+    public string? Dialog(int id) => null;
+    public int ClassFamily(int classId) => 1;
+    public string ClassName(int classId) => "";
+    public IReadOnlyCollection<QuestDef> Quests => [];
+    public string Dir => "";
 }
