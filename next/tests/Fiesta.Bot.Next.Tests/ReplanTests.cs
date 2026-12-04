@@ -278,6 +278,36 @@ public class ReplanTests
         Assert.True(pass >= c1.R, $"the step ({x - px:0},{y - py:0}) crosses the idle mob's sight (passes {pass:0} u from its centre, radius {c1.R:0})");
     }
 
+    /// <summary>A mob whose sight already covers us counts as on us for the flight: every step crosses its circle, so its sight
+    /// told the directions nothing, and the straight run away from the chaser passed a caster at its feet - L1Cleric ran past a
+    /// HeartTrumpy 39 u off (a spell reach of ~500) and died 2 s later from 73 % (EldFor01 18:26:26-28). The step does not
+    /// pass it closer than we stand.</summary>
+    [Fact]
+    public void A_flee_step_does_not_pass_a_mob_that_already_sees_us()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        var me = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        t.Ctx.Knowledge.ObserveAtLeast(1, MobFact.SpellReach, 500);
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)(px + 150), y: (uint)py);   // on us, east
+        t.Ev(InboundKind.Damage, h: 2001, h2: me, a: 5, b: 1);
+        t.Ev(InboundKind.EntityAppeared, h: 2003, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)(px + 3000), y: (uint)py);  // a probe: its sight
+        t.Tick(2);
+        var r = MobSight.AvoidCircle(t.Ctx, t.Ctx.World.Entities.SlotOf(2003))!.Value.R;
+        // an idle one west of us, inside whose sight we stand: straight away from the chaser runs past it
+        double cx = px - 0.5 * r, cy = py + 0.1 * r;
+        t.Ev(InboundKind.EntityAppeared, h: 2002, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)cx, y: (uint)cy);
+        t.Tick();
+        Assert.NotNull(MobSight.AvoidCircle(t.Ctx, t.Ctx.World.Entities.SlotOf(2002)));
+        var (x, y) = new Fiesta.Bot.Api.NavModule(t.Ctx).FleeStep(240);
+        Assert.True(x >= 0, "no flee step on open ground");
+        var now = Math.Sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+        var pass = Fiesta.Bot.Api.NavModule.PassDistance(px, py, x, y, cx, cy);
+        Assert.True(pass >= now - 1, $"the step ({x - px:0},{y - py:0}) passes the mob that sees us at {pass:0} u (we stand {now:0} u off)");
+    }
+
     /// <summary>The flee step gains ground out of the chase: a chaser beside us whose chase began 600 u west - the step
     /// leads away from that start (it gives up at its chase distance from there), not merely away from where the chaser
     /// stands this moment, which re-aimed every step as it followed (L1Mage in a 400 u box until it died, EldCem01 12:20).</summary>
