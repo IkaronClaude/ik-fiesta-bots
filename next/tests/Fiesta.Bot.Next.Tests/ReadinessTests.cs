@@ -135,7 +135,7 @@ public class MidLegArrivalTests
         t.Sent.Clear();
         for (var i = 0; i < 60 && t.Ctx.Move.Moving; i++) { t.Clock.NowMs += 100; t.Tick(); }
         Assert.DoesNotContain(IntentEncoder.OpStop, t.Sent);
-        Assert.Equal(x1 + 300, t.Ctx.World.Self.Pos.X, 1);
+        Assert.InRange(t.Ctx.World.Self.Pos.X, x1 + 299, x1 + 301);   // (its point goes out in whole units)
     }
 }
 
