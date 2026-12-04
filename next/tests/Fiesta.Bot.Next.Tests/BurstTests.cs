@@ -225,6 +225,46 @@ public class BurstTests
         Assert.True(double.IsPositiveInfinity(with.TtdS), $"stunned for the whole fight: {with.Why} ttk {with.TtkS} ttd {with.TtdS}");
     }
 
+    /// <summary>An area damage skill lands on the rest of the pack on us too: killed one at a time, L1Mage (lv 44) backed off
+    /// lv-34-38 packs it clears with Magic Burst and found no grind it would fight (EldCem02 11:31).</summary>
+    [Fact]
+    public void An_area_damage_skill_hits_the_rest_of_the_pack_on_us()
+    {
+        Burst.Plan Decide(bool area)
+        {
+            var sk = BurstData.S1 with { Area = area ? 300 : 0, TargetNumber = area ? 10 : 1, DelayMs = 3000 };
+            using var t = new TestBot(new BurstData(sk));
+            t.Ev(InboundKind.SkillLearned, a: 1);
+            t.Tick(2);
+            // the skill's hit measured (40) on a mob far from this fight
+            var me = t.Ctx.World.Self.Handle;
+            t.Ev(InboundKind.EntityAppeared, h: 3000, a: (long)EntityKind.Mob, b: 1, x: 9000, y: 9000);
+            for (var k = 0; k < 6; k++)
+            {
+                t.Ev(InboundKind.SkillCastStart, h2: 3000, a: 1, b: 100 + k);
+                t.Ev(InboundKind.SkillDamage, h: me, h2: 3000, a: 40, b: 1000, c: 100 + k);
+            }
+            t.Ev(InboundKind.EntityLeft, h: 3000);
+            t.Tick();
+            foreach (var h in new[] { 2000, 2001, 2002 })
+            {
+                t.Ev(InboundKind.EntityAppeared, h: h, a: (long)EntityKind.Mob, b: 1, x: 5050, y: 5000);
+                t.Ev(InboundKind.EntityHp, h: h, a: 100, b: 100);
+            }
+            t.Tick();
+            for (var i = 0; i < 4; i++) { t.Ctx.Knowledge.Sample(1, MobFact.HitAvg, 20); t.Ctx.Knowledge.Sample(1, MobFact.AttackInterval, 1000); }
+            foreach (var h in new[] { 2001, 2002 })
+                t.Ev(InboundKind.Damage, h: h, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+            t.Ev(InboundKind.SelfHp, a: 1000000);   // (the pack's clearing time is what is judged, not who wins)
+            t.Tick();
+            return Burst.Decide(t.Ctx, 2000, swings: false);
+        }
+        var single = Decide(false);
+        var area = Decide(true);
+        // the same skill landing on all three clears the pack the SP pays for; one at a time it runs dry first
+        Assert.True(area.AllDeadS < single.AllDeadS, $"area {area.AllDeadS} vs single {single.AllDeadS}");
+    }
+
     /// <summary>The swing margin is the fight's: a measured 48.7 +- 27.4 a hit every 0.83 +- 1.55 s read per swing as 21
     /// every 2.4 s (~9 dps of the ~58 dealt), and L1Joker fled one fight in three (EldCem01 21:00-00:47). Over the ~30
     /// swings a 1500-HP mob takes, the kill must come near the mean rate's 26 s, not its 2.4 s-a-swing 170 s.</summary>
