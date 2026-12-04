@@ -942,7 +942,21 @@ public static class Burst
         if (!double.IsPositiveInfinity(fightX) && !double.IsNaN(fightX) && targetSlot >= 0)
         {
             var sphH = Sph(ctx);
-            var thp = w.Entities.Hp(targetSlot) > 0 ? w.Entities.Hp(targetSlot) : ctx.Data.Mob(w.Entities.MobId(targetSlot))?.MaxHp ?? 0;
+            var thp = (double)(w.Entities.Hp(targetSlot) > 0 ? w.Entities.Hp(targetSlot) : ctx.Data.Mob(w.Entities.MobId(targetSlot))?.MaxHp ?? 0);
+            // ... and every other mob already on us: the fight lasts until they are all down, not the target alone. Priced on
+            // the target's 1.9 s, L1Archer got off for a SparkDog and an ElfKnightSoul (4,299 HP), fought 12 s, and the two
+            // ElfKnightSouls that walked in meanwhile killed it (EldPriDn01 22:42:59-22:43:19)
+            if (thp > 0)
+            {
+                var sa = ctx.Scratch(1024); var (ax, ay) = w.Self.Pos;
+                var na = w.Grid.Query(ax, ay, 2500, EntityKind.Mob | EntityKind.Alive | EntityKind.Aggro, w, ctx.Now, sa);
+                for (var k = 0; k < na; k++)
+                {
+                    var sk = sa[k];
+                    if (sk == targetSlot || (w.KindOf(sk, ctx.Now) & EntityKind.Aggro) == 0) continue;
+                    thp += w.Entities.Hp(sk) > 0 ? w.Entities.Hp(sk) : ctx.Data.Mob(w.Entities.MobId(sk))?.MaxHp ?? 0;
+                }
+            }
             if (sphH > 0 && thp > 0) horizon = sphH * thp;
         }
         Span<bool> pUnknown = stackalloc bool[MaxPack]; Span<double> pPrior = stackalloc double[MaxPack], pPriorVar = stackalloc double[MaxPack];

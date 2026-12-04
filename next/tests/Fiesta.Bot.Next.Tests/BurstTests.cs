@@ -719,6 +719,41 @@ public class BurstTests
         Assert.DoesNotContain("walks in", Attackers(900, -1200));      // 30 s of walk: the fight is over by then
     }
 
+    /// <summary>The fight lasts until everything on us is down, not the target alone: a walker that arrives after the target
+    /// would die joins when another mob on us keeps the fight going (L1Archer got off for a SparkDog priced at its 1.9 s with
+    /// a 4,299-HP ElfKnightSoul on it too; two more walked in during the 12 s and killed it, EldPriDn01 22:42:59-22:43:19).</summary>
+    [Fact]
+    public void A_walker_joins_while_the_rest_on_us_keeps_the_fight_going()
+    {
+        string Attackers(bool bigOnUs)
+        {
+            using var t = new TestBot();
+            t.Tick(2);
+            // our kills of type 1: 0.02 s per HP -> the 500-HP target takes ~10 s
+            t.Ctx.World.Economy.Import(new Economy.Saved(-1, 0, new List<long[]>(), new Dictionary<int, long[]> { [1] = [10, 100000, 0, 500, 0] }), 0, 0);
+            var r = (1 + MobSight.SightAhead) * MobSight.Detect(t.Ctx, 1);
+            t.Ev(InboundKind.EntityAppeared, h: 2000, a: (long)EntityKind.Mob, b: 1, x: 5050, y: 5000);
+            t.Ev(InboundKind.EntityHp, h: 2000, a: 500, b: 500);
+            if (bigOnUs)
+            {
+                // a 1,500-HP mob hitting us: 30 s more of fight
+                t.Ev(InboundKind.EntityAppeared, h: 2002, a: (long)EntityKind.Mob, b: 1, x: 4950, y: 5000);
+                t.Ev(InboundKind.EntityHp, h: 2002, a: 1500, b: 1500);
+                t.Ev(InboundKind.Damage, h: 2002, h2: t.Ctx.World.Self.Handle, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);
+            }
+            // a walker whose sight reaches the spot after ~20 s of its walk at us: after the target, within the pack
+            var mx = 5050 + r + 600;
+            t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, x: (uint)mx, y: 5000);
+            t.Ev(InboundKind.EntityMoved, h: 2001, h2: 0, a: (long)mx, b: 5000, x: (uint)(mx - 1200), y: 5000, c: 30);
+            t.Tick();
+            var sb = new System.Text.StringBuilder();
+            Burst.Decide(t.Ctx, 2000, swings: false, attackers: sb);
+            return sb.ToString();
+        }
+        Assert.DoesNotContain("walks in", Attackers(bigOnUs: false));   // the target alone is down by then
+        Assert.Contains("walks in", Attackers(bigOnUs: true));          // the other on us is not
+    }
+
     /// <summary>A mob that beats us one on one joins when its walk speed could bring its sight over the spot within the
     /// fight, whichever way its leg points now: a roamer comes back (L1Archer's WereBearFighter, EldGbl01 06:50:21-42). A
     /// mob that does not beat us keeps the walk-we-see rule.</summary>
