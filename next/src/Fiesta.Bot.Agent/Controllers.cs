@@ -2177,6 +2177,33 @@ public sealed class AggroLearner : ILearner
 /// seen has given up the chase; how far it got from where the chase began is a sample of its chase distance (Note
 /// 'LEASH: ...'). A faster rider sheds a chaser only by staying ahead until that distance runs out: NextM fled mounted
 /// from spot to spot inside RouVal02's Marlone camp, each stop let the chasers catch up, and died under 9 (09:20:45-09:21:04).</summary>
+/// <summary>The incoming pace (CombatStats.IncomingPace): on a kill we did nearly all the damage to (a fight, not a flight),
+/// the damage that mob really dealt us between its first and last hit plus one attack interval, over its type's model (its
+/// mean hit at its attack interval) over that time - at least <see cref="MinHits"/> hits (misses included, as in the
+/// model's mean).</summary>
+public sealed class IncomingLearner : ILearner
+{
+    /// <summary>Hits on us (misses included) a kill needs to be sampled (bot behaviour).</summary>
+    public const int MinHits = 3;
+    /// <inheritdoc/>
+    public void Observe(in InboundEvent e, AgentContext ctx)
+    {
+        if (e.Kind != InboundKind.EntityDied) return;
+        var w = ctx.World; var en = w.Entities;
+        var s = en.SlotOf(e.Handle);
+        if (s < 0 || en.HitsOnUs[s] < MinHits || en.FirstHitUsAt[s] < 0) return;
+        var mob = en.MobId(s);
+        if (mob < 0) return;
+        var maxHp = en.MaxHpV[s] > 0 ? en.MaxHpV[s] : ctx.Data.Mob(mob)?.MaxHp ?? 0;
+        if (maxHp <= 0 || en.DamageByUs[s] < 0.9 * maxHp) return;
+        var hit = ctx.Hits.Of(ctx, mob); var iv = ctx.Fact(mob, MobFact.AttackInterval);
+        if (hit.Samples <= 0 || hit.Value <= 0 || iv.Samples <= 0 || iv.Value <= 0) return;
+        var dur = (en.HitUsAt[s] - en.FirstHitUsAt[s] + iv.Value) / 1000.0;
+        if (dur <= 0) return;
+        w.Fight.IncomingPaceSample(en.DmgToUs[s] / dur / (hit.Value / (iv.Value / 1000.0)));
+    }
+}
+
 public sealed class LeashLearner : ILearner
 {
     /// <inheritdoc/>

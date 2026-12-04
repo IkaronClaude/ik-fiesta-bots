@@ -71,6 +71,18 @@ public sealed class CombatStats
     public double KillPaceFactor => KillPace.N >= KillPaceMin ? Math.Clamp(KillPace.Mean, KillPaceLo, KillPaceHi) : 1.0;
     /// <summary>A kill's real time from our first hit over the plan's unscaled prediction.</summary>
     public void KillPaceSample(double ratio) => KillPace.Add(Math.Clamp(ratio, 0.2, 3.0), KillPaceWindow);
+    /// <summary>The damage the mobs we killed really dealt us (from their first hit to their last plus one attack interval)
+    /// over what the burst's model of their type says over that time (IncomingLearner). The model's damage ran high: on
+    /// committed fights NextA and L1Joker lost ~0.55 of the HP the plan predicted (12:30-14:48), and L1Joker backed off a
+    /// pack of three Q_SandRatmen 8 levels below it on 'all dead inf vs ttd 12.5 s' (EldPri02 16:30:16). Attackers' hit rates
+    /// in the plan are scaled by <see cref="IncomingPaceFactor"/>.</summary>
+    public RunningStat IncomingPace;
+    /// <summary>The factor the plan's incoming damage is scaled by (1 until <see cref="KillPaceMin"/> samples).</summary>
+    public double IncomingPaceFactor => IncomingPace.N >= KillPaceMin ? Math.Clamp(IncomingPace.Mean, IncomingPaceLo, IncomingPaceHi) : 1.0;
+    /// <summary>The bounds the incoming pace is used within (bot behaviour: a broken measure must not make the plan fearless).</summary>
+    public const double IncomingPaceLo = 0.5, IncomingPaceHi = 1.5;
+    /// <summary>One mob's real damage rate on us over the model's for its type.</summary>
+    public void IncomingPaceSample(double ratio) => IncomingPace.Add(Math.Clamp(ratio, 0.1, 3.0), KillPaceWindow);
     /// <summary>The HP stone cooldown (ms): <see cref="GameRules.SoulStoneCooldownMs"/>. The shortest gap seen used before
     /// over-stated it (it only converges from above) and kept the burst decision from counting a stone that was ready.</summary>
     public double StoneGap => GameRules.SoulStoneCooldownMs;
@@ -99,11 +111,11 @@ public sealed class CombatStats
     /// L1Mage's spells read at the skill's own few points refused every pull for 30 min after the restarts (06:52-07:22).</summary>
     public sealed record Saved(Dictionary<int, double[]> Skills, double[] Swing, double[] SwingInterval, double[] StoneHeal, double CastSpacing,
         Dictionary<int, double[]>? Heals = null, Dictionary<int, double>? DotByState = null, Dictionary<int, double>? CastsByState = null,
-        double[]? KillPace = null, Dictionary<int, double[]>? SelfCastGaps = null);
+        double[]? KillPace = null, Dictionary<int, double[]>? SelfCastGaps = null, double[]? IncomingPace = null);
     /// <summary>The measurements to save.</summary>
     public Saved Export() => new(_skill.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), Swing.Export(), SwingInterval.Export(), StoneHeal.Export(), CastSpacing,
         _heal.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), new Dictionary<int, double>(_dotByState), new Dictionary<int, double>(_castsByState),
-        KillPace.Export(), _selfCastGap.ToDictionary(kv => kv.Key, kv => kv.Value.Export()));
+        KillPace.Export(), _selfCastGap.ToDictionary(kv => kv.Key, kv => kv.Value.Export()), IncomingPace.Export());
     /// <summary>Restore saved measurements (what this session measured already is kept; a saved stat fills only an empty one).</summary>
     public void Import(Saved s)
     {
@@ -113,6 +125,7 @@ public sealed class CombatStats
         if (SwingInterval.N == 0) SwingInterval = RunningStat.Import(s.SwingInterval);
         if (StoneHeal.N == 0) StoneHeal = RunningStat.Import(s.StoneHeal);
         if (KillPace.N == 0 && s.KillPace is { } kp) KillPace = RunningStat.Import(kp);
+        if (IncomingPace.N == 0 && s.IncomingPace is { } ip) IncomingPace = RunningStat.Import(ip);
         foreach (var (id, a) in s.SelfCastGaps ?? new())
             if (!_selfCastGap.ContainsKey(id) && RunningStat.Import(a) is { N: > 0 } st) _selfCastGap[id] = st;
         if (CastSpacing < 0 && s.CastSpacing > 0) CastSpacing = s.CastSpacing;

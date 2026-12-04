@@ -361,6 +361,38 @@ public class BurstTests
         Assert.True(b.Ctx.World.Fight.KillPace.Mean > 0, $"pace {b.Ctx.World.Fight.KillPace.Mean}");
     }
 
+    /// <summary>The damage the mobs we kill really deal us teaches the incoming pace, and the pace scales the plan's damage
+    /// taken: on committed fights NextA and L1Joker lost ~0.55 of the HP the plan predicted, and L1Joker backed off three
+    /// Q_SandRatmen 8 levels below it (EldPri02 16:30:16).</summary>
+    [Fact]
+    public void The_damage_mobs_really_deal_teaches_the_incoming_pace_and_it_scales_the_plan()
+    {
+        using var t = Fight(mobHp: 500, attackers: [2000]);
+        t.Ctx.Learners.Add(new IncomingLearner());
+        var me = t.Ctx.World.Self.Handle;
+        var hp = (long)t.Ctx.World.Self.Hp;
+        for (var i = 0; i < 4; i++)
+        {
+            hp -= 5;
+            t.Ev(InboundKind.Damage, h: 2000, h2: me, a: 5, b: hp);   // a weak hitter: 5 a hit where the model says 20
+            t.Tick();
+            t.Clock.NowMs += 1000;
+        }
+        t.Ev(InboundKind.Damage, h: me, h2: 2000, a: 250, b: 250);
+        t.Ev(InboundKind.Damage, h: me, h2: 2000, a: 250, b: 0);
+        t.Ev(InboundKind.EntityDied, h: 2000, h2: me);
+        t.Tick();
+        Assert.Equal(1, t.Ctx.World.Fight.IncomingPace.N);
+        Assert.True(t.Ctx.World.Fight.IncomingPace.Mean < 0.9, $"pace {t.Ctx.World.Fight.IncomingPace.Mean}");
+
+        using var a1 = Fight(mobHp: 500, attackers: [2000, 2001, 2002]);
+        var plain = Burst.Decide(a1.Ctx, 2000, swings: false).TtdS;
+        using var a2 = Fight(mobHp: 500, attackers: [2000, 2001, 2002]);
+        for (var i = 0; i < CombatStats.KillPaceMin; i++) a2.Ctx.World.Fight.IncomingPaceSample(0.5);
+        var paced = Burst.Decide(a2.Ctx, 2000, swings: false).TtdS;
+        Assert.True(double.IsPositiveInfinity(paced) || paced > plain * 1.5, $"ttd {plain} -> {paced}");
+    }
+
     /// <summary>A plan that backs off still records its predicted kill: a fight backed off and won anyway teaches the pace
     /// (L1Joker committed once in 19 decisions; a KingCall predicted at 7.2 s died in 3 s, EldPri02 14:55:22).</summary>
     [Fact]

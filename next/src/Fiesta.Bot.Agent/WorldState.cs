@@ -295,6 +295,9 @@ public sealed class EntityTable
     internal readonly double[] HitPosX = new double[Cap], HitPosY = new double[Cap], SpawnX = new double[Cap], SpawnY = new double[Cap];
     internal readonly double[] AnchorX = new double[Cap], AnchorY = new double[Cap];
     internal readonly double[] PredKillS = new double[Cap];
+    internal readonly double[] DmgToUs = new double[Cap];
+    internal readonly int[] HitsOnUs = new int[Cap];
+    internal readonly long[] FirstHitUsAt = new long[Cap];
     /// <summary>Where the entity was when its chase of us began (its first run leg at us, or its first hit), -1 none.</summary>
     internal readonly double[] ChaseFromX = new double[Cap], ChaseFromY = new double[Cap];
     internal readonly bool[] Dead = new bool[Cap];
@@ -437,7 +440,7 @@ public sealed class EntityTable
             _slotOf[handle] = (short)s;
             _livePos[s] = LiveN; Live[LiveN++] = s;
             Handle[s] = handle; HpV[s] = -1; MaxHpV[s] = -1; Lvl[s] = -1; TargetH[s] = -1; TargetAt[s] = -1; HitUsAt[s] = -1; DamagedAt[s] = -1; GaveUpAt[s] = -1;
-            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; LastHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AnchorX[s] = x; AnchorY[s] = y; PredKillS[s] = -1; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
+            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; LastHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AnchorX[s] = x; AnchorY[s] = y; PredKillS[s] = -1; DmgToUs[s] = 0; HitsOnUs[s] = 0; FirstHitUsAt[s] = -1; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
             LastSwingAt[s] = -1; SwingStartAt[s] = -1; SkillStartAt[s] = -1; HitDist[s] = -1; AbN[s] = 0; EngagedH[s] = -1; EngagedAt[s] = -1;
         }
         Kinds[s] = kind; Mob[s] = mob; X[s] = x; Y[s] = y; ToX[s] = x; ToY[s] = y; Spd[s] = 0; MoveAt[s] = now; Ran[s] = false;
@@ -1513,6 +1516,9 @@ public sealed class WorldState
                             if (iv is > 300 and < 6000) k.Sample(Entities.Mob[s], MobFact.AttackInterval, iv);
                         }
                         if (e.Kind == InboundKind.Damage) Entities.LastSwingAt[s] = now;
+                        // (its damage to us, for the incoming pace: IncomingLearner)
+                        Entities.DmgToUs[s] += dmg; Entities.HitsOnUs[s]++;
+                        if (Entities.FirstHitUsAt[s] < 0) Entities.FirstHitUsAt[s] = now;
                         if (Knowledge is { } kk && Entities.Mob[s] >= 0)
                         {
                             kk.SampleHitOn(Entities.Mob[s], Self.Name, dmg);
