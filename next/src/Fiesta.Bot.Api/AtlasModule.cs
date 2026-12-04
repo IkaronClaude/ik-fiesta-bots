@@ -89,9 +89,15 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         // nearest by route, and when
         // the client's MobCoordinate disagrees (no data area on that map holds what was seen) that is said once
         (string Map, double X, double Y, double R)? seen = null; var sc = double.PositiveInfinity;
+        // a gather node type whose yields nobody has seen is the search for an unknown item's source (QuestsModule.ScoutNode),
+        // made on maps of our band: nearest by route, it sent L1Mage (lv 46) to the Roumen coast and EchoCave for quest 370 -
+        // 30 min of no exp (20:01-20:29). A known yielder goes wherever it grows (a low flower stays a low map's)
+        var scout = Ctx.Data.Mob(mobId) is { } nm && GameRules.GatherTypes.Contains(nm.Type)
+            && Ctx.Knowledge is KnowledgeStore kk && !kk.DropsSeenFrom(mobId);
         if ((Ctx.Knowledge as KnowledgeStore)?.Survey is { } sv)
             foreach (var map in sv.Maps)
-                if (sv.Of(map).CompletedUnixMs > 0 && Ctx.Data.Map(map) is { } mi && sv.ObservedArea(map, mobId, Walkable(mi.Id, map)) is { } o)   // a swept map only: a passing sighting is not a spawn area
+                if (sv.Of(map).CompletedUnixMs > 0 && Ctx.Data.Map(map) is { } mi && (!scout || QuestsModule.MapInBand(Ctx, mi.Id))
+                    && sv.ObservedArea(map, mobId, Walkable(mi.Id, map)) is { } o)   // a swept map only: a passing sighting is not a spawn area
                 {
                     var c = CostTo(mi.Id, o.X, o.Y);
                     if (c < sc) { sc = c; seen = (map, o.X, o.Y, Math.Max(o.R, 1)); }
@@ -106,6 +112,7 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         SpawnArea? best = null; var bc = double.PositiveInfinity;
         foreach (var a in Ctx.Atlas.SpawnAreas(mobId))
         {
+            if (scout && !QuestsModule.MapInBand(Ctx, a.MapId)) continue;
             if (EmptyArea(a, mobId)) continue;
             var c = CostTo(a.MapId, a.X, a.Y); if (c < bc) { bc = c; best = a; }
         }
