@@ -100,12 +100,14 @@ public static class Burst
         // fleeing them (20:35-21:07)
         var measured = hit.Samples > 0 && hit.Value > 0 && ivMs > 0;
         double ivS, dpsIn, priorVar = 0;
-        if (measured) { ivS = ivMs / 1000.0; dpsIn = hit.Value / ivS; }
+        // (at the pace they really hit us: CombatStats.IncomingPace)
+        var inPace1 = Math.Max(0.1, w.Fight.IncomingPaceFactor);
+        if (measured) { ivS = ivMs / 1000.0 / inPace1; dpsIn = hit.Value / ivS; }
         else
         {
             var (pd, pv) = LevelPrior(ctx, mi.Level, mi.GradeType, mobId);
             if (pd <= 0) return (false, -1, -1);
-            ivS = ivMs > 0 ? ivMs / 1000.0 : 1; dpsIn = pd; priorVar = pv;
+            ivS = (ivMs > 0 ? ivMs / 1000.0 : 1) / inPace1; dpsIn = pd * inPace1; priorVar = pv * inPace1;
         }
         // the abstates it puts on us (fear, stun): that share of the fight we deal nothing and use no stone, while it keeps
         // hitting (operator 2026-12-01). No kite or flight is credited either way: a boss often runs faster than we do
@@ -321,7 +323,7 @@ public static class Burst
             var ms = pSlot[i]; var id = w.Entities.MobId(ms);
             var hitI = ctx.Hits.Of(ctx, id); var ivI = ctx.Fact(id, MobFact.AttackInterval);
             if (hitI.Samples == 0 || ivI.Samples == 0 || ivI.Value <= 0 || pDps[i] <= 0) { pHit[i] = 0; pIv[i] = 0; pFirst[i] = 0; continue; }
-            pHit[i] = hitI.Value; pIv[i] = ivI.Value / 1000.0;
+            pHit[i] = hitI.Value; pIv[i] = ivI.Value / 1000.0 / Math.Max(0.1, w.Fight.IncomingPaceFactor);
             var firstHit = pStart[i];
             var last = w.Entities.LastHitUsAt(ms);
             if (last >= 0 && ctx.Now - last < ivI.Value) firstHit = Math.Max(firstHit, (last + ivI.Value - ctx.Now) / 1000.0);
@@ -892,6 +894,8 @@ public static class Burst
         Span<bool> pUnknown = stackalloc bool[MaxPack]; Span<double> pPrior = stackalloc double[MaxPack], pPriorVar = stackalloc double[MaxPack];
         double restPrior = 0, restPriorVar = 0; var restUnknown = 0;
         double dps = 0, dvar = 0, strongest = 0, strongestVar = 0, inFlight = 0, inFlightVar = 0, priorDps = 0, priorVar = 0; var unknown = 0;
+        // the mobs' hit rates at the pace they really hit us (CombatStats.IncomingPace; 1 until measured)
+        var inPace = w.Fight.IncomingPaceFactor;
         var s = ctx.Scratch(1024); var (x, y) = w.Self.Pos;
         var n = w.Grid.Query(x, y, 2500, EntityKind.Mob | EntityKind.Alive, w, ctx.Now, s);
         for (var i = 0; i <= n; i++)
@@ -946,6 +950,7 @@ public static class Burst
                 var um = ctx.Data.Mob(w.Entities.MobId(sl));
                 if (lv <= 0) lv = um?.Level ?? -1;   // the type's level when the wire has not said (0 = not sent)
                 var (pd, pv) = LevelPrior(ctx, lv, um?.GradeType ?? -1, w.Entities.MobId(sl));
+                pd *= inPace; pv *= inPace;
                 if (walkDelay > 0)
                 {
                     if (pn < MaxPack) { pSlot[pn] = sl; pUnknown[pn] = true; pPrior[pn] = pd; pPriorVar[pn] = pv; pDps[pn] = 0; pVar[pn] = 0; pDelay[pn] = walkDelay; pn++; }
@@ -964,7 +969,7 @@ public static class Burst
             // on foot (13:19:29-41), NextM 'ttd 2.2 s' at full HP against one PigBat (09:58). Before the spread is kept, the
             // gap to the highest seen stands in for it.
             var sd = hit.Sd >= 0 ? hit.Sd : hit.Samples > 1 ? Math.Max(0, hit.High - hit.Value) : 0;
-            var rate = 1 / Math.Max(1e-3, iv.Value / 1000.0);
+            var rate = inPace / Math.Max(1e-3, iv.Value / 1000.0);
             if (walkDelay > 0)
             {
                 attackers?.Append(' ').Append((hit.Value * rate).ToString("0")).Append(" from ").Append(walkDelay.ToString("0")).Append(" s");
