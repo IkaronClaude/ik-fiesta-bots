@@ -2409,6 +2409,20 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
             if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) == 0 || W.Entities.ChaseFrom(s[i]) is not { } c0) continue;
             ax[na] = c0.X; ay[na] = c0.Y; a0[na] = MoveController.Dist(c0.X, c0.Y, px, py); na++;
         }
+        // how far the mobs on us can still chase (their chase range left from their anchors): a straight run that ends
+        // short of it turns back through them. Looked FleeLookahead steps past the step, L1Sentinel3 ran from three Stonies
+        // (faster) into a ~700 u pocket of EldFor01, its wall turned it back through them and into a NaiadSoul, dead
+        // (11:46:58-11:47:26)
+        var need = -1.0;
+        for (var i = 0; i < n; i++)
+        {
+            if ((W.KindOf(s[i], Ctx.Now) & EntityKind.Aggro) == 0) continue;
+            var r = MobSight.ChaseRange(Ctx, W.Entities.MobId(s[i]));
+            if (r < 0) continue;
+            var (cx, cy) = W.Entities.ChaseAnchor(s[i]);
+            var (mx, my) = W.Entities.Pos(s[i], Ctx.Now);
+            need = Math.Max(need, GameRules.LeashLeft(mx, my, cx, cy, r));
+        }
         // the flight's heading so far (the last step, a moment ago, this map): a step back along it pays its share of the
         // step - a reversal runs back over ground the chasers hold. Each re-aim started from nothing and L1Sentinel3's steps
         // went (7436,10264) -> (7436,10024) -> (7436,10264) -> (7436,10294) under KaraTemplers that never lost reach, dead
@@ -2418,6 +2432,7 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
         {
             double bx = -1, by = -1, best = double.NegativeInfinity;
             var d = dist * scale;
+            var ahead = need > 0 ? Math.Clamp((int)Math.Ceiling(need / d) - 1, FleeLookahead, FleeRunMax) : FleeLookahead;
             for (var k = 0; k < FleeDirections; k++)
             {
                 var a = 2 * Math.PI * k / FleeDirections;
@@ -2466,10 +2481,12 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
                 // ... and the straight run the direction keeps open past the step (walkable on, out to FleeLookahead more
                 // steps): a mob that keeps pace does not hit a target running away in a straight line (operator 2026-12-03),
                 // and a step into a dead end turns the next one back through it - L1Sentinel3 ran north up an EldPriDn01
-                // corridor, its end turned it south into a Q_QueenSpider and a MiniJewelKeeper, dead (05:09:18-24)
-                if (l is not null)
+                // corridor, its end turned it south into a Q_QueenSpider and a MiniJewelKeeper, dead (05:09:18-24). Out to
+                // the run the chasers' range still needs (ahead); none for a run that passes a chaser (its ground is gained
+                // under that chaser's hits)
+                if (l is not null && !through)
                 {
-                    for (var m = 1; m <= FleeLookahead; m++)
+                    for (var m = 1; m <= ahead; m++)
                     {
                         double x1 = px + Math.Cos(a) * d * m, y1 = py + Math.Sin(a) * d * m;
                         double x2 = px + Math.Cos(a) * d * (m + 1), y2 = py + Math.Sin(a) * d * (m + 1);
@@ -2516,8 +2533,11 @@ public sealed partial class NavModule(AgentContext ctx) : ApiModule(ctx)
     public const long FleeHeadingMs = 5000;
     /// <summary>Directions fleeStep tries (bot behaviour).</summary>
     public const int FleeDirections = 16;
-    /// <summary>Steps past the next one a flee direction must stay walkable for to score its open run (bot behaviour).</summary>
+    /// <summary>Steps past the next one a flee direction must stay walkable for to score its open run (bot behaviour), with
+    /// no chase range known for what is on us.</summary>
     public const int FleeLookahead = 2;
+    /// <summary>At most this many steps of open run are looked for (bounds the cost; bot behaviour).</summary>
+    public const int FleeRunMax = 10;
     // the closest a straight run from (ax,ay) to (bx,by) comes to (mx,my)
     public static double PassDistance(double ax, double ay, double bx, double by, double mx, double my)
     {

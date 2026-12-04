@@ -200,6 +200,30 @@ public class ReplanTests
         Assert.True(Math.Abs(y1 - py) > 50, $"the step ({x1 - px:0},{y1 - py:0}) runs straight west into the dead end");
     }
 
+    /// <summary>A flee step looks for open ground as far as the chasers can still chase: straight away from the chaser a
+    /// pocket is open for ~800 u where its chase range has 1500 u left - the wall would turn the flight back through it
+    /// (L1Sentinel3 and three Stonies, EldFor01 11:47:03). A direction open the whole way wins.</summary>
+    [Fact]
+    public void A_flee_step_looks_for_open_ground_as_far_as_the_chase_goes()
+    {
+        using var t = new TestBot();
+        t.Ev(InboundKind.SelfBase, a: 10, b: 0, c: 100, text: "TestMap");
+        t.Tick(30);
+        var (px, py) = t.Ctx.World.Self.Pos;
+        // a wall 800-925 u west of us, 4000 u long
+        int wx = (int)((px - 800) / 6.25), wy0 = (int)((py - 2000) / 6.25), wy1 = (int)((py + 2000) / 6.25);
+        var layer = Fiesta.Bot.Services.BlockLayer.FromBits(t.Ctx.World.Map.MapName, 3200, 3200, (x, y) => x >= wx - 20 && x <= wx && y >= wy0 && y <= wy1);
+        ((Fiesta.Bot.Services.NavService)t.Ctx.Nav).Use(t.Ctx.World.Map.MapName, layer);
+        var me = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        t.Ctx.Knowledge.ObserveAtLeast(1, MobFact.ChaseRange, 1500);
+        t.Ev(InboundKind.EntityAppeared, h: 2001, a: (long)EntityKind.Mob, b: 1, c: 10, x: (uint)(px + 150), y: (uint)py);   // on us, east
+        t.Ev(InboundKind.Damage, h: 2001, h2: me, a: 5, b: 1);
+        t.Tick(2);
+        var (x1, y1) = new Fiesta.Bot.Api.NavModule(t.Ctx).FleeStep(240);
+        Assert.True(x1 >= 0, "no step");
+        Assert.True(Math.Abs(y1 - py) > 100, $"the step ({x1 - px:0},{y1 - py:0}) runs west into the 800 u pocket");
+    }
+
     /// <summary>A flight holds its heading: the next step a moment later does not run back the way it came for nothing (each
     /// re-aim started from nothing: L1Sentinel3 ran 240 u south, north, north under KaraTemplers and died, EldPri01 04:05:48).
     /// With the chaser gone from view, every direction scores alike and the first one (east) is a reversal.</summary>
