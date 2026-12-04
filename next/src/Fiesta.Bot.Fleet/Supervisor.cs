@@ -115,6 +115,8 @@ public sealed class HostServices : IAsyncDisposable
         if (File.Exists(kn)) Knowledge.ImportNpcs(File.ReadAllText(kn));
         var ks = Path.Combine(DataDir, "knowledge-shops.json");
         if (File.Exists(ks)) Knowledge.ImportShops(File.ReadAllText(ks));
+        var kd = Path.Combine(DataDir, "knowledge-drops.json");
+        if (File.Exists(kd)) Knowledge.ImportDrops(File.ReadAllText(kd));
         var kmob = Path.Combine(DataDir, "knowledge-mobs.tsv");
         if (File.Exists(kmob)) Knowledge.ImportMobs(File.ReadAllText(kmob));
         LogRenderer.MobName = id => Data.Mob(id)?.Name;
@@ -138,6 +140,7 @@ public sealed class HostServices : IAsyncDisposable
         {
             File.WriteAllText(Path.Combine(DataDir, "knowledge-npcs.json"), Knowledge.ExportNpcs());
             File.WriteAllText(Path.Combine(DataDir, "knowledge-shops.json"), Knowledge.ExportShops());
+            File.WriteAllText(Path.Combine(DataDir, "knowledge-drops.json"), Knowledge.ExportDrops());
             File.WriteAllText(Path.Combine(DataDir, "knowledge-mobs.tsv"), Knowledge.ExportMobs());
             File.WriteAllText(Path.Combine(DataDir, "knowledge-passes.tsv"), Atlas.ExportPasses(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
             File.WriteAllText(Path.Combine(DataDir, "knowledge-visits.tsv"), Atlas.ExportVisits(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));

@@ -1384,6 +1384,56 @@ public sealed class KnowledgeStore : IKnowledgeStore
         return list[0].Npc;
     }
     private Dictionary<int, List<(int Npc, string Map)>>? _sellers; private int _sellersVersion = -1;
+    // ---- what drops what, as seen (host-wide, every bot's view): a ground item names the mob or gather node it fell from
+    // (DROPEDITEM dropmobhandle). Items no quest row ties to a mob are sourced by it: NextA's Weak Teeth 1 wants Beast
+    // Dogtooth, which no QuestData row names a mob for (2026-12-04)
+    private readonly ConcurrentDictionary<int, ConcurrentDictionary<int, int>> _droppers = new();
+    private int _dropVersion;
+    /// <summary>Changes with every new (dropper, item) pair.</summary>
+    public int DropVersion => Volatile.Read(ref _dropVersion);
+    /// <summary>A mob type (MobInfo id) dropped the item.</summary>
+    public void SampleDrop(int mobId, int itemId)
+    {
+        if (mobId < 0 || itemId <= 0) return;
+        var d = _droppers.GetOrAdd(itemId, _ => new ConcurrentDictionary<int, int>());
+        var n = d.AddOrUpdate(mobId, 1, (_, v) => v + 1);
+        if (n == 1) Interlocked.Increment(ref _dropVersion);
+    }
+    /// <summary>The mob types seen dropping the item, with how many times.</summary>
+    public IEnumerable<(int Mob, int Count)> DroppersOf(int itemId)
+    {
+        if (!_droppers.TryGetValue(itemId, out var d)) yield break;
+        foreach (var kv in d) yield return (kv.Key, kv.Value);
+    }
+    // ... and the deaths of each type seen by the same views: a drop's rate is its drops over these
+    private readonly ConcurrentDictionary<int, int> _deathsSeen = new();
+    /// <summary>A mob of this type died in view (any killer).</summary>
+    public void SampleDeathSeen(int mobId) { if (mobId >= 0) _deathsSeen.AddOrUpdate(mobId, 1, (_, v) => v + 1); }
+    /// <summary>Deaths of the type seen.</summary>
+    public int DeathsSeen(int mobId) => _deathsSeen.GetValueOrDefault(mobId);
+    /// <summary>Serialise the drops seen (JSON: item -> mob -> count; key -1: mob -> deaths seen).</summary>
+    public string ExportDrops()
+    {
+        var d = _droppers.ToDictionary(k => k.Key, k => k.Value.ToDictionary(m => m.Key, m => m.Value));
+        d[-1] = _deathsSeen.ToDictionary(k => k.Key, k => k.Value);
+        return System.Text.Json.JsonSerializer.Serialize(d);
+    }
+    /// <summary>Load the drops seen (JSON from <see cref="ExportDrops"/>).</summary>
+    public void ImportDrops(string json)
+    {
+        try
+        {
+            var d = System.Text.Json.JsonSerializer.Deserialize<Dictionary<int, Dictionary<int, int>>>(json);
+            foreach (var (item, mobs) in d ?? new())
+            {
+                if (item == -1) { foreach (var (mob, n) in mobs) _deathsSeen.AddOrUpdate(mob, n, (_, v) => Math.Max(v, n)); continue; }
+                var c = _droppers.GetOrAdd(item, _ => new ConcurrentDictionary<int, int>());
+                foreach (var (mob, n) in mobs) c.AddOrUpdate(mob, n, (_, v) => Math.Max(v, n));
+            }
+            Interlocked.Increment(ref _dropVersion);
+        }
+        catch (System.Text.Json.JsonException) { }
+    }
     /// <summary>One shop's list as last read (empty when never read): ShopOffers copies every shop's list on each call.</summary>
     public int[] ShopItemsOf(int npcId)
     {

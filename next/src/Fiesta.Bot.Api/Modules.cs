@@ -1999,6 +1999,24 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
         }
         return false;
     }
+    /// <summary>Drops seen before an item's rate is trusted (bot behaviour).</summary>
+    public const int MinDropsSeen = 2;
+    /// <summary>The fightable mob type seen dropping the item at the best rate, and the kills one item takes (deaths of the
+    /// type seen over its drops of the item seen, both from every bot's view - KnowledgeStore); (-1, 0) none seen
+    /// MinDropsSeen times. Gather nodes are not fought: they are left to the gathering.</summary>
+    [LuaFn]
+    public (int Mob, double KillsPerItem) DropperOf(int itemId)
+    {
+        if (Ctx.Knowledge is not KnowledgeStore ks) return (-1, 0);
+        int best = -1; double bestKpi = double.MaxValue;
+        foreach (var (mob, n) in ks.DroppersOf(itemId))
+        {
+            if (n < MinDropsSeen || Ctx.Data.Mob(mob) is not { } mi || GameRules.GatherTypes.Contains(mi.Type) || mi.IsNpc) continue;
+            var kpi = Math.Max(1.0, (double)ks.DeathsSeen(mob) / n);
+            if (kpi < bestKpi) { best = mob; bestKpi = kpi; }
+        }
+        return best >= 0 ? (best, bestKpi) : (-1, 0);
+    }
     /// <summary>Open item objectives that nothing we do supplies: no mob drops the item (no mob on the objective) and no
     /// script of the quest hands it over (QuestDef.ScriptItems); <paramref name="fresh"/> counts as from an accept (nothing
     /// in the bag yet). Such a quest is not finished by hunting - L1Sentinel3 hunted mob 2022 for Fragrance Grass of Obey 2
@@ -2013,6 +2031,7 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
         {
             if (o.Kind != QuestObjectiveKind.Collect || o.MobId >= 0 || o.ItemId <= 0) continue;
             if (def.ScriptItems.Contains(o.ItemId)) continue;
+            if (DropperOf(o.ItemId).Mob >= 0) continue;   // a mob type we have seen drop it
             var have = fresh ? 0 : Ctx.World.Bag.Count(o.ItemId);
             if (have < o.Need) n++;
         }
