@@ -148,6 +148,20 @@ public class GatherSourceTests
         Assert.Equal(-1, q.GatherSecs(1), 3);                            // not a gather node
     }
 
+    /// <summary>One drop of an item from a node proves its source (its rate is not trusted yet): seen once each from two
+    /// herb nodes, herb 2618 read 'needs item(s) no mob drops' - the node search skips nodes whose yields are known (22:03).</summary>
+    [Fact]
+    public void An_item_seen_once_from_a_node_is_sourced_by_it()
+    {
+        const string res = "Z:/Client2026_Rebalanced/ressystem";
+        if (!Directory.Exists(res)) return;
+        var d = new Fiesta.Bot.Services.ClientData(res);
+        using var t = new TestBot(d);
+        t.Tick(2);
+        ((Fiesta.Bot.Services.KnowledgeStore)t.Ctx.Knowledge).SampleDrop(5016, 2618);
+        Assert.Equal(5016, new QuestsModule(t.Ctx).DropperOf(2618).Mob);
+    }
+
     /// <summary>An item no type has been seen dropping is sought at a gather node type we can gather whose yields nobody has
     /// seen (one with a spawn area); once that type's yields are seen (something else), the next such type is asked, and the
     /// search's cost (the types left) falls. Unsourced, L1Archer held nine quests 'needs item(s) no mob drops' (19:43).</summary>

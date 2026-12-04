@@ -2069,15 +2069,21 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     public (int Mob, double KillsPerItem) DropperOf(int itemId)
     {
         if (Ctx.Knowledge is not KnowledgeStore ks) return (-1, 0);
-        int best = -1; double bestKpi = double.MaxValue;
+        int best = -1, once = -1; double bestKpi = double.MaxValue, onceKpi = double.MaxValue;
         foreach (var (mob, n) in ks.DroppersOf(itemId))
         {
-            if (n < MinDropsSeen || Ctx.Data.Mob(mob) is not { } mi || mi.IsNpc) continue;
+            if (n < 1 || Ctx.Data.Mob(mob) is not { } mi || mi.IsNpc) continue;
             if (GameRules.GatherTypes.Contains(mi.Type) && !GatherableType(mi.Type)) continue;
             var kpi = Math.Max(1.0, (double)ks.DeathsSeen(mob) / n);
-            if (kpi < bestKpi) { best = mob; bestKpi = kpi; }
+            if (n >= MinDropsSeen) { if (kpi < bestKpi) { best = mob; bestKpi = kpi; } }
+            else if (kpi < onceKpi) { once = mob; onceKpi = kpi; }
         }
         if (best >= 0) return (best, bestKpi);
+        // ... a type seen dropping it fewer than MinDropsSeen times is still its source (one drop proves it), its rate not
+        // yet trusted: the search below skips a node whose yields are known, so an item seen once from a node fell between
+        // the two - quests 250 / 287's herb 2618, seen once each from nodes 5011 and 5012, read 'needs item(s) no mob
+        // drops' on L1Cleric and L1Archer (22:03)
+        if (once >= 0) return (once, onceKpi);
         // ... none seen: a gather node type we can gather whose yields nobody has seen yet may be its source - gathered once,
         // what it yields is learned for every bot and the next such type is asked, until the item turns up or none is left.
         // Its kills per item is the count of such types (the search's own cost). Unsourced, L1Archer held nine quests 'needs
