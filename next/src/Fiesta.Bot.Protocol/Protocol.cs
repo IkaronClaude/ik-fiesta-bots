@@ -230,6 +230,10 @@ public enum InboundKind : ushort
     /// us there read as walking off - L1Sentinel3 left ~35 ArchonJuinor fights in 10 min 'dropped on the way in'
     /// (Linkfield02 10:14:50).</summary>
     SkillWarp,
+    /// <summary>A skill went off (SKILLBASH_HIT_BLAST_CMD 0x2457 {index, caster, skill}; SKILLBASH_HIT_CMD 0x2439, our own):
+    /// H the caster (-1 us), A the skill, B the cast index. The client starts the skill's cooldown here, not at the cast's
+    /// start (its HIT_BLAST and HIT handlers call Skill::RecordSkillUse): a skill with a cast time cools from its end.</summary>
+    SkillUsed,
 }
 
 /// <summary>One decoded inbound event stored in rings. Variable text lives in <see cref="Text"/> (rare kinds only).</summary>
@@ -426,7 +430,7 @@ public sealed class CombatDecoder : IPacketDecoder
 {
     /// <inheritdoc/>
     public IReadOnlyList<ushort> Opcodes { get; } =
-        [0x2448, 0x2449, 0x243C, 0x244A, 0x2402, 0x244E, 0x244F, 0x2452, 0x2434, 0x2435, 0x2437, 0x2438, 0x243D, 0x2447, 0x2009, 0x244D, 0x2453];
+        [0x2448, 0x2449, 0x243C, 0x244A, 0x2402, 0x244E, 0x244F, 0x2452, 0x2434, 0x2435, 0x2437, 0x2438, 0x243D, 0x2447, 0x2009, 0x244D, 0x2453, 0x2457, 0x2439];
 
     /// <inheritdoc/>
     public void Decode(ushort op, ReadOnlySpan<byte> p, long at, WireProfile wire, IEventSink sink)
@@ -463,6 +467,14 @@ public sealed class CombatDecoder : IPacketDecoder
             case 0x244E:   // SKILLBASH_HIT_OBJ_START {skill, target, index}
                 if (p.Length < 6) return;
                 e.Kind = InboundKind.SkillCastStart; e.A = Rd.U16(p, 0); e.Handle2 = Rd.U16(p, 2); e.B = Rd.U16(p, 4);
+                break;
+            case 0x2457:   // SKILLBASH_HIT_BLAST {index, caster, skill}: the cast went off
+                if (p.Length < 6) return;
+                e.Kind = InboundKind.SkillUsed; e.Handle = Rd.U16(p, 2); e.A = Rd.U16(p, 4); e.B = Rd.U16(p, 0);
+                break;
+            case 0x2439:   // SKILLBASH_HIT {skill, ...}: our own skill's hit
+                if (p.Length < 2) return;
+                e.Kind = InboundKind.SkillUsed; e.Handle = -1; e.A = Rd.U16(p, 0); e.B = -1;
                 break;
             case 0x244F:   // SOMEONESKILLBASH_HIT_OBJ_START {caster, castinfo {skill, target, index}}
                 if (p.Length < 8) return;

@@ -55,4 +55,34 @@ public class SkillListCoolTests
         Assert.Equal(7478, learned.A);
         Assert.Equal(101_000, learned.B);
     }
+
+    /// <summary>A skill's cooldown runs from when it went off (HIT_BLAST 0x2457, our caster), as the client's does - not from
+    /// the cast's start: Multi-Shot (a 1.45 s cast) was asked its cast time early and refused 'still cooling' (L1Archer).</summary>
+    [Fact]
+    public void A_cooldown_runs_from_the_blast_not_the_casts_start()
+    {
+        var sink = new ListSink();
+        new CombatDecoder().Decode(0x2457, new byte[] { 0x3F, 0x58, 0x53, 0x32, 0xB8, 0x1C }, 0, default!, sink);
+        var used = sink.Events.Find(e => e.Kind == InboundKind.SkillUsed);
+        Assert.Equal(0x3253, used.Handle);
+        Assert.Equal(0x1CB8, used.A);
+
+        using var t = new TestBot(new BurstData());       // skill 1: 3 s cooldown
+        t.Tick(2);
+        var me = t.Ctx.World.Self.Handle >= 0 ? t.Ctx.World.Self.Handle : 1000;
+        t.Ev(InboundKind.SkillLearned, a: 1, b: 0);
+        t.Tick();
+        t.Ev(InboundKind.SkillCastStart, a: 1, h2: 2001, b: 7);
+        t.Tick(30);                                          // the cast runs (1.5 s)
+        t.Ev(InboundKind.SkillUsed, h: me, a: 1, b: 7);
+        t.Tick();
+        var left = t.Ctx.World.Skills.ReadyInMs(1, 0, t.Ctx.Now);
+        Assert.True(left >= 2500, $"{left} ms left: the cooldown ran from the cast's start");
+        // another player's blast of the same skill is not ours
+        var before = t.Ctx.World.Skills.ReadyInMs(1, 0, t.Ctx.Now);
+        t.Tick(4);
+        t.Ev(InboundKind.SkillUsed, h: me + 1, a: 1, b: 9);
+        t.Tick();
+        Assert.True(t.Ctx.World.Skills.ReadyInMs(1, 0, t.Ctx.Now) < before);
+    }
 }
