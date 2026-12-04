@@ -974,6 +974,7 @@ public sealed class WorldState
     // a fight we left: a mob we damaged that leaves our view or that we leave behind (a map change) alive - the time we
     // spent on it counts against its type, so a type we keep failing to finish is not priced as cheap as one we kill
     // (fights left or fled cost nothing before: only kills added fight time)
+    private static int StateIx(ClientData cd, string? name) => name is { Length: > 0 } && name != "-" ? cd.StateIndexByName(name) : -1;
     private void Abandoned(int s)
     {
         if (s < 0 || Entities.DamageByUs[s] <= 0 || Entities.IsDead(s) || Entities.Mob[s] < 0 || Entities.FirstHitByUsAt[s] < 0) return;
@@ -1412,6 +1413,12 @@ public sealed class WorldState
                     if (e.Kind == InboundKind.SkillDamage) Fight.SkillHit((int)e.C, e.A);
                     else Fight.SwingHit(e.Handle2, e.A, now);
                 }
+                // a tick of damage over time on a mob we fight: one of our skills' states (CombatStats.DotTickOnTarget)
+                if (e.Kind == InboundKind.Damage && e.Handle < 0 && e.C > 0 && e.Handle2 != me && e.A > 0)
+                {
+                    var ts = Entities.SlotOf(e.Handle2);
+                    if (ts >= 0 && Entities.DamageByUs[ts] > 0) Fight.DotTickOnTarget((int)e.C, e.A);
+                }
                 if (e.Handle2 == me)
                 {
                     Self.LastHitAt = now;
@@ -1492,6 +1499,12 @@ public sealed class WorldState
                 var cd = sk is null ? 0 : sk.CooldownMs(Skills.Empower((int)e.A).Cd);
                 Skills.Started((int)e.A, now, cd, sk?.DelayGroup ?? 0, sk is { DelayGroupMs: > 0 } ? cd : 0);
                 Fight.CastStarted((int)e.A, (int)e.B, now);
+                // the states it lands on its target: their damage over time is credited per cast (CombatStats.DotOf)
+                if (sk is not null && Data is ClientData cdx)
+                {
+                    Fight.CastLandsState(StateIx(cdx, sk.StaNameA)); Fight.CastLandsState(StateIx(cdx, sk.StaNameB));
+                    Fight.CastLandsState(StateIx(cdx, sk.StaNameC)); Fight.CastLandsState(StateIx(cdx, sk.StaNameD));
+                }
                 // aimed at us (a heal, a buff): its heal is learned by the HP it brings (Fight.Heal)
                 if (e.Handle2 == Self.Handle && Self.Handle >= 0) Fight.SelfCastStarted((int)e.A, sk?.CastTimeMs ?? 0, Self.Hp, now);
                 Bump(WorldComponent.Skills);
