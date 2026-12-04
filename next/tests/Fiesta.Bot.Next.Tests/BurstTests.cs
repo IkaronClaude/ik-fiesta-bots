@@ -361,6 +361,24 @@ public class BurstTests
         Assert.True(b.Ctx.World.Fight.KillPace.Mean > 0, $"pace {b.Ctx.World.Fight.KillPace.Mean}");
     }
 
+    /// <summary>A plan that backs off still records its predicted kill: a fight backed off and won anyway teaches the pace
+    /// (L1Joker committed once in 19 decisions; a KingCall predicted at 7.2 s died in 3 s, EldPri02 14:55:22).</summary>
+    [Fact]
+    public void A_backed_off_fight_won_anyway_teaches_the_pace_too()
+    {
+        using var b = Fight(mobHp: 90, attackers: [2000]);
+        var plan = Burst.Decide(b.Ctx, 2000, swings: false);
+        Assert.False(double.IsPositiveInfinity(plan.TtkS), plan.Why);
+        var me = b.Ctx.World.Self.Handle;
+        b.Ev(InboundKind.Damage, h: me, h2: 2000, a: 250, b: 250);
+        b.Tick();
+        b.Clock.NowMs += 3000;
+        b.Ev(InboundKind.Damage, h: me, h2: 2000, a: 250, b: 0);
+        b.Ev(InboundKind.EntityDied, h: 2000, h2: me);
+        b.Tick();
+        Assert.Equal(1, b.Ctx.World.Fight.KillPace.N);
+    }
+
     /// <summary>A packmate of the target that its run to our fight spot passes joins: judged at the target's own spot only,
     /// L1Joker got off for a KaraTempler whose partner the chase then ran past - it joined and L1Joker died (EldPri01
     /// 14:04:10-16).</summary>
