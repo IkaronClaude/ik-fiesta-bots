@@ -28,6 +28,21 @@ public class GatherTests
     }
 
     [Fact]
+    public void Gather_kinds_skills_and_tools_come_from_the_client_data()
+    {
+        // the client's MapMobTypeToGatherType: MT_MINE 8 / MT_BOX_MINE 22 mining, MT_HERB 9 / MT_BOX_HERB 21 herbing, MT_WOOD 10
+        Assert.Equal(1, GameRules.GatherKind(8)); Assert.Equal(0, GameRules.GatherKind(9)); Assert.Equal(2, GameRules.GatherKind(10));
+        Assert.Equal(0, GameRules.GatherKind(21)); Assert.Equal(1, GameRules.GatherKind(22)); Assert.Equal(-1, GameRules.GatherKind(3));
+        const string res = "Z:/Client2026_Rebalanced/ressystem";
+        if (!Directory.Exists(res)) return;
+        var d = new Fiesta.Bot.Services.ClientData(res);
+        var herb = d.Gather(0)!.Value; var mine = d.Gather(1)!.Value;
+        Assert.Equal(29000, herb.Skill); Assert.Empty(herb.Tools);           // Herbalism, no tool
+        Assert.Equal(29001, mine.Skill);                                       // Mining, a pickaxe in the bag
+        Assert.Contains(mine.Tools, t => d.Item(t)!.InxName == "Pickaxe");
+    }
+
+    [Fact]
     public void A_gather_targets_stops_starts_and_is_done_when_the_game_ends_it()
     {
         using var t = new TestBot();

@@ -731,6 +731,34 @@ public sealed class ClientData : IClientData
     private Dictionary<string, (int From, int To)>? _fieldLevels;
     /// <summary>The levels a map admits (the client's FieldLvCondition, its normal mode: Tower01 20-70 - the game's
     /// "The level limit for this area is (20-70)."), null when the map has no limit.</summary>
+    /// <summary>The gather kinds (Gather.shn, as the client's GatherInfoTable reads it): per Type (0 herbing, 1 mining, 2
+    /// woodcutting) the gather skill a player must know (GatherID, GatherInfoTable::GetSkillIDByType: the first row of the
+    /// type) and the tools one of which must be in the bag (NeededTool0-2 of each row, item ids; none for herbing). The
+    /// client sends a gather only with that skill learned and, for a type with tools, one of them carried
+    /// (GatheringTask::DirectMessage / FindGatherInfo).</summary>
+    public (int Skill, int[] Tools)? Gather(int type)
+    {
+        if (_gather is null)
+        {
+            var d = new Dictionary<int, (int Skill, List<int> Tools)>();
+            if (T("Gather") is { } t)
+            {
+                var byInx = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (var i in _items.Value.Values) if (!string.IsNullOrEmpty(i.InxName)) byInx.TryAdd(i.InxName, i.Id);
+                for (var r = 0; r < t.RowCount; r++)
+                {
+                    var ty = (int)t.Num(r, "Type");
+                    if (!d.TryGetValue(ty, out var g)) d[ty] = g = ((int)t.Num(r, "GatherID"), new List<int>());
+                    foreach (var c in new[] { "NeededTool0", "NeededTool1", "NeededTool2" })
+                        if (t.Str(r, c) is { Length: > 0 } inx && inx != "-" && byInx.TryGetValue(inx, out var id) && !g.Tools.Contains(id)) g.Tools.Add(id);
+                }
+            }
+            _gather = d.ToDictionary(kv => kv.Key, kv => (kv.Value.Skill, kv.Value.Tools.ToArray()));
+        }
+        return _gather.TryGetValue(type, out var v) ? v : null;
+    }
+    private Dictionary<int, (int Skill, int[] Tools)>? _gather;
+
     public (int From, int To)? FieldLevels(string mapName)
     {
         if (_fieldLevels is null)

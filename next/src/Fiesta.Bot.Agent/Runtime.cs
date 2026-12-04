@@ -933,6 +933,12 @@ public static class OperatorActions
             case "buy": { Span<Intent> b = [IntentEncoder.Buy((ushort)L("item"), (uint)L("lot", 1), -1)]; id = c.Actions.Issue(ActionKind.Buy, 0, L("item"), L("lot", 1), b); break; }
             case "sell": { Span<Intent> b = [IntentEncoder.Sell((byte)L("slot"), (uint)L("lot", 1), -1)]; id = c.Actions.Issue(ActionKind.Sell, 0, L("slot"), L("lot", 1), b); break; }
             case "loot": { Span<Intent> b = [IntentEncoder.Pick((ushort)L("target"), -1)]; id = c.Actions.Issue(ActionKind.Loot, 0, L("target"), 0, b); break; }
+            case "gather":
+            {
+                var (gx, gy) = c.World.Self.Pos;
+                Span<Intent> b = [IntentEncoder.Target((ushort)L("target"), -1), IntentEncoder.Stop((uint)gx, (uint)gy, -1), IntentEncoder.GatherStart((ushort)L("target"), -1)];
+                id = c.Actions.Issue(ActionKind.Gather, 0, L("target"), 0, b); break;
+            }
             case "raw":
             {
                 var payload = Convert.FromHexString(a.GetValueOrDefault("hex") ?? "");
