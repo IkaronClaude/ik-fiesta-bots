@@ -21,6 +21,7 @@ public enum ActionKind : byte
     UseItem, StoneHp, StoneSp, Loot, Buy, Sell, OpenShop, Talk, Storage, Gate, Travel, Revive, Say, Whisper,
     TradePropose, TradeOfferItem, TradeOfferMoney, TradeLock, TradeConfirm, TradeCancel, PartyInvite, PartyAccept, PartyLeave, Raw,
     MenuReply, BuyStones, StatPoint, Empower, Equip, StorageMove, TradeAnswer, TradeTakeBack, Produce, ProductField, Split, Tent, BagSort, Upgrade, UpgradeAtNpc,
+    Gather,
 }
 
 /// <summary>Resources a layer can claim (REDESIGN 5.1).</summary>
@@ -114,6 +115,13 @@ public static class ActionCatalog
             ? (e.A == a.Arg0 ? (ActionState.Acked, (ushort)0) : e.A >= 2 ? (ActionState.Refused, (ushort)e.B) : null) : null);
         S(ActionKind.StoneHp, Resource.Inventory, stone, 2000);
         S(ActionKind.StoneSp, Resource.Inventory, stone, 2000);
+        // a gather (herb / ore / wood node): refused at its start when the answer is not 0x0B01; done when the game ends it
+        // (GATHERCOMPLETE_ACK 0x0B01, ~4 s on the real client's own clock when its gather bar is not pressed - capture
+        // AggroAndHerbs: start ack 172.01 s, complete 176.02 s); the node then drops its items (DROPEDITEM, its handle)
+        S(ActionKind.Gather, Resource.Movement, new FnMatcher((a, e, w) =>
+            e.Kind == InboundKind.GatherStartAck && e.Handle == a.Arg0 && e.A != 0x0B01 ? (ActionState.Refused, (ushort)e.A)
+            : e.Kind == InboundKind.GatherCompleteAck && e.Handle == a.Arg0 ? (e.A == 0x0B01 ? (ActionState.Acked, (ushort)0) : (ActionState.Refused, (ushort)e.A))
+            : null), 12000);
         S(ActionKind.Loot, Resource.Inventory, new FnMatcher((a, e, w) =>
             e.Kind == InboundKind.PickAck ? (e.C == 0x0341 ? (ActionState.Acked, (ushort)0) : (ActionState.Refused, (ushort)e.C)) : null), 2000);
         S(ActionKind.Buy, Resource.Npc, new FnMatcher((a, e, w) =>

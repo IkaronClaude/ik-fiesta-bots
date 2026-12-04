@@ -779,6 +779,17 @@ public sealed class BotAgent
             case InboundKind.CastFail when log.IsEnabled(LogCategory.Combat, LogLevel.Info):
                 log.Log(LogCategory.Combat, LogLevel.Info, $"cast refused 0x{e.A:X4} {ErrorCodes.Describe((ushort)e.A)}");
                 break;
+            case InboundKind.GatherStartAck:
+            {
+                var gs = Context.World.Entities.SlotOf(e.Handle);
+                var gm = gs >= 0 ? Context.World.Entities.MobId(gs) : -1;
+                log.Log(LogCategory.Item, e.A == 0x0B01 ? LogLevel.Info : LogLevel.Note,
+                    $"GATHERSTART_ACK 0x{e.A:X4} on {e.Handle} ({Context.Data?.Mob(gm)?.InxName ?? "?"}, mob {gm}) picker {e.B}{(e.A == 0x0B01 ? "" : " - refused: " + ErrorCodes.Describe((ushort)e.A))}");
+                break;
+            }
+            case InboundKind.GatherCompleteAck:
+                log.Log(LogCategory.Item, e.A == 0x0B01 ? LogLevel.Note : LogLevel.Note, $"GATHERCOMPLETE_ACK 0x{e.A:X4} on {e.Handle}{(e.A == 0x0B01 ? ": gathered - its items drop on the ground" : " - failed: " + ErrorCodes.Describe((ushort)e.A))}");
+                break;
         }
     }
 
