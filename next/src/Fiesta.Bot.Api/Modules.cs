@@ -1902,6 +1902,52 @@ public sealed partial class QuestsModule(AgentContext ctx) : ApiModule(ctx)
     }
     /// <summary>Objective count.</summary>
     [LuaFn] public int Objectives(int q) => Ctx.Data.Quest(q)?.Objectives.Count ?? -1;
+    /// <summary>What buying the quest's open unsourced items (<see cref="Unsourced"/>: no mob drops them, no script hands them
+    /// over) from the shops we have read costs: the cen for all of them and a seller of the first still to buy (one on our
+    /// map when any); Cost -1 when any of them no read shop sells for cen, 0 when none is open. NextA held 13 of its 28
+    /// quests 'needs item(s) no mob drops' - Forging Armor for Fighters (380) wants Hide Boots / Helmet / Pants / Armor the
+    /// Eld smith sells and a Lix [2] an EldGbl02 merchant sells - and ground Pixies (2026-12-04).</summary>
+    [LuaFn]
+    public (long Cost, int Npc) BuyCost(int q)
+    {
+        if (Ctx.Knowledge is not KnowledgeStore ks || Ctx.Data.Quest(q) is not { } def || def.Scenario >= 0) return (-1, -1);
+        long cost = 0; var npc = -1; var map = Ctx.World.Map.MapName;
+        foreach (var o in def.Objectives)
+        {
+            if (o.Kind != QuestObjectiveKind.Collect || o.MobId >= 0 || o.ItemId <= 0 || def.ScriptItems.Contains(o.ItemId)) continue;
+            var short_ = o.Need - Ctx.World.Bag.Count(o.ItemId);
+            if (short_ <= 0) continue;
+            var s = ks.SellerOf(o.ItemId, map);
+            var price = Ctx.Data.Item(o.ItemId)?.BuyPrice ?? 0;
+            if (s < 0 || price <= 0) return (-1, -1);
+            cost += (long)price * short_;
+            if (npc < 0) npc = s;
+        }
+        return (cost, npc);
+    }
+    /// <summary>How many more of the item quest q's open unsourced objectives want (0 none): what a buy for it takes.</summary>
+    [LuaFn]
+    public int ItemShortFor(int q, int itemId)
+    {
+        if (Ctx.Data.Quest(q) is not { } def || !Q.IsActive(q)) return 0;
+        foreach (var o in def.Objectives)
+            if (o.Kind == QuestObjectiveKind.Collect && o.ItemId == itemId && o.MobId < 0)
+                return Math.Max(0, o.Need - Ctx.World.Bag.Count(itemId));
+        return 0;
+    }
+    /// <summary>Does an active quest still want this item (an open COLLECT objective for it, the bag at or below its need)?
+    /// Kept from sale, storage and wear: a Hide Armor bought for a quest is gear with a sell price, not a quest item.</summary>
+    [LuaFn]
+    public bool NeedsItem(int itemId)
+    {
+        foreach (var q in Q.Active)
+        {
+            if (Ctx.Data.Quest(q) is not { } def) continue;
+            foreach (var o in def.Objectives)
+                if (o.Kind == QuestObjectiveKind.Collect && o.ItemId == itemId && Ctx.World.Bag.Count(itemId) <= o.Need) return true;
+        }
+        return false;
+    }
     /// <summary>Open item objectives that nothing we do supplies: no mob drops the item (no mob on the objective) and no
     /// script of the quest hands it over (QuestDef.ScriptItems); <paramref name="fresh"/> counts as from an accept (nothing
     /// in the bag yet). Such a quest is not finished by hunting - L1Sentinel3 hunted mob 2022 for Fragrance Grass of Obey 2

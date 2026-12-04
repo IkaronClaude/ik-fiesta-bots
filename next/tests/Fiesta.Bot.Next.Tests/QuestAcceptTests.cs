@@ -64,6 +64,31 @@ public class QuestAcceptTests
         Assert.True(scenarios > 0);
     }
 
+    /// <summary>A quest's open items that no mob drops but a shop we have read sells are bought: Forging Armor for Fighters
+    /// (380) wants the Hide set the Eld smith sells and a Lix [2] (NextA held it unworked, 2026-12-04). Priced at the
+    /// items' cen prices; any item no read shop sells for cen leaves the quest unbuyable.</summary>
+    [Fact]
+    public void A_quests_items_a_read_shop_sells_are_priced_to_buy()
+    {
+        if (!Directory.Exists(Res)) return;
+        var d = new ClientData(Res);
+        using var t = new TestBot(d);
+        t.Tick(2);
+        var q = new Fiesta.Bot.Api.QuestsModule(t.Ctx);
+        var ks = (KnowledgeStore)t.Ctx.Knowledge;
+        ks.ShopOpened(87, "Eld", 0, 0);
+        foreach (var i in new[] { 8, 9, 10, 11 }) ks.ShopSells(87, i);
+        Assert.Equal(-1, q.BuyCost(380).Cost);                          // the Lix [2]: no read shop sells it
+        ks.ShopOpened(15046, "EldGbl02", 0, 0);
+        ks.ShopSells(15046, 8012);
+        var want = new[] { 8, 9, 10, 11, 8012 }.Sum(i => (long)d.Item(i)!.BuyPrice);
+        var (cost, npc) = q.BuyCost(380);
+        Assert.Equal(want, cost);
+        Assert.Equal(87, npc);                                          // the seller of the first item still to buy
+        ks.ShopCoinPriced(15046, 8012);                                 // sold for coins only: not a cen buy
+        Assert.Equal(-1, q.BuyCost(380).Cost);
+    }
+
     /// <summary>A quest give-up's answer is logged, a refusal said so: L1Archer's board prune said 'giving up quest 118'
     /// while the drop was refused (code 0x0B49) and the quest stayed in its log (2026-12-03 01:14:53).</summary>
     [Fact]
