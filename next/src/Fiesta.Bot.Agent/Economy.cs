@@ -180,6 +180,9 @@ public sealed class Economy
     internal void TripFought(int mobId, long ms) { if (mobId < 0 || ms <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripFightMs += ms; _mobs[mobId] = c; }
     /// <summary>We died on a trip with this type among what hit us.</summary>
     internal void TripDied(int mobId) { if (mobId < 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripDeaths++; _mobs[mobId] = c; }
+    /// <summary>Time a trip lost to a type outside the trip's own clock (the wait before going back to a map we fled through
+    /// its gate with it after us): priced like a trip's fight time (TravelProcedure.TripFightCost).</summary>
+    public void TripLostToWait(int mobId, long ms) => TripFought(mobId, ms);
     internal void TripFled(int mobId) { if (mobId < 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripFlights++; _mobs[mobId] = c; }
     /// <summary>Prior of the trip flight risk: one death in this many flights (bot behaviour), worth that many flights.</summary>
     public const int FlightRiskPrior = 10;
