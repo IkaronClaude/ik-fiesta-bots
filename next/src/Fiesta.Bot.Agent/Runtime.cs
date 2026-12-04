@@ -576,6 +576,7 @@ public sealed class BotAgent
             c.Move.Apply(e, c);
             c.Combat.Apply(e, c);
             c.Procedures.Apply(e, c);
+            GatherBar(e, c);
             for (var i = 0; i < c.Learners.Count; i++) c.Learners[i].Observe(e, c);
             LogEvent(e);
         }
@@ -791,6 +792,19 @@ public sealed class BotAgent
                 log.Log(LogCategory.Item, e.A == 0x0B01 ? LogLevel.Note : LogLevel.Note, $"GATHERCOMPLETE_ACK 0x{e.A:X4} on {e.Handle}{(e.A == 0x0B01 ? ": gathered - its items drop on the ground" : " - failed: " + ErrorCodes.Describe((ushort)e.A))}");
                 break;
         }
+    }
+
+    /// <summary>The gather bar pressed: once the game took our gather (GATHERSTART_ACK 0x0B01 on the node of our pending gather)
+    /// the completion goes out at once. The client sends GATHERCOMPLETE_REQ when its gather bar ends or is pressed
+    /// (GatheringTask), and the game ends the gather when it comes, whatever the time - a player mechanic (operator
+    /// 2026-12-04). Left to the bar's own end, each gather took ~4 s (start ack to complete ack, L1Mage MINE2 17:07-17:09;
+    /// capture AggroAndHerbs: 172.01 -> 176.02 s).</summary>
+    private static void GatherBar(in InboundEvent e, AgentContext c)
+    {
+        if (e.Kind != InboundKind.GatherStartAck || e.A != 0x0B01) return;
+        var ga = c.Actions.Pending(ActionKind.Gather);
+        if (ga.Value < 0 || c.Actions.Get(ga).Arg0 != e.Handle) return;
+        c.Actions.Send(IntentEncoder.GatherComplete(-1));
     }
 
     private static string TradeName(int cmd) => cmd switch
