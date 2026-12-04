@@ -298,6 +298,7 @@ public sealed class EntityTable
     internal readonly double[] DmgToUs = new double[Cap];
     internal readonly int[] HitsOnUs = new int[Cap];
     internal readonly long[] FirstHitUsAt = new long[Cap];
+    internal readonly long[] PredJoinAt = new long[Cap];
     /// <summary>Where the entity was when its chase of us began (its first run leg at us, or its first hit), -1 none.</summary>
     internal readonly double[] ChaseFromX = new double[Cap], ChaseFromY = new double[Cap];
     internal readonly bool[] Dead = new bool[Cap];
@@ -423,6 +424,8 @@ public sealed class EntityTable
     /// <summary>The burst plan's (unscaled) time from our first hit to the kill, recorded on a commit before we hit it
     /// (CombatStats.KillPace); -1 none.</summary>
     public void PredictKill(int slot, double secs) { if (slot >= 0 && DamageByUs[slot] == 0) PredKillS[slot] = secs; }
+    /// <summary>The burst predicted this mob joins our fight (JoinWatch tells whether it did); kept from the first prediction.</summary>
+    public void PredictJoin(int slot, long now) { if (slot >= 0 && PredJoinAt[slot] < 0) PredJoinAt[slot] = now; }
     /// <summary>Where its chase of us began (its first run leg at us, or its first hit), null when not chasing.</summary>
     public (double X, double Y)? ChaseFrom(int slot) => ChaseFromX[slot] >= 0 ? (ChaseFromX[slot], ChaseFromY[slot]) : null;
     /// <summary>When it appeared through its spawn in our view (ms), -1 when it came into view already spawned.</summary>
@@ -440,7 +443,7 @@ public sealed class EntityTable
             _slotOf[handle] = (short)s;
             _livePos[s] = LiveN; Live[LiveN++] = s;
             Handle[s] = handle; HpV[s] = -1; MaxHpV[s] = -1; Lvl[s] = -1; TargetH[s] = -1; TargetAt[s] = -1; HitUsAt[s] = -1; DamagedAt[s] = -1; GaveUpAt[s] = -1;
-            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; LastHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AnchorX[s] = x; AnchorY[s] = y; PredKillS[s] = -1; DmgToUs[s] = 0; HitsOnUs[s] = 0; FirstHitUsAt[s] = -1; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
+            HasFace[s] = false; Dead[s] = false; DamageByUs[s] = 0; FirstHitByUsAt[s] = -1; LastHitByUsAt[s] = -1; HadUs[s] = false; Name[s] = null; SpawnX[s] = x; SpawnY[s] = y; AnchorX[s] = x; AnchorY[s] = y; PredKillS[s] = -1; DmgToUs[s] = 0; HitsOnUs[s] = 0; FirstHitUsAt[s] = -1; PredJoinAt[s] = -1; AppearedAt[s] = now; SpawnAt[s] = -1; ChaseFromX[s] = -1; ChaseFromY[s] = -1;
             LastSwingAt[s] = -1; SwingStartAt[s] = -1; SkillStartAt[s] = -1; HitDist[s] = -1; AbN[s] = 0; EngagedH[s] = -1; EngagedAt[s] = -1;
         }
         Kinds[s] = kind; Mob[s] = mob; X[s] = x; Y[s] = y; ToX[s] = x; ToY[s] = y; Spd[s] = 0; MoveAt[s] = now; Ran[s] = false;

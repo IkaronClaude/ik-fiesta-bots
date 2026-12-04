@@ -2204,6 +2204,46 @@ public sealed class IncomingLearner : ILearner
     }
 }
 
+/// <summary>Whether the joiners the burst predicts join (Knowledge MobFact.JoinRate, per type, shared): a predicted joiner
+/// that turns on us within <see cref="WindowMs"/> joined (1); one that did not while we fought on within its sight of where we
+/// were joined nothing (0); a prediction whose fight moved away or ended is no evidence. The burst weights a joiner's damage
+/// by its type's rate: every joiner counted in full read packs as lost that were not, and the on-foot flee counted none -
+/// L1Cleric stayed under a GiantElvenTree and two ElvenTrees 'joining' and died (EldFor01 17:34, 17:40).</summary>
+public sealed class JoinWatch
+{
+    /// <summary>A predicted joiner that has not turned on us within this has not joined (bot behaviour).</summary>
+    public const long WindowMs = 15000;
+    /// <summary>Checked this often (bot behaviour).</summary>
+    public const long SampleMs = 250;
+    private long _at = -1;
+    /// <summary>Per tick.</summary>
+    public void Tick(AgentContext ctx, long now)
+    {
+        if (_at >= 0 && now - _at < SampleMs) return;
+        _at = now;
+        var w = ctx.World; var en = w.Entities;
+        for (var s = 0; s < EntityTable.Cap; s++)
+        {
+            var at = en.PredJoinAt[s];
+            if (at < 0) continue;
+            var mob = en.MobId(s);
+            if (mob < 0 || en.IsDead(s) || w.Self.Dead) { en.PredJoinAt[s] = -1; continue; }
+            if ((w.KindOf(s, now) & EntityKind.Aggro) != 0 && (en.HitUsAt[s] >= at || en.TargetAt[s] >= at))
+            {
+                ctx.Knowledge.Sample(mob, MobFact.JoinRate, 1);
+                en.PredJoinAt[s] = -1;
+                continue;
+            }
+            if (now - at < WindowMs) continue;
+            // the window is over: evidence only when we fought on within its sight
+            var (mx, my) = en.Pos(s, now); var (px, py) = w.Self.Pos;
+            if (w.Self.InCombat(now) && MoveController.Dist(mx, my, px, py) <= MobSight.Detect(ctx, mob))
+                ctx.Knowledge.Sample(mob, MobFact.JoinRate, 0);
+            en.PredJoinAt[s] = -1;
+        }
+    }
+}
+
 public sealed class LeashLearner : ILearner
 {
     /// <inheritdoc/>

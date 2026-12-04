@@ -591,6 +591,7 @@ public sealed class BotAgent
         if (c.Move.Moving && !c.World.Self.Mounted && _walkAt >= 0) c.World.Economy.Walked(Math.Min(1000, now - _walkAt), now);
         _walkAt = now;
         _tripFights.Tick(c, now);
+        _joins.Tick(c, now);
         var t4 = Stopwatch.GetTimestamp();
         c.Combat.Advance(c);
         var t5 = Stopwatch.GetTimestamp();
@@ -621,6 +622,7 @@ public sealed class BotAgent
 
     private long _walkAt = -1;
     private readonly TripFightLearner _tripFights = new();
+    private readonly JoinWatch _joins = new();
 
     private void LogEvent(in InboundEvent e)
     {

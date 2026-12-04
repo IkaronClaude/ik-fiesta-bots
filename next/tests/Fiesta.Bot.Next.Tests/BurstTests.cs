@@ -361,6 +361,38 @@ public class BurstTests
         Assert.True(b.Ctx.World.Fight.KillPace.Mean > 0, $"pace {b.Ctx.World.Fight.KillPace.Mean}");
     }
 
+    /// <summary>A predicted joiner is checked against what it did: one that turns on us joined (the type's join rate learns
+    /// it), and a type measured never to join counts nothing in the plan - every joiner counted in full read packs lost that
+    /// were not, and the on-foot flee counted none (L1Cleric died under a GiantElvenTree and two ElvenTrees 'joining', EldFor01
+    /// 17:34, 17:40).</summary>
+    [Fact]
+    public void A_predicted_joiner_is_checked_and_its_types_rate_weights_it()
+    {
+        using var t = Fight(mobHp: 500, attackers: [2000, 2001]);
+        var me = t.Ctx.World.Self.Handle;
+        t.Ev(InboundKind.Damage, h: 2000, h2: me, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);   // the target on us; 2001 not
+        t.Tick();
+        var plan = Burst.Decide(t.Ctx, 2000, swings: false);
+        Assert.Contains("joins", new CombatModule(t.Ctx).BurstText(2000));
+        t.Clock.NowMs += 1000;
+        t.Ev(InboundKind.Damage, h: 2001, h2: me, a: 20, b: (long)t.Ctx.World.Self.Hp - 20);   // ... and it joined
+        t.Tick(); t.Clock.NowMs += 300; t.Tick();
+        var jr = t.Ctx.Fact(1, MobFact.JoinRate);
+        Assert.Equal(1, jr.Samples);
+        Assert.Equal(1.0, jr.Value, 3);
+
+        double Ttd(double rate)
+        {
+            using var b = Fight(mobHp: 500, attackers: [2000, 2001]);
+            b.Ev(InboundKind.Damage, h: 2000, h2: b.Ctx.World.Self.Handle, a: 20, b: (long)b.Ctx.World.Self.Hp - 20);
+            b.Tick();
+            for (var i = 0; i < Burst.JoinMinSamples; i++) b.Ctx.Knowledge.Sample(1, MobFact.JoinRate, rate);
+            return Burst.Decide(b.Ctx, 2000, swings: false).TtdS;
+        }
+        var never = Ttd(0); var always = Ttd(1);
+        Assert.True(never > always, $"a type that never joins counts nothing: ttd {always} -> {never}");
+    }
+
     /// <summary>The damage the mobs we kill really deal us teaches the incoming pace, and the pace scales the plan's damage
     /// taken: on committed fights NextA and L1Joker lost ~0.55 of the HP the plan predicted, and L1Joker backed off three
     /// Q_SandRatmen 8 levels below it (EldPri02 16:30:16).</summary>
