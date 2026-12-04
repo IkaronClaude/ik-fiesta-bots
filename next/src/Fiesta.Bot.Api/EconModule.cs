@@ -31,6 +31,19 @@ public sealed partial class EconModule(AgentContext ctx) : ApiModule(ctx)
         return (c.LvKills, c.LvDeaths, c.ExpLevel);
     }
 
+    /// <summary>A mob type's deaths as the work prices them (MobCost.DeathShare): over all levels and at
+    /// <see cref="MobAtLevel"/>'s level - each death split over the mobs that hit us, those on the way taken back.</summary>
+    [LuaFn]
+    public (double Deaths, double LvDeaths) DeathShares(int mobId)
+    {
+        var c = Ctx.World.Economy.Mob(mobId);
+        return (c.DeathShare, c.LvDeathShare);
+    }
+
+    /// <summary>The death just suffered was on the way to the work, not at it: it counts to the route (its danger mark), and
+    /// the shares it booked come off the types' work price (Economy.DeathNotAtWork). False when already taken back.</summary>
+    [LuaFn] public bool DeathOnTheWay() => Ctx.World.Economy.DeathNotAtWork();
+
     /// <summary>Count the death just suffered against a mob type that did not hit us - the target we died hunting - so its
     /// measured death risk prices what keeps killing us there (a boss whose adds kill us: their hits name the adds only).
     /// Once per death; false when it was counted already.</summary>

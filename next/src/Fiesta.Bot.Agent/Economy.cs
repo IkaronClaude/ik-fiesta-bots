@@ -140,6 +140,13 @@ public sealed class Economy
         /// <summary>Deaths to this type at <see cref="ExpLevel"/>: with no kill there, the type beats us at this level
         /// (Burst.OneOnOne); a level-up asks again.</summary>
         public int LvDeaths;
+        /// <summary>The deaths as the WORK prices them (value.kill's death risk per fight with the type): each death split
+        /// over the mobs that hit us - a type's share is its mobs among them - and a death on the way to a work taken back
+        /// (it counts to the route: <see cref="Economy.DeathNotAtWork"/>). Counted whole for every type on us, L1Joker's
+        /// flights through the EldPri01 gate with KingCall1stBrother and five more on it priced KingCall (3 deaths in 12
+        /// fights at lv 52), LightingViVi and Harkan - its whole level band - as a loss (2026-12-04 00:53-02:18). The whole
+        /// counts above stay the type's strength record (Burst.OneOnOne).</summary>
+        public double DeathShare, LvDeathShare;
         /// <summary>Ms we spent disabled (a no-act abstate: fear, stun - no moving, attacking or casting) while this type was
         /// on us. Over its fight time it is the share of a fight we lose doing nothing (operator 2026-12-01: fear and stun
         /// make a boss MUCH stronger; Robo's StaKQ_BossRoboFear held NextA before it died, EldCem02 09:16).</summary>
@@ -160,7 +167,7 @@ public sealed class Economy
         /// type paid most recently), else the all-time average; -1 no kill.</summary>
         public readonly double ExpPerKillAt(int level) =>
             LvKills > 0 && ExpLevel > 0 && ExpLevel <= level ? (double)LvExp / LvKills : Kills > 0 ? (double)Exp / Kills : -1;
-        internal void AtLevel(int level) { if (level > 0 && ExpLevel != level) { ExpLevel = level; LvKills = 0; LvExp = 0; LvDeaths = 0; } }
+        internal void AtLevel(int level) { if (level > 0 && ExpLevel != level) { ExpLevel = level; LvKills = 0; LvExp = 0; LvDeaths = 0; LvDeathShare = 0; } }
     }
     /// <summary>A trip walked <paramref name="units"/> inside a spawn area of this type.</summary>
     internal void TripWalked(int mobId, double units) { if (mobId < 0 || units <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.TripStretch += (long)units; _mobs[mobId] = c; }
@@ -338,15 +345,35 @@ public sealed class Economy
     /// <summary>A no-act abstate of <paramref name="ms"/> landed on us while this type was on us.</summary>
     internal void Rooted(int mobId) { if (mobId < 0) return; var c = _mobs.GetValueOrDefault(mobId); c.Roots++; _mobs[mobId] = c; }
     internal void Disabled(int mobId, long ms, bool fear = false) { if (mobId < 0 || ms <= 0) return; var c = _mobs.GetValueOrDefault(mobId); c.DisabledMs += ms; if (fear) c.FearMs += ms; c.MaxDisableMs = Math.Max(c.MaxDisableMs, ms); _mobs[mobId] = c; }
-    internal void DiedTo(int mobId, int level, long now = 0)
+    /// <param name="share">This type's share of the death for the work's price (its mobs among those that hit us).</param>
+    internal void DiedTo(int mobId, int level, long now = 0, double share = 1)
     {
         if (mobId < 0 || !_deathTypes.Add(mobId)) return;
-        var c = _mobs.GetValueOrDefault(mobId); c.Deaths++;
-        if (level > 0) { c.AtLevel(level); c.LvDeaths++; }
+        var c = _mobs.GetValueOrDefault(mobId); c.Deaths++; c.DeathShare += share;
+        if (level > 0) { c.AtLevel(level); c.LvDeaths++; c.LvDeathShare += share; }
         if (now > 0) c.LastDeathAt = SystemClock.UnixMs(now);
         _mobs[mobId] = c;
+        _deathShares[mobId] = (share, level > 0);
     }
-    internal void DiedTo(int mobId) { if (mobId >= 0 && _deathTypes.Add(mobId)) { var c = _mobs.GetValueOrDefault(mobId); c.Deaths++; _mobs[mobId] = c; } }
+    internal void DiedTo(int mobId) { if (mobId >= 0 && _deathTypes.Add(mobId)) { var c = _mobs.GetValueOrDefault(mobId); c.Deaths++; c.DeathShare += 1; _mobs[mobId] = c; _deathShares[mobId] = (1, false); } }
+    // the work-price shares the current death booked (DeathNotAtWork takes them back)
+    private readonly Dictionary<int, (double Share, bool AtLevel)> _deathShares = new();
+    /// <summary>The death just suffered was on the way to a work, not at it (operator 2026-12-01: it counts to the route):
+    /// the shares it booked come off the types' work price (<see cref="MobCost.DeathShare"/>); their whole death counts
+    /// stay. Once per death; false when there was nothing to take back.</summary>
+    public bool DeathNotAtWork()
+    {
+        if (_deathShares.Count == 0) return false;
+        foreach (var (id, (share, atLv)) in _deathShares)
+        {
+            if (!_mobs.TryGetValue(id, out var c)) continue;
+            c.DeathShare = Math.Max(0, c.DeathShare - share);
+            if (atLv) c.LvDeathShare = Math.Max(0, c.LvDeathShare - share);
+            _mobs[id] = c;
+        }
+        _deathShares.Clear();
+        return true;
+    }
     // the mob types the current death was counted against (each once)
     private readonly HashSet<int> _deathTypes = new();
     /// <summary>Cen given to us in trades, over the bot's life (persisted): the only money a production bot spends on
@@ -364,7 +391,7 @@ public sealed class Economy
     }
 
     /// <summary>A new death: the types it counts against start empty.</summary>
-    internal void DeathBegins() => _deathTypes.Clear();
+    internal void DeathBegins() { _deathTypes.Clear(); _deathShares.Clear(); }
     /// <summary>The death also counts against a type that did not hit us (the target we died hunting), once.</summary>
     /// <summary>The weight a type's deaths keep at <paramref name="unixNow"/>: halves every <paramref name="halfLifeMs"/>
     /// since the last death counted against it (1 when it has none or the time is unknown).</summary>
@@ -432,7 +459,8 @@ public sealed class Economy
             if (_exp[i] != 0 || _earn[i] != 0 || _spend[i] != 0 || _stones[i] != 0 || _deaths[i] != 0)
                 buckets.Add([_bucketMinute[i] + shift, _exp[i], _earn[i], _spend[i], _stones[i], _deaths[i], _oneOff[i]]);
         var mobs = _mobs.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Kills, kv.Value.FightMs, kv.Value.Stones, kv.Value.Exp, kv.Value.Deaths, kv.Value.TripFightMs, kv.Value.TripStretch, kv.Value.Abandons, kv.Value.ExpLevel, kv.Value.LvKills, kv.Value.LvExp, kv.Value.DisabledMs, kv.Value.LvDeaths, kv.Value.FearMs, kv.Value.TripDeaths, kv.Value.Roots,
-            kv.Value.RecentKillMs, kv.Value.RecentN, kv.Value.PendingMs, kv.Value.TripFlights, kv.Value.MaxDisableMs, kv.Value.LastDeathAt });
+            kv.Value.RecentKillMs, kv.Value.RecentN, kv.Value.PendingMs, kv.Value.TripFlights, kv.Value.MaxDisableMs, kv.Value.LastDeathAt,
+            (long)Math.Round(kv.Value.DeathShare * 1000), (long)Math.Round(kv.Value.LvDeathShare * 1000) });
         return new Saved(!_begun ? -1 : _startedAt + (unixNow - now), _questExp, buckets, mobs, _expLostSum, _expLostN,
             -1, _lossByLevel.ToDictionary(kv => kv.Key, kv => new long[] { kv.Value.Sum, kv.Value.Span, kv.Value.N }), _recoveries.ToList(), DonatedCen,
             DisabledModelV);
@@ -463,7 +491,9 @@ public sealed class Economy
                 RecentKillMs = v.Length >= 19 ? v[16] : 0, RecentN = v.Length >= 19 ? (int)v[17] : 0, PendingMs = v.Length >= 19 ? v[18] : 0,
                 TripFlights = v.Length >= 20 ? (int)v[19] : 0, MaxDisableMs = v.Length >= 21 ? v[20] : 0,
                 // (deaths saved before the time was kept fade from this load on)
-                LastDeathAt = v.Length >= 22 && v[21] > 0 ? v[21] : (v[4] > 0 ? unixNow : 0) };
+                LastDeathAt = v.Length >= 22 && v[21] > 0 ? v[21] : (v[4] > 0 ? unixNow : 0),
+                // (shares kept in thousandths; a record from before them takes its deaths whole)
+                DeathShare = v.Length >= 24 ? v[22] / 1000.0 : v[4], LvDeathShare = v.Length >= 24 ? v[23] / 1000.0 : (v.Length >= 13 ? v[12] : 0) };
         if (s.DisabledV < DisabledModelV)
             foreach (var id in _mobs.Keys.ToList())
             {
