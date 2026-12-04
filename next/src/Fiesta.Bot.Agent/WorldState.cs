@@ -1140,6 +1140,12 @@ public sealed class WorldState
                     Entities.Name[s] ??= mi.Name;
                 }
                 else Entities.Body[s] = GameRules.PlayerBody;
+                // a ground item names what it fell from (DROPEDITEM dropmobhandle): that type drops it
+                if ((kind & EntityKind.Drop) != 0 && e.Handle2 >= 0 && Knowledge is KnowledgeStore kds)
+                {
+                    var ds = Entities.SlotOf(e.Handle2);
+                    if (ds >= 0 && Entities.Mob[ds] >= 0) kds.SampleDrop(Entities.Mob[ds], (int)e.B);
+                }
                 Grid.Update(s, e.X, e.Y);
                 Bump(WorldComponent.Entities);
                 ev.Raise(EventKind.EntityAppeared, e.Handle, (long)kind);
@@ -1256,6 +1262,7 @@ public sealed class WorldState
                 if (s < 0) break;
                 Entities.Dead[s] = true; Entities.HpV[s] = 0; Entities.Spd[s] = 0; Entities.AbN[s] = 0;   // a corpse shows no states (the server never resets them)
                 var mob = Entities.Mob[s];
+                if (mob >= 0 && Knowledge is KnowledgeStore kds) kds.SampleDeathSeen(mob);   // (the drop rates' denominator)
                 if (e.Handle2 == me || Entities.DamageByUs[s] > 0)
                 {
                     Economy.Killed(mob, Entities.FirstHitByUsAt[s], now, Self.Level);

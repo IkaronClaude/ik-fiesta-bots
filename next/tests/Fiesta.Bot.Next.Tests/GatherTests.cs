@@ -67,3 +67,38 @@ public class GatherTests
         Assert.Equal(ActionState.Refused, t.Ctx.Actions.Get(new ActionId(b)).State);
     }
 }
+
+/// <summary>What drops what, learned from the ground items we see (DROPEDITEM names the mob it fell from): an item no quest
+/// row ties to a mob is sourced by the type seen dropping it, at the rate seen (deaths seen over its drops seen).</summary>
+public class DropLearningTests
+{
+    [Fact]
+    public void A_seen_dropper_sources_an_item_and_its_rate_is_deaths_over_drops()
+    {
+        using var t = new TestBot();
+        t.Ctx.World.Knowledge = t.Ctx.Knowledge;
+        t.Tick(2);
+        var q = new QuestsModule(t.Ctx);
+        Assert.Equal(-1, q.DropperOf(3048).Mob);
+        for (var i = 0; i < 6; i++)
+        {
+            var h = 3000 + i;
+            t.Ev(InboundKind.EntityAppeared, h: h, a: (long)EntityKind.Mob, b: 1, x: 5050, y: 5000);
+            t.Tick();
+            t.Ev(InboundKind.EntityDied, h: h, h2: -1); t.Tick();
+            if (i % 3 == 0)   // two of the six drop it
+            {
+                t.Ev(InboundKind.EntityAppeared, h: 4000 + i, h2: h, a: (long)EntityKind.Drop, b: 3048, x: 5050, y: 5000);
+                t.Tick();
+            }
+        }
+        var (mob, kpi) = q.DropperOf(3048);
+        Assert.Equal(1, mob);
+        Assert.Equal(3.0, kpi, 3);                                      // 6 deaths seen / 2 drops
+        var ks = (Fiesta.Bot.Services.KnowledgeStore)t.Ctx.Knowledge;
+        var json = ks.ExportDrops();
+        var ks2 = new Fiesta.Bot.Services.KnowledgeStore(); ks2.ImportDrops(json);
+        Assert.Equal(6, ks2.DeathsSeen(1));
+        Assert.Contains(ks2.DroppersOf(3048), x => x.Mob == 1 && x.Count == 2);
+    }
+}
