@@ -767,6 +767,24 @@ public sealed partial class ThreatModule(AgentContext ctx) : ApiModule(ctx)
             if (_heldMob[i] != except && MoveController.Dist(_heldX[i], _heldY[i], x, y) < _heldR[i]) return _heldH[i];
         return -1;
     }
+    /// <summary>Of the held circles covering (x,y) (<see cref="SpotHeldBy"/>), one of a mob that beats us one on one and keeps
+    /// pace with us at our speed now (its MobInfo run speed at least ours) - the roamer a grind on foot must leave before it
+    /// notices us; -1 none. SpotHeldBy names only the first circle covering the spot: an EarthSpider's, while Robo's (its
+    /// walk over a kill counted) covered L1Mage's EldCem02 ring too, and it was noticed and killed (08:10-08:12).</summary>
+    [LuaFn(Cost = Fiesta.Bot.Api.Cost.Ok)]
+    public int StrongRoamerAt(double x, double y, int except, bool swings)
+    {
+        if (Ctx.Now - _heldAt >= HeldRefreshMs || _heldSwings != swings || W.Map.MapId != _heldMap || _heldWant != except) RefreshHeld(swings, except);
+        var vb = W.Self.RunSpeed;
+        for (var i = 0; i < _heldN; i++)
+        {
+            if (_heldMob[i] == except || MoveController.Dist(_heldX[i], _heldY[i], x, y) >= _heldR[i]) continue;
+            if (!Fiesta.Bot.Api.Burst.OneOnOne(Ctx, _heldMob[i]).Stronger) continue;
+            var vm = Ctx.Data.Mob(_heldMob[i]) is { RunSpeed: > 0 } mi ? mi.RunSpeed : 0;
+            if (vb > 0 && vm >= vb) return _heldH[i];
+        }
+        return -1;
+    }
     private void RefreshHeld(bool swings, int want)
     {
         _heldAt = Ctx.Now; _heldSwings = swings; _heldMap = W.Map.MapId; _heldWant = want; _heldN = 0;
