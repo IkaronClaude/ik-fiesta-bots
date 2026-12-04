@@ -196,6 +196,20 @@ public class GatherSourceTests
         // ... and the hunt's spot for it is on a map of the band too, not its nearest area (L1Mage, EchoCave, 20:29)
         var spot = new Fiesta.Bot.Api.AtlasModule(t.Ctx).MobSpot(hi);
         if (spot.Map != "") Assert.True(Math.Abs(Band(d.Map(spot.Map)!.Id) - 67) <= GameRules.MobIgnoresLevelGap, $"{spot.Map} is out of band");
+        // ... and only on a map where it was seen: seen on one of its in-band maps alone, no other map's area is its spot
+        // (node 5314 seen elsewhere, its client area toured on EldSleep01 - 'never seen here', 20:33-20:41)
+        var bandMaps = atlas.SpawnMaps.Where(m => atlas.SpawnsOn(m).Any(a => a.MobId == hi) && Math.Abs(Band(m) - 67) <= GameRules.MobIgnoresLevelGap).ToList();
+        if (bandMaps.Count >= 2)
+        {
+            using var t2 = new TestBot(d, atlas);
+            t2.Tick(2);
+            t2.Ctx.World.Self.Seed("Knight", 1, 1, 67);
+            var only = bandMaps[0];
+            var sv2 = ((Fiesta.Bot.Services.KnowledgeStore)t2.Ctx.Knowledge).Survey;
+            foreach (var a in atlas.SpawnsOn(only)) if (a.MobId == hi) sv2.SawMob(d.Map(only)!.MapName, hi, 150, a.X, a.Y, 1_000_000);
+            var s2 = new Fiesta.Bot.Api.AtlasModule(t2.Ctx).MobSpot(hi);
+            Assert.True(s2.Map == "" || s2.Map == d.Map(only)!.MapName, $"{s2.Map}: a map where it was never seen");
+        }
     }
 }
 

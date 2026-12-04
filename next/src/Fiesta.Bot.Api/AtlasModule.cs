@@ -112,7 +112,10 @@ public sealed partial class AtlasModule(AgentContext ctx) : ApiModule(ctx)
         SpawnArea? best = null; var bc = double.PositiveInfinity;
         foreach (var a in Ctx.Atlas.SpawnAreas(mobId))
         {
-            if (scout && !QuestsModule.MapInBand(Ctx, a.MapId)) continue;
+            // (... and only where a bot has seen it, as the search took it: the type seen on one map, its client area on another
+            // sent NextA and L1Sentinel3 round eight 'never seen here' ring spots on EldSleep01 for node 5314, 20:33-20:41)
+            if (scout && (!QuestsModule.MapInBand(Ctx, a.MapId)
+                || (Ctx.Knowledge as KnowledgeStore)?.Survey is not { } svs || !svs.EverSeen(MapName(a.MapId), mobId))) continue;
             if (EmptyArea(a, mobId)) continue;
             var c = CostTo(a.MapId, a.X, a.Y); if (c < bc) { bc = c; best = a; }
         }
